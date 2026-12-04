@@ -1,0 +1,292 @@
+//! The UI's single door into `oxilift-core`.
+//!
+//! Core work is blocking (library, filesystem) or async (network). Both run
+//! on a tokio runtime off the GTK thread; the UI awaits the results from
+//! `glib::spawn_future_local`, so the main loop never blocks.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use anyhow::{anyhow, Context, Result};
+use oxilift_core::appimage;
+use oxilift_core::config::Config;
+use oxilift_core::library::{AppRecord, InstallMode, InstallOptions, Library};
+use oxilift_core::paths::Paths;
+use oxilift_core::{integration, launcher};
+
+static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+
+pub fn runtime() -> &'static tokio::runtime::Runtime {
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .thread_name("oxilift-worker")
+            .build()
+            .unwrap_or_else(|e| {
+                tracing::error!("cannot start worker runtime: {e}");
+                std::process::exit(1)
+            })
+    })
+}
+
+/// Runs blocking `f` on the worker pool; await it from the GTK thread.
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    runtime()
+        .spawn_blocking(f)
+        .await
+        .map_err(|e| anyhow!("worker failed: {e}"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourceKind {
+    GitHub,
+    Zsync,
+    InApp,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    Integrated,
+    NotIntegrated,
+    Unmanaged,
+}
+
+/// One row of the library: a managed app or an unmanaged file.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    /// Set for managed apps.
+    pub record: Option<AppRecord>,
+    pub name: String,
+    pub version: Option<String>,
+    pub path: PathBuf,
+    pub size: u64,
+    pub status: Status,
+    pub source: SourceKind,
+    pub running: bool,
+    pub icon: Option<PathBuf>,
+    pub last_used: Option<u64>,
+    pub installed_at: u64,
+    /// Newer version found by the last update check.
+    pub update: Option<String>,
+}
+
+impl Entry {
+    pub fn id(&self) -> Option<&str> {
+        self.record.as_ref().map(|r| r.id.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    pub entries: Vec<Entry>,
+    /// (folder, number of AppImages in it)
+    pub locations: Vec<(PathBuf, usize)>,
+    /// Bytes of current AppImages and of kept versions.
+    pub storage: (u64, u64),
+    /// AppImages in the user's Downloads folder (for the empty state).
+    pub in_downloads: Vec<PathBuf>,
+}
+
+pub struct Backend {
+    pub paths: Paths,
+    pub library: Arc<Mutex<Library>>,
+    pub config: RefCell<Config>,
+    pub downloads: Option<PathBuf>,
+}
+
+impl Backend {
+    pub fn load() -> Result<Self> {
+        let base = Paths::from_env();
+        let config = Config::load(&base.config_file()).unwrap_or_else(|e| {
+            tracing::warn!("{e}; using defaults");
+            Config::default()
+        });
+        let paths = base.with_apps_dir(config.storage.apps_dir.clone());
+        let library = Library::open(paths.clone()).context("cannot open the library")?;
+        Ok(Self {
+            paths,
+            library: Arc::new(Mutex::new(library)),
+            config: RefCell::new(config),
+            downloads: gtk::glib::user_special_dir(gtk::glib::UserDirectory::Downloads),
+        })
+    }
+
+    pub fn save_config(&self) {
+        if let Err(e) = self.config.borrow().save(&self.paths.config_file()) {
+            tracing::error!("{e}");
+        }
+    }
+
+    pub fn display(&self, path: &Path) -> String {
+        self.paths.display(path)
+    }
+
+    /// Reads the library and scans folders. `progress(done, total)` is
+    /// called from the worker thread.
+    pub async fn snapshot(
+        &self,
+        progress: impl Fn(usize, usize) + Send + 'static,
+    ) -> Result<Snapshot> {
+        let library = self.library.clone();
+        let watched = self.config.borrow().integration.watch_folders.clone();
+        let downloads = self.downloads.clone();
+        blocking(move || build_snapshot(&lock(&library), &watched, downloads.as_deref(), progress))
+            .await
+    }
+
+    /// Inspects and installs `path` with the configured defaults.
+    pub async fn install(&self, path: PathBuf, mode: InstallMode) -> Result<AppRecord> {
+        let library = self.library.clone();
+        let cfg = self.config.borrow().clone();
+        blocking(move || -> Result<AppRecord> {
+            let info = appimage::inspect(&path)?;
+            let opts = InstallOptions {
+                mode,
+                settings: None,
+                keep_versions: cfg.storage.keep_versions,
+            };
+            Ok(lock(&library).install(&info, &opts)?.clone())
+        })
+        .await?
+    }
+
+    pub async fn launch(&self, entry: &Entry) -> Result<()> {
+        let library = self.library.clone();
+        let paths = self.paths.clone();
+        let record = entry.record.clone();
+        let path = entry.path.clone();
+        blocking(move || -> Result<()> {
+            match record {
+                Some(r) => {
+                    launcher::launch(&paths.launcher(&r.id), &Default::default(), &[])?;
+                    lock(&library).mark_launched(&r.id)?;
+                }
+                None => {
+                    launcher::launch(&path, &Default::default(), &[])?;
+                }
+            }
+            Ok(())
+        })
+        .await?
+    }
+}
+
+/// Locks the library, recovering from a poisoned lock (a panic elsewhere
+/// does not make the data inconsistent: every write is atomic on disk).
+pub fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
+    library.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+pub fn source_kind(record: &AppRecord) -> SourceKind {
+    match record.update_source() {
+        Some(s) if s.starts_with("gh-releases") || s.starts_with("github|") => SourceKind::GitHub,
+        Some(s) if s.starts_with("zsync|") => SourceKind::Zsync,
+        _ if record.self_updating => SourceKind::InApp,
+        _ => SourceKind::Unknown,
+    }
+}
+
+fn managed_entry(lib: &Library, r: &AppRecord) -> Entry {
+    Entry {
+        name: r.name.clone(),
+        version: r.version.clone(),
+        path: r.path.clone(),
+        size: r.size,
+        status: if r.settings.integration.is_integrated() {
+            Status::Integrated
+        } else {
+            Status::NotIntegrated
+        },
+        source: source_kind(r),
+        running: launcher::is_running(&r.path),
+        icon: integration::icon_path(lib.paths(), &r.id),
+        last_used: r.last_used,
+        installed_at: r.installed_at,
+        update: None,
+        record: Some(r.clone()),
+    }
+}
+
+fn unmanaged_entry(path: PathBuf) -> Entry {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (name, version) = appimage::name_and_version_from_filename(&stem);
+    let meta = std::fs::metadata(&path).ok();
+    Entry {
+        record: None,
+        name,
+        version,
+        size: meta.as_ref().map_or(0, |m| m.len()),
+        status: Status::Unmanaged,
+        source: SourceKind::Unknown,
+        running: launcher::is_running(&path),
+        icon: None,
+        last_used: meta
+            .and_then(|m| m.accessed().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs()),
+        installed_at: 0,
+        update: None,
+        path,
+    }
+}
+
+fn build_snapshot(
+    lib: &Library,
+    watched: &[PathBuf],
+    downloads: Option<&Path>,
+    progress: impl Fn(usize, usize),
+) -> Snapshot {
+    let unmanaged = lib.find_unmanaged(watched);
+    let total = lib.apps().len() + unmanaged.len();
+    let mut entries = Vec::with_capacity(total);
+    for r in lib.apps() {
+        entries.push(managed_entry(lib, r));
+        progress(entries.len(), total);
+    }
+    for path in unmanaged {
+        entries.push(unmanaged_entry(path));
+        progress(entries.len(), total);
+    }
+
+    let mut folders = vec![lib.paths().apps_dir.clone()];
+    folders.extend(watched.iter().cloned());
+    folders.dedup();
+    let locations = folders
+        .into_iter()
+        .map(|dir| {
+            let n = entries
+                .iter()
+                .filter(|e| e.path.parent() == Some(dir.as_path()))
+                .count();
+            (dir, n)
+        })
+        .collect();
+    let current: u64 = lib.apps().iter().map(|a| a.size).sum();
+    let kept: u64 = lib
+        .apps()
+        .iter()
+        .flat_map(|a| &a.versions)
+        .map(|v| v.size)
+        .sum();
+    let in_downloads = downloads
+        .filter(|d| !watched.iter().any(|w| w == d))
+        .map(|d| {
+            lib.find_unmanaged(&[d.to_path_buf()])
+                .into_iter()
+                .filter(|p| p.parent() == Some(d))
+                .collect()
+        })
+        .unwrap_or_default();
+    Snapshot {
+        entries,
+        locations,
+        storage: (current, kept),
+        in_downloads,
+    }
+}

@@ -1,0 +1,453 @@
+//! Library screen (`Main.dc.html`, `LibraryLight.dc.html`, `States.dc.html`).
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::{gio, glib};
+use oxilift_core::config::LibraryView;
+
+use crate::backend::{Entry, Snapshot, Status};
+use crate::i18n::{fill, gettext, plural};
+use crate::widgets::vbox;
+
+mod chrome;
+mod views;
+
+type Emit = Rc<dyn Fn(Action)>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    All,
+    Integrated,
+    Updates,
+    Unmanaged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sort {
+    RecentlyUsed,
+    Name,
+    Size,
+    RecentlyInstalled,
+}
+
+impl Sort {
+    const ALL: [(Sort, &'static str, &'static str); 4] = [
+        (Sort::RecentlyUsed, "recent", "Recently used"),
+        (Sort::Name, "name", "Name"),
+        (Sort::Size, "size", "Size"),
+        (Sort::RecentlyInstalled, "installed", "Recently installed"),
+    ];
+
+    fn from_id(id: &str) -> Self {
+        Self::ALL
+            .iter()
+            .find(|(_, i, _)| *i == id)
+            .map_or(Sort::RecentlyUsed, |(s, _, _)| *s)
+    }
+
+    fn title(self) -> String {
+        Self::ALL
+            .iter()
+            .find(|(s, _, _)| *s == self)
+            .map(|(_, _, t)| gettext(*t))
+            .unwrap_or_default()
+    }
+
+    fn compare(self, a: &Entry, b: &Entry) -> std::cmp::Ordering {
+        let by_name = || a.name.to_lowercase().cmp(&b.name.to_lowercase());
+        match self {
+            Sort::RecentlyUsed => b
+                .running
+                .cmp(&a.running)
+                .then(b.last_used.cmp(&a.last_used))
+                .then_with(by_name),
+            Sort::Name => by_name(),
+            Sort::Size => b.size.cmp(&a.size).then_with(by_name),
+            Sort::RecentlyInstalled => b.installed_at.cmp(&a.installed_at).then_with(by_name),
+        }
+    }
+}
+
+/// What the user asked the library to do; the window carries it out.
+#[derive(Debug, Clone)]
+#[allow(dead_code)] // Details/Remove payloads are consumed in Milestone 4
+pub enum Action {
+    Launch(Entry),
+    Details(Entry),
+    Remove(Entry),
+    Add,
+    CheckUpdates,
+    Adopt(Vec<PathBuf>),
+    Reload,
+    ViewChanged(LibraryView),
+}
+
+#[derive(Default)]
+struct Query {
+    filter: Cell<Option<Filter>>,
+    text: RefCell<String>,
+    location: RefCell<Option<PathBuf>>,
+}
+
+impl Query {
+    fn matches(&self, e: &Entry) -> bool {
+        let filter_ok = match self.filter.get().unwrap_or(Filter::All) {
+            Filter::All => true,
+            Filter::Integrated => e.status == Status::Integrated,
+            Filter::Updates => e.update.is_some(),
+            Filter::Unmanaged => e.status == Status::Unmanaged,
+        };
+        let text = self.text.borrow().to_lowercase();
+        let text_ok = text.is_empty()
+            || e.name.to_lowercase().contains(&text)
+            || e.path.to_string_lossy().to_lowercase().contains(&text)
+            || e.id().is_some_and(|id| id.to_lowercase().contains(&text));
+        let location_ok = self
+            .location
+            .borrow()
+            .as_ref()
+            .is_none_or(|l| e.path.parent() == Some(l.as_path()));
+        filter_ok && text_ok && location_ok
+    }
+}
+
+pub struct LibraryPage {
+    root: adw::ToolbarView,
+    store: gio::ListStore,
+    filter: gtk::CustomFilter,
+    selection: gtk::SingleSelection,
+    query: Rc<Query>,
+    view: Cell<LibraryView>,
+    header: chrome::Header,
+    toolbar: chrome::Toolbar,
+    banner: chrome::Banner,
+    footer: chrome::Footer,
+    states: views::States,
+    adoptable: RefCell<Vec<PathBuf>>,
+    updates: RefCell<HashMap<String, String>>,
+}
+
+impl LibraryPage {
+    pub fn new(on_action: Rc<dyn Fn(Action)>) -> Rc<Self> {
+        let query = Rc::new(Query::default());
+        let sort = Rc::new(Cell::new(Sort::RecentlyUsed));
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let filter = {
+            let q = query.clone();
+            gtk::CustomFilter::new(move |obj| entry_of(obj).is_some_and(|e| q.matches(&e)))
+        };
+        let sorter = {
+            let s = sort.clone();
+            gtk::CustomSorter::new(move |a, b| match (entry_of(a), entry_of(b)) {
+                (Some(a), Some(b)) => s.get().compare(&a, &b).into(),
+                _ => gtk::Ordering::Equal,
+            })
+        };
+        let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
+        let sorted = gtk::SortListModel::new(Some(filtered), Some(sorter.clone()));
+        let selection = gtk::SingleSelection::new(Some(sorted));
+        selection.set_autoselect(false);
+        selection.set_can_unselect(true);
+
+        let page = Rc::new_cyclic(|weak: &std::rc::Weak<LibraryPage>| {
+            Self::build(BuildArgs {
+                store,
+                filter,
+                sorter,
+                selection,
+                query,
+                sort,
+                on_action,
+                weak: weak.clone(),
+            })
+        });
+        page.connect_model_signals();
+        page
+    }
+
+    pub fn widget(&self) -> gtk::Widget {
+        self.root.clone().upcast()
+    }
+
+    pub fn focus_search(&self) {
+        self.header.search.set_visible(true);
+        self.header.search.grab_focus();
+    }
+
+    pub fn set_view(&self, view: LibraryView) {
+        self.view.set(view);
+        self.toolbar
+            .list_toggle
+            .set_active(view == LibraryView::List);
+        self.toolbar
+            .grid_toggle
+            .set_active(view == LibraryView::Grid);
+        self.refresh_visible_state();
+    }
+
+    pub fn set_filter(&self, filter: Filter) {
+        if let Some((_, button, _)) = self.toolbar.chips.iter().find(|(f, _, _)| *f == filter) {
+            button.set_active(true);
+        }
+    }
+
+    pub fn set_location(&self, location: Option<PathBuf>) {
+        *self.query.location.borrow_mut() = location;
+        self.filter.changed(gtk::FilterChange::Different);
+        self.refresh_visible_state();
+    }
+
+    /// Newer versions found by the update checker, by app id.
+    #[allow(dead_code)] // wired by the Updates screen (Milestone 6)
+    pub fn set_updates(&self, updates: HashMap<String, String>) {
+        *self.updates.borrow_mut() = updates;
+        let entries: Vec<Entry> = (0..self.store.n_items())
+            .filter_map(|i| self.store.item(i))
+            .filter_map(|o| entry_of(&o))
+            .collect();
+        self.replace_entries(entries);
+    }
+
+    pub fn set_footer(&self, checked: &str, updates: &str, apps_dir: &str) {
+        self.footer.check.set_text(checked);
+        self.footer.updates.set_text(updates);
+        self.footer.updates.set_visible(!updates.is_empty());
+        self.footer.dir.set_text(apps_dir);
+    }
+
+    pub fn set_loading(&self, done: usize, total: usize) {
+        self.states.loading_label.set_text(&fill(
+            "Reading {} of {}",
+            &[&done.to_string(), &total.to_string()],
+        ));
+        if self.store.n_items() == 0 {
+            self.states.stack.set_visible_child_name("loading");
+        }
+    }
+
+    pub fn set_error(&self, message: &str) {
+        self.states.error_label.set_text(message);
+        self.states.stack.set_visible_child_name("error");
+    }
+
+    pub fn set_snapshot(&self, snap: &Snapshot) {
+        self.replace_entries(snap.entries.clone());
+        let n = snap.in_downloads.len();
+        *self.adoptable.borrow_mut() = snap.in_downloads.clone();
+        self.states.adopt_button.set_visible(n > 0);
+        self.states.adopt_button.set_label(&plural(
+            "Adopt {n} from Downloads",
+            "Adopt {n} from Downloads",
+            n,
+        ));
+        let body = if n > 0 {
+            plural(
+                "Drop an .AppImage anywhere in this window, or choose one. We found {n} in Downloads you can adopt.",
+                "Drop an .AppImage anywhere in this window, or choose one. We found {n} in Downloads you can adopt.",
+                n,
+            )
+        } else {
+            gettext("Drop an .AppImage anywhere in this window, or choose one.")
+        };
+        self.states.empty_body.set_text(&body);
+    }
+
+    /// Hides secondary columns and swaps header controls below 900 px.
+    pub fn add_compact_setters(&self, bp: &adw::Breakpoint) {
+        let hidden = self
+            .states
+            .compact_columns
+            .iter()
+            .map(|c| c.clone().upcast::<glib::Object>())
+            .chain([
+                self.header.search_box.clone().upcast(),
+                self.toolbar.sort_button.clone().upcast(),
+                self.header.add_label.clone().upcast(),
+            ]);
+        for obj in hidden {
+            bp.add_setter(&obj, "visible", Some(&false.to_value()));
+        }
+        for obj in [
+            self.header.search_toggle.clone().upcast::<glib::Object>(),
+            self.header.add_icon.clone().upcast(),
+        ] {
+            bp.add_setter(&obj, "visible", Some(&true.to_value()));
+        }
+    }
+
+    fn replace_entries(&self, mut entries: Vec<Entry>) {
+        let updates = self.updates.borrow();
+        for e in &mut entries {
+            e.update = e.id().and_then(|id| updates.get(id).cloned());
+        }
+        let objects: Vec<glib::BoxedAnyObject> = entries
+            .iter()
+            .cloned()
+            .map(glib::BoxedAnyObject::new)
+            .collect();
+        self.store.splice(0, self.store.n_items(), &objects);
+        self.update_counts(&entries);
+        self.refresh_visible_state();
+    }
+
+    fn update_counts(&self, entries: &[Entry]) {
+        let unmanaged = entries
+            .iter()
+            .filter(|e| e.status == Status::Unmanaged)
+            .count();
+        self.header
+            .count_label
+            .set_text(&plural("{n} app", "{n} apps", entries.len()));
+        for (filter, _, count) in &self.toolbar.chips {
+            let n = match filter {
+                Filter::All => entries.len(),
+                Filter::Integrated => entries
+                    .iter()
+                    .filter(|e| e.status == Status::Integrated)
+                    .count(),
+                Filter::Updates => entries.iter().filter(|e| e.update.is_some()).count(),
+                Filter::Unmanaged => unmanaged,
+            };
+            count.set_text(&n.to_string());
+        }
+        self.banner.text.set_markup(&format!(
+            "<b>{}</b> {}",
+            glib::markup_escape_text(&plural(
+                "{n} AppImage isn’t managed.",
+                "{n} AppImages aren’t managed.",
+                unmanaged
+            )),
+            glib::markup_escape_text(&plural(
+                "It runs, but has no menu entry, icon or update source.",
+                "They run, but have no menu entry, icon or update source.",
+                unmanaged
+            ))
+        ));
+    }
+
+    fn refresh_visible_state(&self) {
+        let total = self.store.n_items();
+        let shown = self.selection.n_items();
+        let unmanaged = (0..total)
+            .filter_map(|i| self.store.item(i))
+            .filter_map(|o| entry_of(&o))
+            .filter(|e| e.status == Status::Unmanaged)
+            .count();
+        self.banner.bar.set_visible(
+            unmanaged > 0 && self.query.filter.get() != Some(Filter::Unmanaged) && total > 0,
+        );
+        let page = if total == 0 {
+            "empty"
+        } else if shown == 0 {
+            let text = self.query.text.borrow().clone();
+            self.states.no_results.set_markup(&if text.is_empty() {
+                glib::markup_escape_text(&gettext("Nothing here.")).to_string()
+            } else {
+                glib::markup_escape_text(&fill("No apps match “{}”.", &[&text])).to_string()
+            });
+            "noresults"
+        } else if self.view.get() == LibraryView::Grid {
+            "grid"
+        } else {
+            "list"
+        };
+        self.toolbar.bar.set_visible(total > 0);
+        self.states.stack.set_visible_child_name(page);
+    }
+
+    fn connect_model_signals(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.selection.connect_items_changed(move |_, _, _, _| {
+            if let Some(p) = weak.upgrade() {
+                p.refresh_visible_state();
+            }
+        });
+    }
+}
+
+fn entry_of(obj: &impl IsA<glib::Object>) -> Option<Entry> {
+    obj.as_ref()
+        .downcast_ref::<glib::BoxedAnyObject>()
+        .and_then(|b| b.try_borrow::<Entry>().ok().map(|e| e.clone()))
+}
+
+struct BuildArgs {
+    store: gio::ListStore,
+    filter: gtk::CustomFilter,
+    sorter: gtk::CustomSorter,
+    selection: gtk::SingleSelection,
+    query: Rc<Query>,
+    sort: Rc<Cell<Sort>>,
+    on_action: Emit,
+    weak: std::rc::Weak<LibraryPage>,
+}
+
+impl LibraryPage {
+    fn build(a: BuildArgs) -> Self {
+        let emit = a.on_action.clone();
+        let header = chrome::header(&emit);
+        let toolbar = chrome::toolbar(&a, &emit);
+        let banner = chrome::banner(a.weak.clone());
+        let states = views::states(&a.selection, &emit, a.weak.clone());
+        let footer = chrome::footer();
+
+        let body = vbox(0);
+        body.append(&toolbar.bar);
+        body.append(&banner.bar);
+        body.append(&states.stack);
+        let root = adw::ToolbarView::new();
+        root.add_css_class("ox-content");
+        root.add_top_bar(&header.bar);
+        root.set_content(Some(&body));
+        root.add_bottom_bar(&footer.bar);
+
+        chrome::install_sort_action(&root, &a, &toolbar.sort_button);
+        chrome::connect_search(&header, &a);
+        install_delete_key(&root, &a.selection, emit, &header.search);
+
+        Self {
+            root,
+            store: a.store,
+            filter: a.filter,
+            selection: a.selection,
+            query: a.query,
+            view: Cell::new(LibraryView::List),
+            header,
+            toolbar,
+            banner,
+            footer,
+            states,
+            adoptable: RefCell::new(Vec::new()),
+            updates: RefCell::new(HashMap::new()),
+        }
+    }
+}
+
+/// Delete on a selected row asks to remove it (unless typing in search).
+fn install_delete_key(
+    root: &adw::ToolbarView,
+    selection: &gtk::SingleSelection,
+    emit: Emit,
+    search: &gtk::SearchEntry,
+) {
+    let keys = gtk::EventControllerKey::new();
+    let sel = selection.clone();
+    let search = search.clone();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        let selected = (key == gtk::gdk::Key::Delete && !search.has_focus())
+            .then(|| sel.selected_item().and_then(|o| entry_of(&o)))
+            .flatten();
+        match selected {
+            Some(e) => {
+                emit(Action::Remove(e));
+                glib::Propagation::Stop
+            }
+            None => glib::Propagation::Proceed,
+        }
+    });
+    root.add_controller(keys);
+}

@@ -1,0 +1,351 @@
+//! Library content views: list, grid and the empty/loading/error states.
+
+use std::rc::Weak;
+
+use gtk::prelude::*;
+
+use super::{entry_of, Action, Emit, LibraryPage};
+use crate::backend::Entry;
+use crate::i18n::{fill, gettext};
+use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
+
+/// The page's stack of content views and the widgets it updates later.
+pub(super) struct States {
+    pub stack: gtk::Stack,
+    pub compact_columns: Vec<gtk::ColumnViewColumn>,
+    pub empty_body: gtk::Label,
+    pub adopt_button: gtk::Button,
+    pub loading_label: gtk::Label,
+    pub error_label: gtk::Label,
+    pub no_results: gtk::Label,
+}
+
+pub(super) fn states(
+    selection: &gtk::SingleSelection,
+    emit: &Emit,
+    weak: Weak<LibraryPage>,
+) -> States {
+    let (column_view, compact_columns) = build_column_view(selection, emit.clone());
+    let grid = build_grid(selection, emit.clone());
+    let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak);
+    let (loading, loading_label) = build_loading();
+    let (error, error_label) = build_error(emit.clone());
+    let (no_results_box, no_results) = build_no_results(emit.clone());
+
+    let stack = gtk::Stack::new();
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(120);
+    stack.add_named(&scrolled(&column_view), Some("list"));
+    stack.add_named(&scrolled(&grid), Some("grid"));
+    stack.add_named(&empty, Some("empty"));
+    stack.add_named(&loading, Some("loading"));
+    stack.add_named(&error, Some("error"));
+    stack.add_named(&no_results_box, Some("noresults"));
+    stack.set_visible_child_name("loading");
+    States {
+        stack,
+        compact_columns,
+        empty_body,
+        adopt_button,
+        loading_label,
+        error_label,
+        no_results,
+    }
+}
+
+fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_child(Some(child));
+    scroll.set_vexpand(true);
+    scroll
+}
+
+fn build_no_results(emit: Emit) -> (gtk::Box, gtk::Label) {
+    let text = label("", &["ox-muted"]);
+    text.set_halign(gtk::Align::Center);
+    let b = vbox(10);
+    b.set_valign(gtk::Align::Center);
+    b.append(&text);
+    let import = gtk::Button::with_label(&gettext("Import an AppImage"));
+    import.add_css_class("flat");
+    import.set_halign(gtk::Align::Center);
+    import.connect_clicked(move |_| emit(Action::Add));
+    b.append(&import);
+    (b, text)
+}
+
+fn column(
+    title: &str,
+    width: Option<i32>,
+    bind: impl Fn(&Entry) -> gtk::Widget + 'static,
+) -> gtk::ColumnViewColumn {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_bind(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let child = item.item().and_then(|o| entry_of(&o)).map(|e| bind(&e));
+        item.set_child(child.as_ref());
+    });
+    let col = gtk::ColumnViewColumn::new(Some(&title.to_uppercase()), Some(factory));
+    match width {
+        Some(w) => col.set_fixed_width(w),
+        None => col.set_expand(true),
+    }
+    col
+}
+
+fn build_column_view(
+    selection: &gtk::SingleSelection,
+    emit: Emit,
+) -> (gtk::ColumnView, Vec<gtk::ColumnViewColumn>) {
+    let view = gtk::ColumnView::new(Some(selection.clone()));
+    view.add_css_class("ox-library");
+    view.set_show_row_separators(false);
+    view.set_reorderable(false);
+    view.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Installed AppImages",
+    ))]);
+
+    let name = column(&gettext("Name"), None, |e| {
+        let row = hbox(12);
+        row.append(&widgets::app_tile(&e.name, e.icon.as_deref(), 28));
+        let text = vbox(0);
+        text.set_valign(gtk::Align::Center);
+        text.append(&ellipsized(&e.name, &["ox-label"]));
+        text.append(&ellipsized(
+            &crate::paths_display(&e.path),
+            &["ox-mono-small", "ox-subtle"],
+        ));
+        row.append(&text);
+        row.upcast()
+    });
+    let version = column(&gettext("Version"), Some(100), |e| {
+        label(e.version.as_deref().unwrap_or("—"), &["ox-mono"]).upcast()
+    });
+    let size = column(&gettext("Size"), Some(72), |e| {
+        let l = label(&widgets::human_size(e.size), &["ox-mono", "ox-muted"]);
+        l.set_xalign(1.0);
+        l.upcast()
+    });
+    let source = column(&gettext("Source"), Some(88), |e| {
+        label(&widgets::source_label(e.source), &["ox-muted", "ox-label"]).upcast()
+    });
+    let status = column(&gettext("Status"), Some(120), widgets::status_chip);
+    let last = column(&gettext("Last used"), Some(84), |e| {
+        let text = if e.running {
+            gettext("Running")
+        } else {
+            widgets::relative_time(e.last_used, widgets::now())
+        };
+        label(&text, &["ox-subtle", "ox-label"]).upcast()
+    });
+    let row_emit = emit.clone();
+    let actions = column("", Some(68), move |e| row_actions(e, row_emit.clone()));
+    for c in [&name, &version, &size, &source, &status, &last, &actions] {
+        view.append_column(c);
+    }
+    let sel = selection.clone();
+    view.connect_activate(move |_, pos| {
+        if let Some(e) = sel.item(pos).and_then(|o| entry_of(&o)) {
+            emit(Action::Launch(e));
+        }
+    });
+    (view, vec![size, source, last])
+}
+
+fn row_actions(e: &Entry, emit: Emit) -> gtk::Widget {
+    let b = hbox(2);
+    b.set_halign(gtk::Align::End);
+    let launch = icon_button(
+        "media-playback-start-symbolic",
+        &fill("Launch {}", &[&e.name]),
+    );
+    let entry = e.clone();
+    let em = emit.clone();
+    launch.connect_clicked(move |_| em(Action::Launch(entry.clone())));
+    b.append(&launch);
+    if e.record.is_some() {
+        let details = icon_button("go-next-symbolic", &fill("Details for {}", &[&e.name]));
+        let entry = e.clone();
+        details.connect_clicked(move |_| emit(Action::Details(entry.clone())));
+        b.append(&details);
+    } else {
+        let adopt = icon_button("list-add-symbolic", &fill("Adopt {}", &[&e.name]));
+        let path = e.path.clone();
+        adopt.connect_clicked(move |_| emit(Action::Adopt(vec![path.clone()])));
+        b.append(&adopt);
+    }
+    b.upcast()
+}
+
+fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_bind(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let card = item
+            .item()
+            .and_then(|o| entry_of(&o))
+            .map(|e| grid_card(&e, emit.clone()));
+        item.set_child(card.as_ref());
+    });
+    let grid = gtk::GridView::new(Some(selection.clone()), Some(factory));
+    grid.add_css_class("ox-grid");
+    grid.set_max_columns(4);
+    grid.set_min_columns(2);
+    grid.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Installed AppImages",
+    ))]);
+    grid
+}
+
+fn grid_card(e: &Entry, emit: Emit) -> gtk::Widget {
+    let card = vbox(12);
+    card.add_css_class("ox-card");
+    let top = hbox(0);
+    let tile = widgets::app_tile(&e.name, e.icon.as_deref(), 40);
+    top.append(&tile);
+    let launch = icon_button(
+        "media-playback-start-symbolic",
+        &fill("Launch {}", &[&e.name]),
+    );
+    launch.set_valign(gtk::Align::Start);
+    launch.set_hexpand(true);
+    launch.set_halign(gtk::Align::End);
+    let entry = e.clone();
+    launch.connect_clicked(move |_| emit(Action::Launch(entry.clone())));
+    top.append(&launch);
+    card.append(&top);
+    let text = vbox(2);
+    text.add_css_class("ox-card-text");
+    text.append(&ellipsized(&e.name, &["ox-label"]));
+    let meta = format!(
+        "{} · {}",
+        e.version.as_deref().unwrap_or("—"),
+        widgets::human_size(e.size)
+    );
+    text.append(&label(&meta, &["ox-mono-small", "ox-subtle"]));
+    card.append(&text);
+    let status = widgets::status_chip(e);
+    status.set_size_request(-1, 22);
+    card.append(&status);
+    card.upcast()
+}
+
+fn build_empty(emit: Emit, weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label, gtk::Button) {
+    let b = vbox(12);
+    b.set_valign(gtk::Align::Center);
+    b.set_halign(gtk::Align::Center);
+    let mark = gtk::Image::from_icon_name(crate::APP_ID_SYMBOLIC);
+    mark.set_pixel_size(64);
+    mark.add_css_class("ox-subtle");
+    mark.set_accessible_role(gtk::AccessibleRole::Presentation);
+    b.append(&mark);
+    let title = label(&gettext("No AppImages yet"), &["ox-empty-title"]);
+    title.set_halign(gtk::Align::Center);
+    b.append(&title);
+    let body = label("", &["ox-empty-body"]);
+    body.set_wrap(true);
+    body.set_max_width_chars(48);
+    body.set_justify(gtk::Justification::Center);
+    body.set_halign(gtk::Align::Center);
+    b.append(&body);
+    let buttons = hbox(8);
+    buttons.set_halign(gtk::Align::Center);
+    buttons.set_margin_top(4);
+    let choose = gtk::Button::with_label(&gettext("Choose file…"));
+    choose.add_css_class("suggested-action");
+    let e = emit.clone();
+    choose.connect_clicked(move |_| e(Action::Add));
+    let adopt = gtk::Button::with_label("");
+    adopt.connect_clicked(move |_| {
+        if let Some(p) = weak.upgrade() {
+            let paths = p.adoptable.borrow().clone();
+            emit(Action::Adopt(paths));
+        }
+    });
+    buttons.append(&choose);
+    buttons.append(&adopt);
+    b.append(&buttons);
+    let note = label(
+        &gettext("No root needed. Everything stays in your home folder."),
+        &["ox-mono-small", "ox-subtle"],
+    );
+    note.set_halign(gtk::Align::Center);
+    note.set_margin_top(6);
+    b.append(&note);
+    (b, body, adopt)
+}
+
+fn build_loading() -> (gtk::Box, gtk::Label) {
+    let b = vbox(0);
+    b.set_margin_start(36);
+    b.set_margin_end(36);
+    let status = hbox(10);
+    status.set_size_request(-1, 44);
+    let spinner = gtk::Spinner::new();
+    spinner.start();
+    status.append(&spinner);
+    let text = label("", &["ox-muted", "ox-label"]);
+    status.append(&text);
+    b.append(&status);
+    for (i, width) in [62, 48, 70, 54, 40].iter().enumerate() {
+        let row = hbox(12);
+        row.set_size_request(-1, 44);
+        row.set_opacity(1.0 - i as f64 * 0.18);
+        let tile = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        tile.set_size_request(28, 28);
+        tile.add_css_class("ox-skeleton");
+        tile.set_valign(gtk::Align::Center);
+        row.append(&tile);
+        let lines = vbox(6);
+        lines.set_valign(gtk::Align::Center);
+        lines.set_hexpand(true);
+        for (w, h) in [(*width * 4, 9), (230, 7)] {
+            let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            bar.set_size_request(w, h);
+            bar.set_halign(gtk::Align::Start);
+            bar.add_css_class("ox-skeleton");
+            lines.append(&bar);
+        }
+        row.append(&lines);
+        b.append(&row);
+    }
+    b.set_accessible_role(gtk::AccessibleRole::Status);
+    (b, text)
+}
+
+fn build_error(emit: Emit) -> (gtk::Box, gtk::Label) {
+    let outer = vbox(0);
+    outer.set_valign(gtk::Align::Center);
+    outer.set_halign(gtk::Align::Center);
+    let card = hbox(12);
+    card.add_css_class("ox-error-card");
+    card.set_size_request(440, -1);
+    let icon = gtk::Image::from_icon_name("dialog-error-symbolic");
+    icon.set_valign(gtk::Align::Start);
+    card.append(&icon);
+    let text = vbox(8);
+    text.append(&label(
+        &gettext("The library couldn’t be read"),
+        &["ox-section-title"],
+    ));
+    let message = label("", &["ox-muted"]);
+    message.set_wrap(true);
+    message.set_selectable(true);
+    text.append(&message);
+    text.append(&label(
+        &gettext("Nothing was changed on disk."),
+        &["ox-muted"],
+    ));
+    let retry = gtk::Button::with_label(&gettext("Retry"));
+    retry.add_css_class("suggested-action");
+    retry.set_halign(gtk::Align::Start);
+    retry.connect_clicked(move |_| emit(Action::Reload));
+    text.append(&retry);
+    card.append(&text);
+    outer.append(&card);
+    (outer, message)
+}

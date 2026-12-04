@@ -1,0 +1,204 @@
+//! Small reusable widgets and formatters shared by the screens.
+
+use std::path::Path;
+
+use gtk::prelude::*;
+
+use crate::backend::{Entry, SourceKind, Status};
+use crate::i18n::{fill, gettext, plural};
+
+/// Icon-only button: always has a tooltip and an accessible name.
+pub fn icon_button(icon: &str, label: &str) -> gtk::Button {
+    let b = gtk::Button::from_icon_name(icon);
+    b.add_css_class("flat");
+    b.add_css_class("ox-icon");
+    b.set_tooltip_text(Some(label));
+    b.update_property(&[gtk::accessible::Property::Label(label)]);
+    b.set_valign(gtk::Align::Center);
+    b
+}
+
+pub fn label(text: &str, classes: &[&str]) -> gtk::Label {
+    let l = gtk::Label::new(Some(text));
+    l.set_xalign(0.0);
+    for c in classes {
+        l.add_css_class(c);
+    }
+    l
+}
+
+/// Single-line label that ellipsizes (for paths and names).
+pub fn ellipsized(text: &str, classes: &[&str]) -> gtk::Label {
+    let l = label(text, classes);
+    l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    l.set_tooltip_text(Some(text));
+    l
+}
+
+pub fn hbox(spacing: i32) -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Horizontal, spacing)
+}
+
+pub fn vbox(spacing: i32) -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Vertical, spacing)
+}
+
+/// App icon clipped to the design's rounded square, or a tinted monogram.
+pub fn app_tile(name: &str, icon: Option<&Path>, size: i32) -> gtk::Widget {
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    frame.set_size_request(size, size);
+    frame.set_overflow(gtk::Overflow::Hidden);
+    frame.set_valign(gtk::Align::Center);
+    frame.set_halign(gtk::Align::Center);
+    frame.add_css_class("ox-app-tile");
+    match size {
+        s if s >= 56 => frame.add_css_class("hero"),
+        s if s >= 40 => frame.add_css_class("large"),
+        _ => {}
+    }
+    let image = icon.and_then(|p| gtk::gdk::Texture::from_filename(p).ok());
+    match image {
+        Some(texture) => {
+            let pic = gtk::Picture::for_paintable(&texture);
+            pic.set_content_fit(gtk::ContentFit::Contain);
+            pic.set_size_request(size, size);
+            pic.set_can_shrink(true);
+            frame.append(&pic);
+        }
+        None => {
+            frame.add_css_class(&format!("ox-tint-{}", tint_index(name)));
+            let mono = gtk::Label::new(Some(&monogram(name)));
+            mono.set_size_request(size, size);
+            mono.set_xalign(0.5);
+            mono.set_yalign(0.5);
+            frame.append(&mono);
+        }
+    }
+    frame.update_property(&[gtk::accessible::Property::Label(name)]);
+    frame.upcast()
+}
+
+pub fn monogram(name: &str) -> String {
+    let mut chars = name.chars().filter(|c| c.is_alphanumeric());
+    let first: String = chars
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
+    first + &chars.next().map(String::from).unwrap_or_default()
+}
+
+fn tint_index(name: &str) -> usize {
+    name.bytes().fold(0usize, |acc, b| {
+        acc.wrapping_mul(31).wrapping_add(b as usize)
+    }) % 8
+}
+
+/// Status chip; never color-only (always text, plus a dot or an arrow).
+pub fn status_chip(entry: &Entry) -> gtk::Widget {
+    if let Some(next) = &entry.update {
+        let chip = label(
+            &format!("↑ {next}"),
+            &["ox-chip", "update", "ox-mono-small"],
+        );
+        chip.set_tooltip_text(Some(&fill("Update to {} available", &[next])));
+        return valign_center(chip.upcast());
+    }
+    match entry.status {
+        Status::Integrated => {
+            let b = hbox(6);
+            b.add_css_class("ox-integrated");
+            let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            dot.add_css_class("ox-dot");
+            dot.set_valign(gtk::Align::Center);
+            b.append(&dot);
+            b.append(&gtk::Label::new(Some(&gettext("Integrated"))));
+            valign_center(b.upcast())
+        }
+        Status::NotIntegrated => {
+            valign_center(label(&gettext("Not integrated"), &["ox-chip", "neutral"]).upcast())
+        }
+        Status::Unmanaged => {
+            valign_center(label(&gettext("Unmanaged"), &["ox-chip", "unmanaged"]).upcast())
+        }
+    }
+}
+
+fn valign_center(w: gtk::Widget) -> gtk::Widget {
+    w.set_valign(gtk::Align::Center);
+    w.set_halign(gtk::Align::Start);
+    w
+}
+
+pub fn source_label(kind: SourceKind) -> String {
+    match kind {
+        SourceKind::GitHub => "GitHub".into(),
+        SourceKind::Zsync => "zsync".into(),
+        SourceKind::InApp => gettext("In-app"),
+        SourceKind::Unknown => gettext("Unknown"),
+    }
+}
+
+/// `118 MB`, `2.9 GB` (decimal units, like GNOME Files).
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1000.0 && unit < UNITS.len() - 1 {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 || value >= 100.0 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// `2 min ago`, `Today`, `Yesterday`, `3 days ago`, `Last week`…
+pub fn relative_time(then: Option<u64>, now: u64) -> String {
+    let Some(then) = then else {
+        return gettext("Never");
+    };
+    let secs = now.saturating_sub(then);
+    let days = secs / 86_400;
+    let n = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
+    match secs {
+        0..=59 => gettext("Just now"),
+        60..=3_599 => plural("{n} min ago", "{n} min ago", n(secs / 60)),
+        3_600..=86_399 => gettext("Today"),
+        _ => match days {
+            1 => gettext("Yesterday"),
+            2..=6 => plural("{n} day ago", "{n} days ago", n(days)),
+            7..=13 => gettext("Last week"),
+            14..=29 => plural("{n} week ago", "{n} weeks ago", n(days / 7)),
+            30..=364 => plural("{n} month ago", "{n} months ago", n(days / 30)),
+            _ => plural("{n} year ago", "{n} years ago", n(days / 365)),
+        },
+    }
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats() {
+        assert_eq!(human_size(118_000_000), "118 MB");
+        assert_eq!(human_size(2_900_000_000), "2.9 GB");
+        assert_eq!(human_size(999), "999 B");
+        assert_eq!(monogram("Obsidian"), "Ob");
+        assert_eq!(monogram("LM Studio"), "LM");
+        assert_eq!(monogram("balenaEtcher"), "Ba");
+        assert_eq!(relative_time(None, 10), "Never");
+        assert_eq!(relative_time(Some(100), 220), "2 min ago");
+        assert_eq!(relative_time(Some(0), 86_400 * 3), "3 days ago");
+        assert_eq!(relative_time(Some(0), 86_400 * 8), "Last week");
+    }
+}

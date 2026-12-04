@@ -1,0 +1,173 @@
+/* Oxilift GTK theme. Colors come from design/tokens/tokens.json; the
+ * palette blocks (light/dark) are generated in src/theme.rs so the toggle
+ * follows AdwStyleManager. This file holds component styles only. */
+
+window.oxilift { font-size: 13px; }
+
+/* ---- Chrome ---- */
+.ox-sidebar { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; }
+.ox-sidebar headerbar, .ox-content headerbar {
+  min-height: 52px; background: transparent; box-shadow: none;
+}
+.ox-content headerbar { border-bottom: 1px solid @ox_border; }
+.ox-content { background: @ox_bg_window; }
+.ox-brand { font-weight: 600; font-size: 14px; letter-spacing: -0.01em; }
+.ox-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.ox-display { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }
+.ox-muted { color: @ox_text_muted; }
+.ox-subtle { color: @ox_text_subtle; }
+.ox-mono { font-family: monospace; font-size: 12px; }
+.ox-mono-small { font-family: monospace; font-size: 11px; }
+.ox-caption { font-size: 11px; font-weight: 500; letter-spacing: 0.04em; color: @ox_text_subtle; }
+.ox-label { font-size: 12px; font-weight: 500; }
+
+/* Sidebar navigation */
+.ox-nav { background: transparent; }
+.ox-nav > row { min-height: 32px; border-radius: 6px; padding: 0 10px; margin: 1px 0; color: @ox_text_muted; }
+.ox-nav > row:hover { background: alpha(@ox_text, 0.05); color: @ox_text; }
+.ox-nav > row:selected { background: alpha(@ox_text, 0.08); color: @ox_text; }
+.ox-nav > row:focus-visible { outline: 2px solid @ox_accent_text; outline-offset: -2px; }
+.ox-badge {
+  background: @ox_accent_text; color: @ox_bg_window; border-radius: 9px;
+  padding: 1px 7px; font-family: monospace; font-size: 11px; font-weight: 500;
+}
+.ox-dot { min-width: 7px; min-height: 7px; border-radius: 4px; }
+.ox-dot.ok { background: @ox_success; }
+.ox-dot.warn { background: @ox_warning; }
+.ox-dot.unknown { border: 1.5px solid @ox_text_subtle; min-width: 4px; min-height: 4px; }
+.ox-sidebar-footer { border-top: 1px solid @ox_border; padding: 14px 16px; }
+
+/* Storage meter */
+.ox-storage { min-height: 4px; border-radius: 2px; background: alpha(@ox_text, 0.08); }
+.ox-storage > .current { background: @ox_accent; min-height: 4px; }
+.ox-storage > .kept { background: @ox_text_subtle; min-height: 4px; }
+
+/* Icon rail (compact) */
+.ox-rail { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; padding: 12px 0; }
+.ox-rail button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 6px; }
+.ox-rail button.active { background: alpha(@ox_text, 0.08); }
+
+/* ---- Controls ---- */
+button { min-height: 30px; border-radius: 7px; }
+button.flat.ox-icon { min-width: 28px; min-height: 28px; padding: 0; border-radius: 6px; color: @ox_text_muted; }
+button.flat.ox-icon:hover { color: @ox_text; }
+button.suggested-action { background: @ox_accent; color: #FFFFFF; font-weight: 500; }
+button.destructive-action { background: @ox_danger_fill; color: #FFFFFF; font-weight: 500; }
+button:active { transform: scale(0.97); transition: transform 100ms cubic-bezier(0.2, 0, 0, 1); }
+entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
+.ox-search { min-width: 260px; }
+.ox-kbd {
+  font-family: monospace; font-size: 10px; color: @ox_text_subtle;
+  border: 1px solid @ox_border_strong; border-radius: 4px; padding: 0 5px;
+}
+
+/* Segmented control (filter chips, view toggle) */
+.ox-segmented { background: @ox_surface; border: 1px solid @ox_border; border-radius: 8px; padding: 2px; }
+.ox-segmented > button {
+  min-height: 24px; min-width: 0; padding: 0 10px; border-radius: 6px; font-size: 12px;
+  background: transparent; color: @ox_text_muted; box-shadow: none; border: none;
+}
+.ox-segmented > button.image-button { padding: 0; min-width: 26px; }
+.ox-segmented > button:hover { background: alpha(@ox_text, 0.05); }
+.ox-segmented > button:checked { background: @ox_surface_raised; color: @ox_text; }
+.ox-segmented .ox-count { font-family: monospace; font-size: 11px; color: @ox_text_subtle; margin-left: 6px; }
+menubutton.ox-sort > button {
+  min-height: 28px; font-size: 12px; color: @ox_text_muted; padding: 0 10px;
+  background: transparent; border: 1px solid @ox_border; box-shadow: none;
+}
+menubutton.ox-sort > button:hover { background: alpha(@ox_text, 0.04); }
+
+/* Banner */
+.ox-banner {
+  background: @ox_surface; border: 1px solid @ox_border; border-radius: 8px;
+  padding: 8px 12px; font-size: 12px; color: @ox_text_muted;
+}
+.ox-banner button { min-height: 24px; padding: 0 10px; font-size: 12px; }
+.ox-banner.update { background: @ox_accent_subtle; border-color: transparent; color: @ox_accent_text; }
+
+/* ---- Library list ---- */
+columnview.ox-library { background: transparent; }
+columnview.ox-library { margin: 0 12px; }
+columnview.ox-library > header { background: transparent; border-bottom: 1px solid @ox_border; box-shadow: none; }
+columnview.ox-library > header > button {
+  font-size: 11px; font-weight: 500; letter-spacing: 0.03em; color: @ox_text_subtle;
+  min-height: 30px; padding: 0 6px; background: transparent; border: none; box-shadow: none; border-radius: 0;
+}
+columnview.ox-library > header > button:hover { background: transparent; color: @ox_text_muted; }
+columnview.ox-library > listview > row {
+  min-height: 44px; border-radius: 7px; padding: 0;
+}
+columnview.ox-library > listview > row:hover { background: alpha(@ox_text, 0.03); }
+columnview.ox-library > listview > row:selected { background: alpha(@ox_text, 0.06); }
+columnview.ox-library > listview > row > cell { padding: 0 6px; }
+.ox-app-tile {
+  border-radius: 7px; color: #FFFFFF; font-weight: 600; font-size: 11px;
+  box-shadow: inset 0 0 0 1px alpha(#FFFFFF, 0.1);
+}
+.ox-app-tile.large { border-radius: 10px; font-size: 14px; }
+.ox-app-tile.hero { border-radius: 12px; font-size: 20px; }
+
+/* Grid */
+gridview.ox-grid { background: transparent; padding: 4px 16px; }
+gridview.ox-grid > child { padding: 6px; background: transparent; }
+/* GTK's base theme gives every box in a grid child 12px margins and 8px
+ * spacing (`gridview > child box`); reset it and set our own rhythm. */
+gridview.ox-grid > child box { margin: 0; border-spacing: 0; }
+gridview.ox-grid > child box.ox-card { border-spacing: 12px; }
+gridview.ox-grid > child box.ox-card-text { border-spacing: 2px; }
+gridview.ox-grid > child box.ox-integrated { border-spacing: 6px; }
+.ox-card { background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; padding: 14px; }
+gridview.ox-grid > child:selected .ox-card { border-color: @ox_border_strong; background: @ox_surface_raised; }
+
+/* Status chips: never color-only — always text and/or icon */
+.ox-chip { border-radius: 11px; padding: 0 8px; min-height: 22px; font-size: 11px; font-weight: 500; }
+.ox-chip.update { background: @ox_accent_subtle; color: @ox_accent_text; }
+.ox-chip.unmanaged, .ox-chip.unknown { border: 1px dashed @ox_border_strong; color: @ox_text_muted; }
+.ox-chip.unavailable { background: @ox_warning_subtle; color: @ox_warning; }
+.ox-chip.failed { background: @ox_danger_subtle; color: @ox_danger; }
+.ox-chip.verified { background: @ox_success_subtle; color: @ox_success; }
+.ox-chip.neutral { background: @ox_surface_raised; color: @ox_text_muted; }
+.ox-integrated { font-size: 12px; color: @ox_text_muted; }
+.ox-integrated .ox-dot { min-width: 6px; min-height: 6px; border-radius: 3px; background: @ox_success; }
+
+/* Footer status bar */
+.ox-statusbar { min-height: 30px; padding: 0 20px; border-top: 1px solid @ox_border; font-size: 11px; color: @ox_text_subtle; }
+
+/* Empty / loading / error states */
+.ox-empty-title { font-size: 16px; font-weight: 600; }
+.ox-empty-body { font-size: 12.5px; color: @ox_text_muted; }
+.ox-skeleton { background: alpha(@ox_text, 0.07); border-radius: 4px; }
+.ox-error-card {
+  border: 1px solid alpha(@ox_danger, 0.35); background: @ox_danger_subtle;
+  border-radius: 9px; padding: 14px;
+}
+.ox-warning-row { border: 1px solid @ox_border; background: @ox_surface; border-radius: 9px; padding: 10px 12px; }
+
+/* Drop overlay */
+.ox-dropzone {
+  border: 2px dashed @ox_accent; border-radius: 14px;
+  background: alpha(@ox_accent_subtle, 0.92); margin: 16px;
+}
+.ox-dropzone-file { font-family: monospace; font-size: 12px; color: @ox_text_muted; }
+.ox-fade { transition: opacity 120ms cubic-bezier(0.2, 0, 0, 1); }
+
+/* Cards & details */
+.ox-group { background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; }
+.ox-section-title { font-size: 13px; font-weight: 600; }
+progressbar.ox-download trough { min-height: 5px; border-radius: 3px; }
+progressbar.ox-download progress { min-height: 5px; border-radius: 3px; background: @ox_accent_text; }
+
+/* Dialogs */
+dialog.ox-dialog .dialog-contents, window.dialog { border-radius: 12px; }
+
+/* Focus ring: 2px accent.text outside a 2px window-colored gap */
+button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus-visible > check {
+  outline: 2px solid @ox_accent_text; outline-offset: 2px;
+}
+
+/* Monogram tints for apps without an icon */
+.ox-tint-0 { background: #6d4fc2; } .ox-tint-1 { background: #3b5bd9; }
+.ox-tint-2 { background: #b8443a; } .ox-tint-3 { background: #3a6fc4; }
+.ox-tint-4 { background: #0f7a5c; } .ox-tint-5 { background: #1d4a55; }
+.ox-tint-6 { background: #2d6fb0; } .ox-tint-7 { background: #4b4e55; }
+.ox-rail-dot { background: @ox_accent_text; box-shadow: 0 0 0 2px @ox_bg_sidebar; margin: 4px; min-width: 7px; min-height: 7px; }

@@ -1,0 +1,111 @@
+//! `AdwApplication`: startup, window, opening `.AppImage` files, shortcuts.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::{gio, glib};
+
+use crate::backend::Backend;
+use crate::theme::Styler;
+use crate::window::Ui;
+
+pub fn run() -> glib::ExitCode {
+    let app = adw::Application::builder()
+        .application_id(crate::APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
+    let ui: Rc<std::cell::RefCell<Option<Rc<Ui>>>> = Rc::default();
+
+    app.connect_startup(|app| {
+        set_accels(app);
+        if let Some(display) = gtk::gdk::Display::default() {
+            let theme = gtk::IconTheme::for_display(&display);
+            for dir in icon_dirs() {
+                theme.add_search_path(dir);
+            }
+        }
+        gtk::Window::set_default_icon_name(crate::APP_ID);
+    });
+    {
+        let ui = ui.clone();
+        app.connect_activate(move |app| {
+            if let Some(w) = window(app, &ui) {
+                w.present();
+            }
+        });
+    }
+    {
+        let ui = ui.clone();
+        app.connect_open(move |app, files, _| {
+            let paths: Vec<PathBuf> = files.iter().filter_map(|f| f.path()).collect();
+            if let Some(w) = window(app, &ui) {
+                w.present();
+                w.import(paths, false);
+            }
+        });
+    }
+    app.run()
+}
+
+fn window(app: &adw::Application, slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>) -> Option<Rc<Ui>> {
+    if let Some(ui) = slot.borrow().as_ref() {
+        return Some(ui.clone());
+    }
+    let styler = Styler::install();
+    let backend = match Backend::load() {
+        Ok(b) => Rc::new(b),
+        Err(e) => {
+            tracing::error!("{e:#}");
+            let dialog =
+                adw::AlertDialog::new(Some("Oxilift can’t start"), Some(&format!("{e:#}")));
+            dialog.add_response("close", "Close");
+            let win = adw::ApplicationWindow::new(app);
+            win.present();
+            dialog.present(Some(&win));
+            return None;
+        }
+    };
+    {
+        let cfg = backend.config.borrow();
+        styler.apply(cfg.appearance.theme, cfg.appearance.accent);
+    }
+    let ui = Ui::new(app, backend, styler);
+    *slot.borrow_mut() = Some(ui.clone());
+    Some(ui)
+}
+
+fn set_accels(app: &adw::Application) {
+    for (action, keys) in [
+        ("win.search", &["<Control>k", "<Control>f"][..]),
+        ("win.import", &["<Control>o"]),
+        ("win.check-updates", &["<Control>u"]),
+        ("win.settings", &["<Control>comma"]),
+        ("win.reload", &["F5"]),
+        ("window.close", &["<Control>w"]),
+        ("app.quit", &["<Control>q"]),
+    ] {
+        app.set_accels_for_action(action, keys);
+    }
+    let quit = gio::SimpleAction::new("quit", None);
+    let a = app.clone();
+    quit.connect_activate(move |_, _| a.quit());
+    app.add_action(&quit);
+}
+
+/// Icon search paths: the installed hicolor theme next to the binary, or
+/// the repository's `assets/icons` when running from a checkout.
+fn icon_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(prefix) = std::env::current_exe()
+        .ok()
+        .and_then(|e| Some(e.parent()?.parent()?.to_path_buf()))
+    {
+        dirs.push(prefix.join("share/icons"));
+    }
+    dirs.push(PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/data/icons"
+    )));
+    dirs
+}

@@ -62,3 +62,37 @@ icons other tools install later.
 ## D11 — CodeScene in tests
 "Large assertion blocks" in scenario tests are accepted: each test checks one
 end-to-end outcome whose facts belong together.
+
+## D12 — Window layout: Box + AdwBreakpoint, not AdwNavigationSplitView
+The design has a fixed 216 px sidebar that collapses to a 52 px icon rail below
+900 px — not a sidebar that turns into a separate navigation page. A plain
+horizontal box with an `AdwBreakpoint` (`max-width: 900sp`) that swaps sidebar ↔
+rail matches the mockups exactly; `AdwNavigationSplitView` would collapse to a
+stack with a back button instead.
+
+## D13 — App id and icons
+Application id `io.github.lucenx9.Oxilift`. The icon set from `assets/icons/` is
+copied under `crates/oxilift-gtk/data/icons/hicolor/` with that name; in
+development the binary adds that folder to the icon search path. The mockup's
+Updates (arrow up) and Import (arrow into tray) glyphs ship as
+`oxilift-updates-symbolic` / `oxilift-import-symbolic`, because Adwaita's
+`software-update-available-symbolic` reads as a second gear next to Settings.
+
+## D14 — Theme from tokens, styles from one stylesheet
+`design/tokens/tokens.json` is compiled into the binary; `theme::palette_css`
+generates `@define-color ox_*` for the active scheme, overrides libadwaita's named
+colors (and the `--accent-*` CSS variables on libadwaita ≥ 1.6) with copper, and is
+reloaded when the system scheme changes. Component styles live in
+`crates/oxilift-gtk/data/style.css`. Dev helpers: `OXILIFT_STYLE=<file>` loads a
+stylesheet from disk instead of the embedded one; `OXILIFT_DUMP_CSS=<file>` writes
+the generated palette.
+
+## D15 — GTK base-theme overrides
+GTK's base theme gives `gridview > child box` 8 px spacing and 12 px margins, which
+leak into every box inside a grid card; `style.css` resets them and re-applies the
+card's own spacing. ColumnView row height is set on the cell (`44px`), and the
+list's side margins on the ColumnView itself (margins on rows overflow the header).
+
+## D16 — CodeScene: accepted "string-heavy arguments" in `widgets`
+`widgets.rs` wraps GTK label/button construction (`label(text, css_classes)`);
+string arguments are the domain, same reasoning as D6.

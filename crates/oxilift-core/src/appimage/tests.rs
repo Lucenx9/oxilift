@@ -115,12 +115,15 @@ fn sanitizes_ids_and_parses_filenames() {
     assert_eq!(sanitize_id("My App!"), "My-App");
     assert_eq!(sanitize_id("  "), "appimage");
     assert_eq!(
-        split_filename("Obsidian-1.7.4"),
+        name_and_version_from_filename("Obsidian-1.7.4"),
         ("Obsidian".into(), Some("1.7.4".into()))
     );
     assert_eq!(
-        split_filename("balena_etcher-v2.1.0-x64"),
+        name_and_version_from_filename("balena_etcher-v2.1.0-x64"),
         ("balena etcher".into(), Some("2.1.0".into()))
     );
-    assert_eq!(split_filename("tool"), ("tool".into(), None));
+    assert_eq!(
+        name_and_version_from_filename("tool"),
+        ("tool".into(), None)
+    );
 }

@@ -30,3 +30,7 @@ tempfile.workspace = true
 
 [features]
 test-support = []
+
+[[example]]
+name = "demo_home"
+required-features = ["test-support"]

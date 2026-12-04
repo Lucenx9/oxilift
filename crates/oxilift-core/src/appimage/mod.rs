@@ -317,7 +317,8 @@ pub fn sanitize_id(raw: &str) -> String {
     }
 }
 
-fn split_filename(stem: &str) -> (String, Option<String>) {
+/// Best-effort `(name, version)` from a file stem like `Obsidian-1.7.4`.
+pub fn name_and_version_from_filename(stem: &str) -> (String, Option<String>) {
     let parts: Vec<&str> = stem.split(['-', '_']).collect();
     match parts.iter().position(|p| looks_like_version(p)) {
         Some(0) | None => (stem.to_owned(), None),
@@ -334,11 +335,11 @@ fn looks_like_version(s: &str) -> bool {
 }
 
 fn name_from_filename(stem: &str) -> String {
-    split_filename(stem).0
+    name_and_version_from_filename(stem).0
 }
 
 fn version_from_filename(stem: &str) -> Option<String> {
-    split_filename(stem).1
+    name_and_version_from_filename(stem).1
 }
 
 #[cfg(test)]
