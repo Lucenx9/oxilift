@@ -124,11 +124,7 @@ fn adaptive_panel(left: &gtk::Box, right: &gtk::Box, footer: &gtk::Widget) -> gt
     page.append(footer);
     let adaptive = adw::BreakpointBin::new();
     adaptive.set_size_request(460, 120);
-    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-        adw::BreakpointConditionLengthType::MaxWidth,
-        720.0,
-        adw::LengthUnit::Px,
-    ));
+    let narrow = widgets::width_breakpoint(720.0, &columns.settings());
     narrow.add_setter(
         &columns,
         "orientation",
@@ -159,7 +155,7 @@ fn file_card(
         &["ox-mono-small", "ox-muted"],
     ));
     head.append(&names);
-    let change = gtk::Button::with_label(&gettext("Change file"));
+    let change = gtk::Button::with_label(&gettext("Change file…"));
     change.add_css_class("ox-link");
     change.add_css_class("flat");
     change.set_valign(gtk::Align::Center);

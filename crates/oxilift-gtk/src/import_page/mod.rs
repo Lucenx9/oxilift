@@ -329,7 +329,7 @@ impl ImportPage {
         page.set_icon_name(Some("oxilift-import-symbolic"));
         page.set_title(&gettext("Choose an AppImage"));
         page.set_description(Some(&gettext(
-            "Or drop one anywhere in this window. Oxilift reads the file to show you what it is; nothing is run.",
+            "Oxilift reads the file to show you what it is; nothing is run.",
         )));
         page.set_child(Some(&choose));
         page.add_css_class("ox-import-status");

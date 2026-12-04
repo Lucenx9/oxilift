@@ -14,13 +14,17 @@ pub(super) fn pane() -> (gtk::Box, gtk::Box) {
     pane.add_css_class("ox-history");
     pane.set_size_request(292, -1);
     pane.set_hexpand(false);
+    // Stacked under the lists (compact), History takes only what it needs.
+    pane.set_vexpand(false);
     let title = label(&gettext("History"), &["ox-section-title"]);
     title.set_margin_bottom(10);
     pane.append(&title);
     let list = vbox(0);
     let scroller = gtk::ScrolledWindow::new();
-    scroller.set_hscrollbar_policy(gtk::PolicyType::External);
+    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
     scroller.set_vexpand(true);
+    scroller.set_propagate_natural_height(true);
+    scroller.set_max_content_height(260);
     scroller.set_child(Some(&list));
     pane.append(&scroller);
     (pane, list)
@@ -53,7 +57,7 @@ fn item(h: &HistoryEntry, name: &str, now: u64) -> gtk::Widget {
     let (icon, class, outcome) = if h.ok {
         ("object-select-symbolic", "ox-ok", gettext("Updated"))
     } else if h.note == "cancelled" {
-        ("window-close-symbolic", "ox-muted", gettext("Cancelled."))
+        ("window-close-symbolic", "ox-muted", gettext("Cancelled"))
     } else {
         ("window-close-symbolic", "ox-error-text", gettext("Failed"))
     };

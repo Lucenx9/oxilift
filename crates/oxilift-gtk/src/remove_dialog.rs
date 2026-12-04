@@ -89,7 +89,10 @@ fn groups(plan: &RemovalPlan) -> Vec<Group> {
             &[RemovalKind::OldVersion],
             plural("Previous version ({n})", "Previous versions ({n})", kept),
         ),
-        (&[RemovalKind::UserData], gettext("Settings & cache")),
+        (
+            &[RemovalKind::UserData],
+            gettext("App data, settings and cache"),
+        ),
     ];
     specs
         .into_iter()

@@ -62,6 +62,7 @@ impl UpdatesPage {
         let scroller = gtk::ScrolledWindow::new();
         scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
         scroller.set_hexpand(true);
+        scroller.set_vexpand(true);
         scroller.set_child(Some(&left));
         let (history_pane, history) = history::pane();
         let body = hbox(0);
@@ -70,7 +71,17 @@ impl UpdatesPage {
         let adaptive = adw::BreakpointBin::new();
         adaptive.set_size_request(460, 120);
         let narrow = widgets::width_breakpoint(800.0, &body.settings());
-        narrow.add_setter(&history_pane, "visible", Some(&false.to_value()));
+        narrow.add_setter(
+            &body,
+            "orientation",
+            Some(&gtk::Orientation::Vertical.to_value()),
+        );
+        {
+            let pane = history_pane.clone();
+            narrow.connect_apply(move |_| pane.add_css_class("stacked"));
+            let pane = history_pane.clone();
+            narrow.connect_unapply(move |_| pane.remove_css_class("stacked"));
+        }
         adaptive.set_child(Some(&body));
         adaptive.add_breakpoint(narrow);
         let root = adw::ToolbarView::new();

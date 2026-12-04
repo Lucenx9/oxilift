@@ -59,7 +59,9 @@ pub(super) fn checks(info: &AppImageInfo, host: &Host) -> Vec<Check> {
     }
     rows.push(check(
         Level::Info,
-        gettext("AppImages aren’t sandboxed: it can read your home folder and use the network."),
+        gettext(
+            "AppImages aren’t sandboxed: this one can read your home folder and use the network.",
+        ),
     ));
     rows
 }

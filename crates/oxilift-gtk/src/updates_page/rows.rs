@@ -101,7 +101,7 @@ pub(super) fn available(
     top.append(&lead(entry, &versions(pending, entry)));
     if let Some(a) = &pending.available {
         let source = ellipsized(&a.source_label, &["ox-muted", "ox-label"]);
-        source.set_max_width_chars(17);
+        source.set_max_width_chars(32);
         top.append(&source);
     }
     let id = entry.id().unwrap_or_default().to_owned();

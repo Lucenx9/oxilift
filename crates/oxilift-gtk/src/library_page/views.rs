@@ -5,7 +5,7 @@ use std::rc::Weak;
 use gtk::prelude::*;
 
 use super::{entry_of, Action, Emit, LibraryPage};
-use crate::backend::Entry;
+use crate::backend::{Entry, Status};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
@@ -135,9 +135,7 @@ fn build_column_view(
         ellipsized(e.version.as_deref().unwrap_or("—"), &["ox-mono"]).upcast()
     });
     let size = column(&gettext("Size"), Some(84), |e| {
-        let l = label(&widgets::human_size(e.size), &["ox-mono", "ox-muted"]);
-        l.set_xalign(1.0);
-        l.upcast()
+        label(&widgets::human_size(e.size), &["ox-mono", "ox-muted"]).upcast()
     });
     let source = column(&gettext("Source"), Some(88), |e| {
         ellipsized(&widgets::source_label(e.source), &["ox-muted", "ox-label"]).upcast()
@@ -147,6 +145,9 @@ fn build_column_view(
     let last = column(&gettext("Last used"), Some(84), |e| {
         let text = if e.running {
             gettext("Running")
+        } else if e.status == Status::Unmanaged {
+            // Oxilift doesn't launch these, so it can't know.
+            "—".to_owned()
         } else {
             widgets::relative_time(e.last_used, widgets::now())
         };

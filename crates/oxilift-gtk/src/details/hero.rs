@@ -55,6 +55,8 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
     chips.set_column_spacing(6);
     chips.set_row_spacing(5);
     chips.set_min_children_per_line(1);
+    // Without this the FlowBox spreads spare width over the chips.
+    chips.set_halign(gtk::Align::Start);
     let mut texts: Vec<String> = Vec::new();
     texts.extend(r.version.as_ref().map(|v| format!("v{v}")));
     texts.push(r.arch.to_string());
@@ -108,10 +110,10 @@ fn launch_button(ctx: &Ctx) -> gtk::Widget {
 fn more_menu(ctx: &Ctx) -> gtk::Widget {
     let menu = gio::Menu::new();
     menu.append(
-        Some(&gettext("Show in File Manager")),
+        Some(&gettext("Show in file manager")),
         Some("app-details.reveal"),
     );
-    menu.append(Some(&gettext("Copy Path")), Some("app-details.copy-path"));
+    menu.append(Some(&gettext("Copy path")), Some("app-details.copy-path"));
     let danger = gio::Menu::new();
     danger.append(Some(&gettext("Remove…")), Some("app-details.remove"));
     menu.append_section(None, &danger);

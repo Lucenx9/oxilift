@@ -322,6 +322,13 @@ pub fn update_error_text(e: &oxilift_core::updates::UpdateError) -> String {
             {
                 gettext("GitHub’s hourly request limit was reached. Try again later.")
             }
+            (Some(status), Some(h)) if matches!(status.as_u16(), 404 | 410) => fill(
+                "{} doesn’t have the update file. The app’s update source may be out of date.",
+                &[&h],
+            ),
+            (Some(status), Some(h)) if status.is_server_error() => {
+                fill("{} had a server error. Try again later.", &[&h])
+            }
             (Some(status), Some(h)) => fill("{} answered {}.", &[&h, status.as_str()]),
             (None, Some(h)) => fill("Couldn’t reach {}.", &[&h]),
             _ => gettext("Couldn’t reach the server."),

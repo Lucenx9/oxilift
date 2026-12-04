@@ -104,6 +104,11 @@ impl Query {
             Filter::Updates => e.update.is_some(),
             Filter::Unmanaged => e.status == Status::Unmanaged,
         };
+        filter_ok && self.in_scope(e)
+    }
+
+    /// Search text and location, ignoring the status filter.
+    fn in_scope(&self, e: &Entry) -> bool {
         let text = self.text.borrow().to_lowercase();
         let text_ok = text.is_empty()
             || e.name.to_lowercase().contains(&text)
@@ -114,7 +119,7 @@ impl Query {
             .borrow()
             .as_ref()
             .is_none_or(|l| e.path.parent() == Some(l.as_path()));
-        filter_ok && text_ok && location_ok
+        text_ok && location_ok
     }
 }
 
@@ -221,6 +226,9 @@ impl LibraryPage {
     /// Newer versions found by the update checker, by app id.
     pub fn set_updates(&self, updates: HashMap<String, String>) {
         *self.updates.borrow_mut() = updates;
+        if self.store.n_items() == 0 {
+            return; // Nothing to annotate; keeps an error or loading state up.
+        }
         let entries: Vec<Entry> = (0..self.store.n_items())
             .filter_map(|i| self.store.item(i))
             .filter_map(|o| entry_of(&o))
@@ -320,7 +328,29 @@ impl LibraryPage {
             .cloned()
             .map(glib::BoxedAnyObject::new)
             .collect();
+        // A refresh replaces every item; keep the selected app selected so
+        // keyboard actions (Enter, Delete) still have a target.
+        let key = |e: &Entry| (e.id().map(str::to_owned), e.path.clone());
+        let selected = self
+            .selection
+            .selected_item()
+            .and_then(|o| entry_of(&o))
+            .map(|e| key(&e));
         self.store.splice(0, self.store.n_items(), &objects);
+        if let Some(selected) = selected {
+            let position = (0..self.selection.n_items()).find(|&i| {
+                self.selection
+                    .item(i)
+                    .and_then(|o| entry_of(&o))
+                    .is_some_and(|e| {
+                        let k = key(&e);
+                        (k.0.is_some() && k.0 == selected.0) || k.1 == selected.1
+                    })
+            });
+            if let Some(position) = position {
+                self.selection.set_selected(position);
+            }
+        }
         self.update_counts(&entries);
         self.refresh_visible_state();
     }
@@ -345,6 +375,16 @@ impl LibraryPage {
             };
             count.set_text(&n.to_string());
         }
+    }
+
+    /// The unmanaged-apps banner, counting only what Review would reveal:
+    /// the current search and location.
+    fn refresh_banner(&self, total: u32) {
+        let unmanaged = (0..total)
+            .filter_map(|i| self.store.item(i))
+            .filter_map(|o| entry_of(&o))
+            .filter(|e| e.status == Status::Unmanaged && self.query.in_scope(e))
+            .count();
         self.banner.text.set_markup(&format!(
             "<b>{}</b> {}",
             glib::markup_escape_text(&plural(
@@ -358,19 +398,15 @@ impl LibraryPage {
                 unmanaged
             ))
         ));
+        self.banner.bar.set_visible(
+            unmanaged > 0 && self.query.filter.get() != Some(Filter::Unmanaged) && total > 0,
+        );
     }
 
     fn refresh_visible_state(&self) {
         let total = self.store.n_items();
         let shown = self.selection.n_items();
-        let unmanaged = (0..total)
-            .filter_map(|i| self.store.item(i))
-            .filter_map(|o| entry_of(&o))
-            .filter(|e| e.status == Status::Unmanaged)
-            .count();
-        self.banner.bar.set_visible(
-            unmanaged > 0 && self.query.filter.get() != Some(Filter::Unmanaged) && total > 0,
-        );
+        self.refresh_banner(total);
         let page = if total == 0 {
             "empty"
         } else if shown == 0 {

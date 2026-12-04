@@ -143,11 +143,17 @@ impl DetailsPage {
         let Some(record) = entry.record.clone() else {
             return;
         };
-        let unchanged = self.shown.borrow().as_ref().is_some_and(|old| {
-            old.record.as_ref() == Some(&record)
-                && old.running == entry.running
-                && old.update == entry.update
-        });
+        let same_record = self
+            .shown
+            .borrow()
+            .as_ref()
+            .is_some_and(|old| old.record.as_ref() == Some(&record));
+        let unchanged = same_record
+            && self
+                .shown
+                .borrow()
+                .as_ref()
+                .is_some_and(|old| old.running == entry.running && old.update == entry.update);
         if unchanged {
             return;
         }
@@ -155,7 +161,8 @@ impl DetailsPage {
         *self.shown.borrow_mut() = Some(entry.clone());
         self.crumb.set_text(&record.name);
         let ctx = self.ctx(entry, record);
-        self.render(&ctx, true);
+        // Running or update state alone keeps the launch-options draft.
+        self.render(&ctx, !same_record);
         if first {
             self.select_tab("overview");
         }
@@ -327,8 +334,13 @@ fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Label) {
 fn install_shortcuts(root: &adw::ToolbarView, emit: &Emit) {
     let keys = gtk::EventControllerKey::new();
     let e = emit.clone();
-    keys.connect_key_pressed(move |_, key, _, state| {
-        let back = key == gdk::Key::Escape
+    keys.connect_key_pressed(move |keys, key, _, state| {
+        let typing = keys
+            .widget()
+            .and_then(|w| w.root())
+            .and_then(|r| r.focus())
+            .is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>());
+        let back = (key == gdk::Key::Escape && !typing)
             || (key == gdk::Key::Left && state.contains(gdk::ModifierType::ALT_MASK));
         if back {
             e(DetailsAction::Back);

@@ -358,7 +358,7 @@ pub(super) fn toolkit_line() -> String {
 
 pub(super) fn check_row(ctx: &std::rc::Rc<Ctx>) -> (String, gtk::Box) {
     let title = gettext("System check");
-    let export = gtk::Button::with_label(&gettext("Export report"));
+    let export = gtk::Button::with_label(&gettext("Export report…"));
     export.add_css_class("ox-select");
     let checking = gettext("Checking…");
     let (row, desc) = Row::described(&title, &checking).build(&export);

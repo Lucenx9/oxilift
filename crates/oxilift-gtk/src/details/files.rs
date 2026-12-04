@@ -23,14 +23,17 @@ pub(super) fn file(ctx: &Ctx) -> gtk::Widget {
     tools.append(&reveal_button);
     let (card, body) = panel(&gettext("File"), Some(&tools.upcast()), false);
 
-    let sha = gtk::Label::new(Some(&short_hash(&r.sha256)));
+    let sha = gtk::Label::new(Some(&r.sha256));
+    sha.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    sha.set_width_chars(17);
     sha.add_css_class("ox-mono");
     sha.add_css_class("ox-muted");
     sha.set_xalign(0.0);
     sha.set_tooltip_text(Some(&r.sha256));
     sha.set_selectable(true);
     let data = label(&gettext("Looking…"), &["ox-mono", "ox-muted"]);
-    data.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    data.set_wrap(true);
+    data.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     fill_user_data(ctx, &data);
     body.append(&kv_grid(vec![
         (gettext("Location"), mono(&ctx.display(&r.path))),
@@ -39,14 +42,6 @@ pub(super) fn file(ctx: &Ctx) -> gtk::Widget {
         (gettext("Data"), data.upcast()),
     ]));
     card.upcast()
-}
-
-/// `3f9c0b42…a71e0b42` with the full hash in the tooltip.
-fn short_hash(sha: &str) -> String {
-    match (sha.get(..8), sha.get(sha.len().saturating_sub(8)..)) {
-        (Some(head), Some(tail)) if sha.len() > 16 => format!("{head}…{tail}"),
-        _ => sha.to_owned(),
-    }
 }
 
 /// Fills `label` with the app's data folders (from the removal plan).
@@ -141,15 +136,5 @@ fn kind_of(ctx: &Ctx, path: &std::path::Path) -> String {
         gettext("PATH link")
     } else {
         gettext("Oxilift data")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn short_hash() {
-        let sha = "3f9c0b42aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa71e0b42";
-        assert_eq!(super::short_hash(sha), "3f9c0b42…a71e0b42");
-        assert_eq!(super::short_hash("abc"), "abc");
     }
 }

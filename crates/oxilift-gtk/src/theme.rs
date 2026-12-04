@@ -100,7 +100,12 @@ pub fn palette_css(dark: bool, system_accent: bool, css_vars: bool) -> String {
             map.iter()
                 .filter_map(|(key, value)| {
                     let hex = value.get(scheme)?.as_str()?;
-                    Some((format!("ox_{}", key.replace('.', "_")), hex.to_owned()))
+                    let name = format!("ox_{}", key.replace('.', "_"));
+                    let value = system_accent
+                        .then(|| desktop_accent(&name))
+                        .flatten()
+                        .unwrap_or(hex);
+                    Some((name, value.to_owned()))
                 })
                 .collect()
         })
@@ -136,6 +141,16 @@ pub fn palette_css(dark: bool, system_accent: bool, css_vars: bool) -> String {
     out
 }
 
+/// With the desktop accent, our accent tokens defer to libadwaita's.
+fn desktop_accent(token: &str) -> Option<&'static str> {
+    match token {
+        "ox_accent" => Some("@accent_bg_color"),
+        "ox_accent_text" => Some("@accent_color"),
+        "ox_accent_subtle" => Some("alpha(@accent_bg_color, 0.15)"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -152,6 +167,18 @@ mod tests {
         assert!(
             super::palette_css(false, false, true).contains("@define-color ox_bg_window #FBFAF9;")
         );
-        assert!(!super::palette_css(false, true, true).contains("accent_bg_color"));
+        assert!(!super::palette_css(false, true, true).contains("define-color accent_bg_color"));
+    }
+
+    /// The desktop-accent setting must recolor Oxilift's own widgets, which
+    /// all paint with `ox_accent*`, not only libadwaita's.
+    #[test]
+    fn system_accent_follows_libadwaita() {
+        for dark in [false, true] {
+            let css = super::palette_css(dark, true, true);
+            assert!(css.contains("@define-color ox_accent @accent_bg_color;"));
+            assert!(css.contains("@define-color ox_accent_text @accent_color;"));
+            assert!(!css.contains("#B35A24"));
+        }
     }
 }

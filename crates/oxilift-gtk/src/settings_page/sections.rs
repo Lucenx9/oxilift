@@ -13,7 +13,7 @@ use oxilift_core::config::{
 use super::controls::{choice, segmented, stepper, swatches, switch, theme_cards, Row};
 use super::{Emit, Section, SettingsAction};
 use crate::backend::Backend;
-use crate::i18n::gettext;
+use crate::i18n::{fill, gettext};
 use crate::widgets::{hbox, icon_button, label};
 
 pub(super) struct Ctx {
@@ -308,7 +308,10 @@ fn fill_chips(ctx: &C, chips: &gtk::FlowBox) {
         let chip = hbox(2);
         chip.add_css_class("ox-folder-chip");
         chip.append(&label(&ctx.backend.display(&dir), &["ox-mono-small"]));
-        let remove = icon_button("window-close-symbolic", &gettext("Stop watching"));
+        let remove = icon_button(
+            "window-close-symbolic",
+            &fill("Stop watching {}", &[&ctx.backend.display(&dir)]),
+        );
         let (c, weak) = (ctx.clone(), chips.downgrade());
         remove.connect_clicked(move |_| {
             c.change(

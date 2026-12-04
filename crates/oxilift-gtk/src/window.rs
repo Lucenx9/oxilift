@@ -165,6 +165,7 @@ impl Ui {
 
     pub fn toast(&self, text: &str) {
         let toast = adw::Toast::new(text);
+        toast.set_use_markup(false);
         toast.set_timeout(4);
         self.toasts.add_toast(toast);
     }
@@ -518,10 +519,13 @@ impl Ui {
                             ui.reload();
                             ui.center.check();
                         }
-                        Err(e) => ui.toast(&fill(
-                            "Couldn’t set the source: {}",
-                            &[&crate::widgets::error_text(&e)],
-                        )),
+                        Err(e) => {
+                            ui.toast(&fill(
+                                "Couldn’t set the source: {}",
+                                &[&crate::widgets::error_text(&e)],
+                            ));
+                            ui.reload();
+                        }
                     }
                 });
             }
@@ -687,7 +691,7 @@ impl Ui {
         icon.set_pixel_size(40);
         icon.add_css_class("accent");
         inner.append(&icon);
-        let title = label(&gettext("Drop to install"), &["ox-title"]);
+        let title = label("", &["ox-title"]);
         title.set_halign(gtk::Align::Center);
         inner.append(&title);
         let file = label("", &["ox-dropzone-file"]);
@@ -711,8 +715,12 @@ impl Ui {
             }
         };
         {
-            let show = show.clone();
+            let (show, title, weak) = (show.clone(), title.clone(), weak.clone());
             target.connect_enter(move |_, _, _| {
+                // Name what the drop will do: Settings → New AppImages decides.
+                if let Some(ui) = weak.upgrade() {
+                    title.set_label(&drop_title(ui.backend.config.borrow().integration.on_new));
+                }
                 show(true);
                 gdk::DragAction::COPY
             });
@@ -737,6 +745,14 @@ impl Ui {
             true
         });
         self.window.add_controller(target);
+    }
+}
+
+fn drop_title(on_new: NewAppBehavior) -> String {
+    match on_new {
+        NewAppBehavior::Ask => gettext("Drop to review"),
+        NewAppBehavior::Integrate => gettext("Drop to install"),
+        NewAppBehavior::RunOnce => gettext("Drop to run once"),
     }
 }
 

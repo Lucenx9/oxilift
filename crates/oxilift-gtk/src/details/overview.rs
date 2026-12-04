@@ -32,10 +32,15 @@ pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
         &menu,
     ));
 
-    let icon = setting_switch(ctx, &gettext("Install icon"), s.icon, |s, on| {
-        s.integration.icon = on;
-    });
     let has_icon = ctx.entry.icon.is_some();
+    let icon = setting_switch(
+        ctx,
+        &gettext("Install icon"),
+        s.icon && has_icon,
+        |s, on| {
+            s.integration.icon = on;
+        },
+    );
     icon.set_sensitive(has_icon);
     let icon_title = if has_icon {
         gettext("Icon")
@@ -45,7 +50,7 @@ pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
     body.append(&pref_row(&plain(&icon_title), None, &icon));
 
     let (handler_title, handles) = handler_title(&r.mime_types);
-    let handler = setting_switch(ctx, &handler_title, s.mime_handlers, |s, on| {
+    let handler = setting_switch(ctx, &handler_title, s.mime_handlers && handles, |s, on| {
         s.integration.mime_handlers = on;
     });
     handler.set_sensitive(handles);
@@ -240,9 +245,9 @@ fn verification(ctx: &Ctx) -> gtk::Widget {
     let required = ctx.backend.config.borrow().updates.require_checksum;
     b.append(&if required {
         status_line(
-            "object-select-symbolic",
+            "dialog-information-symbolic",
             &gettext("SHA-256 required"),
-            "ox-ok",
+            "ox-muted",
         )
     } else {
         status_line(

@@ -104,9 +104,10 @@ fn rollback(ctx: &Ctx, sha256: String, version: String, button: gtk::Button) {
 
 pub(super) fn versions_note(ctx: &Ctx) -> gtk::Widget {
     let keep = ctx.backend.config.borrow().storage.keep_versions.max(1); // D37
+    let newest = plural("the newest one", "the newest {n}", keep as usize);
     let text = fill(
-        "When {} updates, the version it replaces is kept so you can roll back. Oxilift keeps the newest {} and deletes older ones; change this in Settings → Storage. Rolling back keeps the current version too.",
-        &[&ctx.record.name, &keep.to_string()],
+        "When {} updates, the version it replaces is kept so you can roll back. Oxilift keeps {} and deletes older ones; change this in Settings → Storage. Rolling back keeps the current version too.",
+        &[&ctx.record.name, &newest],
     );
     let l = label(&text, &["ox-muted"]);
     l.set_wrap(true);

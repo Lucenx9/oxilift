@@ -28,9 +28,9 @@ QtObject {
     readonly property color accentSubtle: pick("#2A1A10", "#F6E6DA")
 
     // Status
-    readonly property color success:       pick("#4FB5A0", "#217A68")
+    readonly property color success:       pick("#4FB5A0", "#207665")
     readonly property color successSubtle: pick("#10221E", "#E3F1ED")
-    readonly property color warning:       pick("#D9A441", "#9A6B12")
+    readonly property color warning:       pick("#D9A441", "#8E6211")
     readonly property color warningSubtle: pick("#2A2312", "#F8EDD6")
     readonly property color danger:        pick("#E5675C", "#B3362D")
     readonly property color dangerFill:    "#C4413A"

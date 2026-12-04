@@ -272,7 +272,7 @@ pub(super) fn swatches<T: Copy + PartialEq + 'static>(
     current: T,
     on: impl Fn(T) + 'static,
 ) -> gtk::Box {
-    let b = hbox(8);
+    let b = hbox(12);
     let mut items = Vec::new();
     for (value, name, class) in options {
         let t = gtk::ToggleButton::new();

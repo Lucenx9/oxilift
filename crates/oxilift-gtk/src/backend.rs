@@ -472,10 +472,8 @@ fn unmanaged_entry(path: PathBuf) -> Entry {
         source: SourceKind::Unknown,
         running: launcher::is_running(&path),
         icon: None,
-        last_used: meta
-            .and_then(|m| m.accessed().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs()),
+        // Access time also moves when a file is read, so it isn't a launch.
+        last_used: None,
         installed_at: 0,
         update: None,
         path,
