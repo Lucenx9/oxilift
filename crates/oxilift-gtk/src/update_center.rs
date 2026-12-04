@@ -31,6 +31,10 @@ pub enum Change {
     Progress(String),
     /// An update was installed; the library needs reloading.
     Installed(String),
+    /// A check found updates for these apps that weren't known before.
+    Found(Vec<String>),
+    /// An update failed: app id and why.
+    Failed(String, String),
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -215,7 +219,6 @@ impl UpdateCenter {
     }
 
     /// Settings changed (policy, delta, concurrency, …).
-    #[allow(dead_code)] // called by the Settings screen (Milestone 7)
     pub fn set_config(&self, config: &Config) {
         self.updater.set_config(UpdaterConfig::from(config));
     }
@@ -262,6 +265,7 @@ impl UpdateCenter {
 
     fn finish_check(&self, found: Result<Found>, download: bool) {
         let now = crate::widgets::now();
+        let mut new = Vec::new();
         {
             let mut state = self.state.borrow_mut();
             state.checking = false;
@@ -270,6 +274,7 @@ impl UpdateCenter {
                     state.last_checked = Some(now);
                     state.failures = found.failures;
                     state.suggestions.extend(found.suggestions);
+                    new = newly_found(&state.pending, &found.available);
                     merge(&mut state.pending, found.available);
                 }
                 Err(e) => tracing::warn!("{e:#}"),
@@ -284,6 +289,9 @@ impl UpdateCenter {
             }
         }
         self.notify(Change::List);
+        if !new.is_empty() {
+            self.notify(Change::Found(new));
+        }
     }
 
     fn enqueue(&self, id: &str) {
@@ -363,6 +371,10 @@ impl UpdateCenter {
         if matches!(state, JobState::Cancelled | JobState::Failed(_)) {
             self.requested.borrow_mut().remove(&app_id);
         }
+        let failed = match &state {
+            JobState::Failed(why) => Some(Change::Failed(app_id.clone(), why.clone())),
+            _ => None,
+        };
         self.state
             .borrow_mut()
             .pending
@@ -370,6 +382,9 @@ impl UpdateCenter {
             .or_default()
             .job = Some(state);
         self.notify(Change::List);
+        if let Some(change) = failed {
+            self.notify(change);
+        }
     }
 }
 
@@ -441,6 +456,21 @@ impl Found {
             }
         }
     }
+}
+
+/// Apps in `found` with a version that wasn't already known.
+fn newly_found(
+    pending: &BTreeMap<String, Pending>,
+    found: &BTreeMap<String, Available>,
+) -> Vec<String> {
+    found
+        .iter()
+        .filter(|(id, a)| {
+            let known = pending.get(*id).and_then(|p| p.available.as_ref());
+            known.map(|k| &k.new_version) != Some(&a.new_version)
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 /// Keeps entries with a job in flight; replaces the rest with what was found.

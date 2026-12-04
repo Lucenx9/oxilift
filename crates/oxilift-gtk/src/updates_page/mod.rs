@@ -132,6 +132,7 @@ impl UpdatesPage {
                 }
             }
             Change::List | Change::Installed(_) => self.render(),
+            Change::Found(_) | Change::Failed(..) => {}
         }
     }
 
@@ -149,7 +150,7 @@ impl UpdatesPage {
             gettext("Checking…")
         } else {
             match state.last_checked {
-                Some(t) => checked_ago(widgets::now().saturating_sub(t)),
+                Some(t) => widgets::checked_ago(widgets::now().saturating_sub(t)),
                 None => gettext("Not checked yet"),
             }
         };
@@ -257,26 +258,6 @@ impl UpdatesPage {
         }
         self.manual.meta.set_text(&plural("{n} app", "{n} apps", n));
         self.manual.root.set_visible(n > 0);
-    }
-}
-
-/// "Checked just now", "Checked 5 min ago"… as whole phrases, so they
-/// translate.
-fn checked_ago(secs: u64) -> String {
-    let n = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
-    match secs {
-        0..=59 => gettext("Checked just now"),
-        60..=3_599 => plural("Checked {n} min ago", "Checked {n} min ago", n(secs / 60)),
-        3_600..=86_399 => plural(
-            "Checked {n} hour ago",
-            "Checked {n} hours ago",
-            n(secs / 3_600),
-        ),
-        _ => plural(
-            "Checked {n} day ago",
-            "Checked {n} days ago",
-            n(secs / 86_400),
-        ),
     }
 }
 

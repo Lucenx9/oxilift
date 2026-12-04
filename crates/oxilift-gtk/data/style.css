@@ -265,3 +265,41 @@ progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2p
 .ox-history { padding: 16px 18px; border-left: 1px solid @ox_border; background: @ox_bg_window; }
 .ox-history-item { padding: 8px 0; border-bottom: 1px solid @ox_border; }
 .ox-queue-card { margin: 18px 12px 0 12px; padding: 12px; border: 1px solid @ox_border; border-radius: 10px; background: @ox_surface; }
+
+/* Settings (Settings.dc.html) */
+.ox-sidebar-head { min-height: 52px; padding: 0 10px; }
+button.ox-back { min-height: 32px; padding: 0 8px; border-radius: 6px; }
+button.ox-back .ox-title { font-size: 14px; }
+.ox-settings-about { border-top: 1px solid @ox_border; padding: 14px 18px; font-size: 11px; }
+.ox-about-name { font-size: 12px; font-weight: 500; }
+.ox-settings-main { padding: 16px 28px; }
+flowbox.ox-settings-grid > flowboxchild { padding: 0; }
+.ox-set-row { min-height: 46px; padding: 6px 14px; }
+.ox-set-row + .ox-set-row { border-top: 1px solid alpha(@ox_border, 0.7); }
+.ox-set-desc { font-size: 12px; color: @ox_text_muted; }
+dropdown.ox-select > button, button.ox-select {
+  min-height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px;
+  border: 1px solid @ox_border_strong; background: @ox_surface; box-shadow: none;
+}
+.ox-stepper { border: 1px solid @ox_border_strong; border-radius: 7px; background: @ox_surface; }
+.ox-stepper > button { min-height: 26px; min-width: 28px; padding: 0; border: none; background: none; box-shadow: none; border-radius: 6px; }
+.ox-segmented { padding: 2px; border-radius: 7px; background: alpha(@ox_text, 0.05); }
+.ox-segmented > button { min-height: 22px; padding: 0 10px; font-size: 12px; border-radius: 5px; background: none; border: none; box-shadow: none; color: @ox_text_muted; }
+.ox-segmented > button:checked { background: @ox_surface_raised; color: @ox_text; box-shadow: 0 1px 1px alpha(black, 0.06); }
+.ox-theme-card { font-size: 11px; color: @ox_text_muted; }
+.ox-theme-swatch { border-radius: 7px; border: 1px solid @ox_border_strong; margin: 1px; }
+.ox-theme-card.selected .ox-theme-swatch { border: 2px solid @ox_accent; margin: 0; }
+.ox-theme-swatch.light { background: #fbfaf9; }
+.ox-theme-swatch.dark { background: #111214; }
+.ox-theme-swatch.system { background: linear-gradient(90deg, #fbfaf9 50%, #111214 50%); }
+button.ox-swatch { min-width: 22px; min-height: 22px; padding: 0; border-radius: 11px; border: 1px solid @ox_border_strong; }
+button.ox-swatch.copper { background: #b35a24; border-color: #b35a24; }
+button.ox-swatch.system { background: linear-gradient(135deg, #3d7be0 50%, #2f9e6e 50%); }
+button.ox-swatch:checked { box-shadow: 0 0 0 2px @ox_surface, 0 0 0 4px @ox_accent_text; }
+.ox-folder-chip { padding: 1px 2px 1px 7px; border-radius: 5px; background: alpha(@ox_text, 0.06); }
+.ox-folder-chip button.ox-icon { min-width: 18px; min-height: 18px; }
+flowbox > flowboxchild { padding: 0; }
+
+/* Density: Compact */
+window.ox-dense columnview.ox-library > listview > row { min-height: 36px; }
+window.ox-dense .ox-update-row { padding-top: 7px; padding-bottom: 7px; }

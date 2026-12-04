@@ -367,7 +367,7 @@ impl ModeChoice {
 }
 
 fn install_mode(backend: &Backend, subject: &Subject) -> ModeChoice {
-    if subject.path.parent() == Some(backend.paths.apps_dir.as_path()) {
+    if subject.path.parent() == Some(backend.apps_dir().as_path()) {
         return ModeChoice::InPlace;
     }
     let move_button = gtk::CheckButton::with_label(&gettext("Move file"));
@@ -385,7 +385,7 @@ fn location_card(
     body.set_spacing(10);
     let row = hbox(8);
     let dir = label(
-        &backend.display(&backend.paths.apps_dir),
+        &backend.display(&backend.apps_dir()),
         &["ox-mono", "ox-code"],
     );
     dir.set_hexpand(true);

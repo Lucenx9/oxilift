@@ -111,3 +111,19 @@ From an external review of the import flow (15 findings), all fixed:
 - Check errors are the engine's English text; translating them is part of the gettext pass (Milestone 8).
 - *Update all* also retries failed updates.
 
+## Milestone 7 — Settings, notifications, shortcuts ✅
+**Works** (checked in the running app against the demo `$HOME`, dark and light)
+- Settings (`Settings.dc.html`, Ctrl+,) replaces the window's sidebar with its own: back, the six sections (click scrolls to one), and the version with GTK/libadwaita/display/desktop. Two-column grid of grouped rows, one column when narrow; below 900 px the sidebar gives way to a back button. *Search settings* filters rows and sections. Every change saves at once (D31).
+- Storage: apps folder (*Change…*; new apps go there, installed ones stay), versions to keep (stepper, with the space kept versions use), pre-tick app data on removal. Updates: interval, policy, delta, metered — handed to the updater immediately. Desktop integration: *New AppImages* (Ask / Integrate automatically / Run once, D33), watch folders (chips, *Add…*, remove), *Open .AppImage files with Oxilift*. Appearance: theme cards, copper/system accent, density (compact rows). Notifications: updates available, update installed, errors always on. Advanced: config file (*Open*), log level (applies live unless `OXILIFT_LOG` is set), system check (FUSE, glibc, desktop portal) and *Export report* (token left out).
+- Notifications (D32): a check that finds new versions, an installed update and a failed update; a toast instead while the window has focus; clicking a notification opens Updates.
+- Keyboard shortcuts window (Ctrl+?), built from the same accelerators.
+- Seen in the running app: theme switch (radio and swatch click) applied and saved, compact density, search, section scroll, system check (*FUSE 3 · glibc 2.41 · portal available*), compact layout with back button, shortcuts window; *Integrate automatically* installed a file opened with Oxilift (Upscayl) without the review screen.
+- Core: `Library::set_apps_dir` (test).
+
+**Stubbed / not yet verified**
+- Desktop notifications weren't seen: the screenshot session has no notification server. The toast path and the triggers were exercised only through code paths that also run for toasts.
+- *Open .AppImage files with Oxilift* needs Oxilift's desktop entry installed (packaging, Milestone 8); from a build folder it explains that instead.
+- *Change…* (folder), *Add…* (watch folder), *Export report* and *Open* use the file chooser/launcher portals and weren't clicked in the headless session.
+- Run once starts the file directly; it isn't added to the library.
+- An external review of Milestone 6 (22 findings) is being addressed in the next commit.
+

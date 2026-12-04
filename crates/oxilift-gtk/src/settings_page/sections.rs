@@ -1,0 +1,384 @@
+//! The six settings sections. Each change is written to the config at
+//! once and reported to the window, which applies it.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use gtk::{gio, glib};
+use oxilift_core::config::{
+    Accent, CheckInterval, Config, Density, NewAppBehavior, Theme, UpdatePolicy,
+};
+
+use super::controls::{choice, segmented, stepper, swatches, switch, theme_cards, Row};
+use super::{Emit, Section, SettingsAction};
+use crate::backend::Backend;
+use crate::i18n::gettext;
+use crate::widgets::{hbox, icon_button, label};
+
+pub(super) struct Ctx {
+    pub backend: Rc<Backend>,
+    pub emit: Emit,
+}
+
+impl Ctx {
+    /// Changes the config, saves it and tells the window what to apply.
+    fn change(&self, f: impl FnOnce(&mut Config), then: SettingsAction) {
+        f(&mut self.backend.config.borrow_mut());
+        self.backend.save_config();
+        (self.emit)(then);
+    }
+
+    fn cfg(&self) -> std::cell::Ref<'_, Config> {
+        self.backend.config.borrow()
+    }
+}
+
+/// A shared context, cloned into each control's handler.
+type C = Rc<Ctx>;
+
+fn button(text: &str) -> gtk::Button {
+    let b = gtk::Button::with_label(text);
+    b.add_css_class("ox-select");
+    b
+}
+
+fn window_of(w: &impl IsA<gtk::Widget>) -> Option<gtk::Window> {
+    w.as_ref().root().and_downcast::<gtk::Window>()
+}
+
+/// Storage. Also returns the versions row's description, which shows the
+/// space kept versions use.
+pub(super) fn storage(ctx: &C) -> (Section, gtk::Label) {
+    let mut s = Section::new("storage", &gettext("Storage"));
+    s.add(apps_folder(ctx));
+    let c = ctx.clone();
+    let keep = stepper(ctx.cfg().storage.keep_versions, 0..=10, move |n| {
+        c.change(|cfg| cfg.storage.keep_versions = n, SettingsAction::Updates);
+    });
+    let title = gettext("Previous versions to keep");
+    let (row, desc) = Row::described(&title, &gettext("For rollback")).build(&keep);
+    s.push(&title, row);
+    let c = ctx.clone();
+    let data = switch(ctx.cfg().storage.remove_app_data, move |on| {
+        c.change(
+            |cfg| cfg.storage.remove_app_data = on,
+            SettingsAction::Saved,
+        );
+    });
+    let title = gettext("Remove an app’s data when uninstalling");
+    let desc_text = gettext("Pre-ticks its data folders in the Remove dialog");
+    s.push(&title, Row::described(&title, &desc_text).build(&data).0);
+    (s, desc.unwrap_or_else(|| label("", &[])))
+}
+
+fn apps_folder(ctx: &C) -> (String, gtk::Box) {
+    let title = gettext("Default folder");
+    let change = button(&gettext("Change…"));
+    let shown = ctx.backend.display(&ctx.backend.apps_dir());
+    let (row, desc) = Row {
+        title: &title,
+        description: Some(&shown),
+        mono: true,
+    }
+    .build(&change);
+    let (c, desc) = (ctx.clone(), desc.map(|d| d.downgrade()));
+    change.connect_clicked(move |b| {
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Folder for new apps"))
+            .modal(true)
+            .initial_folder(&gio::File::for_path(c.backend.apps_dir()))
+            .build();
+        let (c, desc) = (c.clone(), desc.clone());
+        dialog.select_folder(window_of(b).as_ref(), gio::Cancellable::NONE, move |r| {
+            let Some(dir) = r.ok().and_then(|f| f.path()) else {
+                return;
+            };
+            glib::spawn_future_local(async move {
+                match c.backend.set_apps_dir(Some(dir.clone())).await {
+                    Ok(()) => {
+                        if let Some(d) = desc.as_ref().and_then(|d| d.upgrade()) {
+                            d.set_text(&c.backend.display(&dir));
+                        }
+                        (c.emit)(SettingsAction::Reload);
+                    }
+                    Err(e) => (c.emit)(SettingsAction::Toast(format!("{e:#}"))),
+                }
+            });
+        });
+    });
+    (title, row)
+}
+
+pub(super) fn updates(ctx: &C) -> Section {
+    let mut s = Section::new("updates", &gettext("Updates"));
+    let cfg = ctx.cfg().updates.clone();
+    let c = ctx.clone();
+    let check = choice(
+        vec![
+            (CheckInterval::Never, gettext("Never")),
+            (CheckInterval::Hourly, gettext("Hourly")),
+            (CheckInterval::Daily, gettext("Daily")),
+            (CheckInterval::Weekly, gettext("Weekly")),
+        ],
+        cfg.check,
+        move |v| c.change(|cfg| cfg.updates.check = v, SettingsAction::Updates),
+    );
+    let title = gettext("Check automatically");
+    s.push(&title, Row::plain(&title).build(&check).0);
+    let c = ctx.clone();
+    let policy = choice(
+        vec![
+            (UpdatePolicy::Notify, gettext("Only notify")),
+            (
+                UpdatePolicy::DownloadAndAsk,
+                gettext("Download, ask to install"),
+            ),
+            (UpdatePolicy::Automatic, gettext("Install automatically")),
+        ],
+        cfg.policy,
+        move |v| c.change(|cfg| cfg.updates.policy = v, SettingsAction::Updates),
+    );
+    let title = gettext("When updates are found");
+    let desc = gettext("Running apps update after they quit");
+    s.push(&title, Row::described(&title, &desc).build(&policy).0);
+    let c = ctx.clone();
+    let delta = switch(cfg.delta, move |on| {
+        c.change(|cfg| cfg.updates.delta = on, SettingsAction::Updates);
+    });
+    let title = gettext("Delta updates (zsync)");
+    let desc = gettext("Only download changed blocks");
+    s.push(&title, Row::described(&title, &desc).build(&delta).0);
+    let c = ctx.clone();
+    let metered = switch(cfg.skip_metered, move |on| {
+        c.change(|cfg| cfg.updates.skip_metered = on, SettingsAction::Updates);
+    });
+    let title = gettext("Skip on metered connections");
+    s.push(&title, Row::plain(&title).build(&metered).0);
+    s
+}
+
+pub(super) fn integration(ctx: &C) -> Section {
+    let mut s = Section::new("integration", &gettext("Desktop integration"));
+    let c = ctx.clone();
+    let on_new = choice(
+        vec![
+            (NewAppBehavior::Ask, gettext("Ask every time")),
+            (
+                NewAppBehavior::Integrate,
+                gettext("Integrate automatically"),
+            ),
+            (NewAppBehavior::RunOnce, gettext("Run once, don’t install")),
+        ],
+        ctx.cfg().integration.on_new,
+        move |v| c.change(|cfg| cfg.integration.on_new = v, SettingsAction::Saved),
+    );
+    let title = gettext("New AppImages");
+    let desc = gettext("When one is opened or dropped");
+    s.push(&title, Row::described(&title, &desc).build(&on_new).0);
+    s.add(watch_folders(ctx));
+    let c = ctx.clone();
+    let handle = switch(ctx.cfg().integration.handle_appimage_files, move |on| {
+        c.change(
+            |cfg| cfg.integration.handle_appimage_files = on,
+            SettingsAction::Saved,
+        );
+        if let Err(why) = super::system::set_file_handler(on) {
+            (c.emit)(SettingsAction::Toast(why));
+        }
+    });
+    let title = gettext("Open .AppImage files with Oxilift");
+    s.push(&title, Row::plain(&title).build(&handle).0);
+    s
+}
+
+/// Watch folders as removable chips, plus *Add…*.
+fn watch_folders(ctx: &C) -> (String, gtk::Box) {
+    let title = gettext("Watch folders");
+    let chips = gtk::FlowBox::new();
+    chips.set_selection_mode(gtk::SelectionMode::None);
+    chips.set_column_spacing(6);
+    chips.set_row_spacing(6);
+    chips.set_max_children_per_line(8);
+    chips.set_margin_top(6);
+    fill_chips(ctx, &chips);
+    let add = button(&gettext("Add…"));
+    let (c, weak) = (ctx.clone(), chips.downgrade());
+    add.connect_clicked(move |b| {
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Watch a folder"))
+            .modal(true)
+            .build();
+        let (c, weak) = (c.clone(), weak.clone());
+        dialog.select_folder(window_of(b).as_ref(), gio::Cancellable::NONE, move |r| {
+            let Some(dir) = r.ok().and_then(|f| f.path()) else {
+                return;
+            };
+            c.change(
+                |cfg| {
+                    let folders = &mut cfg.integration.watch_folders;
+                    if !folders.contains(&dir) {
+                        folders.push(dir);
+                    }
+                },
+                SettingsAction::Reload,
+            );
+            if let Some(chips) = weak.upgrade() {
+                fill_chips(&c, &chips);
+            }
+        });
+    });
+    let (row, _) = Row::plain(&title).build(&add);
+    // The chips go under the title, inside the text column.
+    if let Some(text) = row.first_child().and_downcast::<gtk::Box>() {
+        text.append(&chips);
+    }
+    (title, row)
+}
+
+fn fill_chips(ctx: &C, chips: &gtk::FlowBox) {
+    chips.remove_all();
+    let folders: Vec<PathBuf> = ctx.cfg().integration.watch_folders.clone();
+    if folders.is_empty() {
+        chips.append(&label(&gettext("None"), &["ox-set-desc"]));
+    }
+    for dir in folders {
+        let chip = hbox(2);
+        chip.add_css_class("ox-folder-chip");
+        chip.append(&label(&ctx.backend.display(&dir), &["ox-mono-small"]));
+        let remove = icon_button("window-close-symbolic", &gettext("Stop watching"));
+        let (c, weak) = (ctx.clone(), chips.downgrade());
+        remove.connect_clicked(move |_| {
+            c.change(
+                |cfg| cfg.integration.watch_folders.retain(|d| *d != dir),
+                SettingsAction::Reload,
+            );
+            if let Some(chips) = weak.upgrade() {
+                fill_chips(&c, &chips);
+            }
+        });
+        chip.append(&remove);
+        chips.append(&chip);
+    }
+    let mut child = chips.first_child();
+    while let Some(c) = child {
+        c.set_focusable(false);
+        child = c.next_sibling();
+    }
+}
+
+pub(super) fn appearance(ctx: &C) -> Section {
+    let mut s = Section::new("appearance", &gettext("Appearance"));
+    let cfg = ctx.cfg().appearance.clone();
+    let c = ctx.clone();
+    let theme = theme_cards(
+        vec![
+            (Theme::System, gettext("System"), "system"),
+            (Theme::Light, gettext("Light"), "light"),
+            (Theme::Dark, gettext("Dark"), "dark"),
+        ],
+        cfg.theme,
+        move |v| c.change(|cfg| cfg.appearance.theme = v, SettingsAction::Appearance),
+    );
+    let title = gettext("Theme");
+    s.push(&title, Row::plain(&title).build(&theme).0);
+    let c = ctx.clone();
+    let accent = swatches(
+        vec![
+            (Accent::Copper, gettext("Copper accent"), "copper"),
+            (Accent::System, gettext("System accent"), "system"),
+        ],
+        cfg.accent,
+        move |v| c.change(|cfg| cfg.appearance.accent = v, SettingsAction::Appearance),
+    );
+    let title = gettext("Accent");
+    let desc = gettext("Copper, or your desktop’s accent");
+    s.push(&title, Row::described(&title, &desc).build(&accent).0);
+    let c = ctx.clone();
+    let density = segmented(
+        vec![
+            (Density::Comfortable, gettext("Comfortable")),
+            (Density::Compact, gettext("Compact")),
+        ],
+        cfg.density,
+        move |v| c.change(|cfg| cfg.appearance.density = v, SettingsAction::Appearance),
+    );
+    let title = gettext("Density");
+    s.push(&title, Row::plain(&title).build(&density).0);
+    s
+}
+
+pub(super) fn notifications(ctx: &C) -> Section {
+    let mut s = Section::new("notify", &gettext("Notifications"));
+    let cfg = ctx.cfg().notifications.clone();
+    let c = ctx.clone();
+    let available = switch(cfg.updates_available, move |on| {
+        c.change(
+            |cfg| cfg.notifications.updates_available = on,
+            SettingsAction::Saved,
+        );
+    });
+    let title = gettext("Updates available");
+    s.push(&title, Row::plain(&title).build(&available).0);
+    let c = ctx.clone();
+    let installed = switch(cfg.update_installed, move |on| {
+        c.change(
+            |cfg| cfg.notifications.update_installed = on,
+            SettingsAction::Saved,
+        );
+    });
+    let title = gettext("Update installed");
+    s.push(&title, Row::plain(&title).build(&installed).0);
+    let always = label(&gettext("Always on"), &["ox-set-desc"]);
+    let title = gettext("Errors and failed checksums");
+    s.push(&title, Row::plain(&title).build(&always).0);
+    s
+}
+
+pub(super) fn advanced(ctx: &C) -> Section {
+    let mut s = Section::new("advanced", &gettext("Advanced & diagnostics"));
+    let file = ctx.backend.paths.config_file();
+    let open = button(&gettext("Open"));
+    let title = gettext("Config file");
+    let shown = ctx.backend.display(&file);
+    let row = Row {
+        title: &title,
+        description: Some(&shown),
+        mono: true,
+    }
+    .build(&open)
+    .0;
+    let c = ctx.clone();
+    open.connect_clicked(move |b| {
+        c.backend.flush_config();
+        let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file)));
+        launcher.launch(window_of(b).as_ref(), gio::Cancellable::NONE, |_| {});
+    });
+    s.push(&title, row);
+    let c = ctx.clone();
+    let level = ctx.cfg().advanced.log_level.clone();
+    let levels = ["error", "warn", "info", "debug", "trace"];
+    let current = levels.iter().position(|l| *l == level).unwrap_or(2);
+    let log = choice(
+        vec![
+            (0, gettext("Errors")),
+            (1, gettext("Warnings")),
+            (2, gettext("Info")),
+            (3, gettext("Debug")),
+            (4, gettext("Trace")),
+        ],
+        current,
+        move |i| {
+            let level = levels.get(i).copied().unwrap_or("info");
+            c.change(
+                |cfg| cfg.advanced.log_level = level.to_owned(),
+                SettingsAction::Saved,
+            );
+            crate::logging::set_level(level);
+        },
+    );
+    let title = gettext("Log level");
+    s.push(&title, Row::plain(&title).build(&log).0);
+    s.add(super::system::check_row(ctx));
+    s
+}

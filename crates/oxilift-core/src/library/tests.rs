@@ -457,3 +457,20 @@ fn reviewed_update_keeps_unreviewed_settings_and_checks_the_installed_app() {
     let err = lib.install_reviewed(staged, &stale, 2).unwrap_err();
     assert!(matches!(err, LibraryError::Changed(_)), "{err}");
 }
+
+#[test]
+fn new_apps_go_to_the_new_apps_folder_and_old_ones_stay() {
+    let env = env();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let elsewhere = env.paths.apps_dir.with_file_name("Apps2");
+    lib.set_apps_dir(elsewhere.clone());
+    let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let rec = lib.install(&new, &InstallOptions::default()).unwrap();
+    assert_eq!(rec.path.parent(), Some(elsewhere.as_path()));
+    assert!(
+        rec.versions[0].path.exists(),
+        "the old version is still kept"
+    );
+}

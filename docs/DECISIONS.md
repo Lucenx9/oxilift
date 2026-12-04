@@ -215,3 +215,25 @@ The design's *Restart app* for a staged update isn't offered: Oxilift doesn't
 stop other apps, so the row says the update applies when the app quits.
 *Set source…* opens the app's Details, where the source is edited.
 
+## D31 — Settings apply at once, as their own screen
+Settings follows `Settings.dc.html`: it replaces the main sidebar instead of
+being a dialog, and there is no Save button: each control writes the config
+(through the sequenced writer) and the window applies it — theme and density
+restyle, update settings go to the updater, folders reload the library.
+Changing the apps folder affects new installs only; installed apps stay
+where they are, so nothing is moved behind the user's back.
+
+## D32 — Notify only when the window isn't watched
+Desktop notifications go out only when the window doesn't have focus; with
+focus, the same message is a toast (or just the badge, for found updates).
+*Updates available* fires for versions not seen before, so a periodic check
+doesn't repeat itself. Failed updates are always announced (the design's
+"Errors and failed checksums · Always on").
+
+## D33 — *New AppImages* applies to opened and dropped files
+*Ask every time* goes through the review (D26). *Integrate automatically*
+installs with the default integration, but sends a file to the review when
+it can't be installed as is (wrong architecture, the same file is already
+installed, an error). *Run once* starts the file without adding it.
+*Add AppImage* and *Adopt* are explicit imports and always show the review.
+

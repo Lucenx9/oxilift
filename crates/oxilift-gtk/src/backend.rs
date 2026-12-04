@@ -99,7 +99,11 @@ pub struct Snapshot {
 }
 
 pub struct Backend {
+    /// XDG paths. Its `apps_dir` is the one at startup; use [`Backend::apps_dir`].
     pub paths: Paths,
+    /// The ~/Applications default, for when Settings clears the folder.
+    home_apps_dir: PathBuf,
+    apps_dir: RefCell<PathBuf>,
     pub library: Arc<Mutex<Library>>,
     pub config: RefCell<Config>,
     pub downloads: Option<PathBuf>,
@@ -112,9 +116,12 @@ impl Backend {
             tracing::warn!("{e}; using defaults");
             Config::default()
         });
+        let home_apps_dir = base.apps_dir.clone();
         let paths = base.with_apps_dir(config.storage.apps_dir.clone());
         let library = Library::open(paths.clone()).context("cannot open the library")?;
         Ok(Self {
+            home_apps_dir,
+            apps_dir: RefCell::new(paths.apps_dir.clone()),
             paths,
             library: Arc::new(Mutex::new(library)),
             config: RefCell::new(config),
@@ -122,8 +129,6 @@ impl Backend {
         })
     }
 
-    /// Writes `config.toml` on a worker thread. Saves are numbered so a
-    /// slower, older one never lands after a newer one.
     /// Writes the config on a worker. Writes finish in call order: a slow
     /// earlier write never overwrites a later one.
     pub fn save_config(&self) {
@@ -152,6 +157,23 @@ impl Backend {
                 Err(e) => tracing::error!("{e}"),
             }
         }
+    }
+
+    /// Where new apps are installed.
+    pub fn apps_dir(&self) -> PathBuf {
+        self.apps_dir.borrow().clone()
+    }
+
+    /// Installs new apps into `dir` (`None`: ~/Applications) and saves it.
+    pub async fn set_apps_dir(&self, dir: Option<PathBuf>) -> Result<()> {
+        let path = dir.clone().unwrap_or_else(|| self.home_apps_dir.clone());
+        let library = self.library.clone();
+        let target = path.clone();
+        blocking(move || lock(&library).set_apps_dir(target)).await?;
+        *self.apps_dir.borrow_mut() = path;
+        self.config.borrow_mut().storage.apps_dir = dir;
+        self.save_config();
+        Ok(())
     }
 
     pub fn display(&self, path: &Path) -> String {
@@ -186,7 +208,7 @@ impl Backend {
     /// so none of it is read on the GTK thread.
     pub async fn inspect(&self, path: PathBuf) -> Result<Inspected> {
         let library = self.library.clone();
-        let apps_dir = self.paths.apps_dir.clone();
+        let apps_dir = self.apps_dir();
         blocking(move || -> Result<Inspected> {
             let info = appimage::inspect(&path)?;
             let existing = lock(&library).get(&info.app_id).cloned();

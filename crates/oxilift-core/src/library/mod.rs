@@ -109,6 +109,11 @@ impl Library {
         &self.paths
     }
 
+    /// Where new apps go from now on. Installed apps stay where they are.
+    pub fn set_apps_dir(&mut self, dir: PathBuf) {
+        self.paths.apps_dir = dir;
+    }
+
     pub fn apps(&self) -> &[AppRecord] {
         &self.apps
     }

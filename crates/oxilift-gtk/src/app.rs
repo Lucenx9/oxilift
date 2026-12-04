@@ -42,7 +42,7 @@ pub fn run() -> glib::ExitCode {
             let paths: Vec<PathBuf> = files.iter().filter_map(|f| f.path()).collect();
             if let Some(w) = window(app, &ui) {
                 w.present();
-                w.import(paths);
+                w.open(paths);
             }
         });
     }
@@ -84,6 +84,7 @@ fn window(app: &adw::Application, slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>)
     {
         let cfg = backend.config.borrow();
         styler.apply(cfg.appearance.theme, cfg.appearance.accent);
+        crate::logging::set_level(&cfg.advanced.log_level);
     }
     let ui = Ui::new(app, backend, styler, center);
     *slot.borrow_mut() = Some(ui.clone());
@@ -97,6 +98,7 @@ fn set_accels(app: &adw::Application) {
         ("win.check-updates", &["<Control>u"]),
         ("win.settings", &["<Control>comma"]),
         ("win.reload", &["F5"]),
+        ("win.show-help-overlay", &["<Control>question"]),
         ("window.close", &["<Control>w"]),
         ("app.quit", &["<Control>q"]),
     ] {

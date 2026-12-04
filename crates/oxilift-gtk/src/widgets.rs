@@ -209,6 +209,26 @@ pub fn relative_time(then: Option<u64>, now: u64) -> String {
     }
 }
 
+/// "Checked just now", "Checked 5 min ago"… as whole phrases, so they
+/// translate.
+pub fn checked_ago(secs: u64) -> String {
+    let n = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
+    match secs {
+        0..=59 => gettext("Checked just now"),
+        60..=3_599 => plural("Checked {n} min ago", "Checked {n} min ago", n(secs / 60)),
+        3_600..=86_399 => plural(
+            "Checked {n} hour ago",
+            "Checked {n} hours ago",
+            n(secs / 3_600),
+        ),
+        _ => plural(
+            "Checked {n} day ago",
+            "Checked {n} days ago",
+            n(secs / 86_400),
+        ),
+    }
+}
+
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

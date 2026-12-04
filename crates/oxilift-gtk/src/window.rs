@@ -14,20 +14,27 @@ use crate::details::{DetailsAction, DetailsPage};
 use crate::i18n::{fill, gettext, plural};
 use crate::import_page::{ImportAction, ImportPage};
 use crate::library_page::{self, LibraryPage};
+use crate::settings_page::{SettingsAction, SettingsPage};
 use crate::sidebar::{Page, Sidebar, SidebarAction};
 use crate::theme::Styler;
 use crate::update_center::{Change, UpdateCenter};
 use crate::updates_page::{UpdatesAction, UpdatesPage};
 use crate::widgets::{self, label, vbox};
-use oxilift_core::config::UpdatePolicy;
+use oxilift_core::config::{Density, NewAppBehavior, UpdatePolicy};
 
 pub struct Ui {
     pub window: adw::ApplicationWindow,
     pub backend: Rc<Backend>,
-    #[allow(dead_code)] // Settings (Milestone 7) re-applies theme/accent through it
     pub styler: Rc<Styler>,
     toasts: adw::ToastOverlay,
+    /// The main split, or Settings with its own sidebar.
+    shell: gtk::Stack,
     stack: gtk::Stack,
+    /// The page Settings goes back to.
+    last_page: std::cell::Cell<Page>,
+    /// Timers and monitors are set up once, on the first `present`.
+    started: std::cell::Cell<bool>,
+    settings: Rc<SettingsPage>,
     sidebar: Rc<Sidebar>,
     library: Rc<LibraryPage>,
     details: Rc<DetailsPage>,
@@ -52,13 +59,14 @@ impl Ui {
             let import = ImportPage::new(backend.clone(), forward(weak, |ui, a| ui.on_import(a)));
             let updates = UpdatesPage::new(center.clone(), forward(weak, |ui, a| ui.on_updates(a)));
             center.set_listener(forward(weak, |ui, c| ui.on_update_change(c)));
+            let settings =
+                SettingsPage::new(backend.clone(), forward(weak, |ui, a| ui.on_settings(a)));
             let stack = gtk::Stack::new();
             stack.set_hexpand(true);
             stack.add_named(&library.widget(), Some("library"));
             stack.add_named(&details.widget(), Some("details"));
             stack.add_named(&import.widget(), Some("import"));
             stack.add_named(&updates.widget(), Some("updates"));
-            stack.add_named(&placeholder(&gettext("Settings")), Some("settings"));
 
             let window = adw::ApplicationWindow::new(app);
             window.add_css_class("oxilift");
@@ -71,8 +79,11 @@ impl Ui {
             split.append(&sidebar.root);
             split.append(&sidebar.rail);
             split.append(&stack);
+            let shell = gtk::Stack::new();
+            shell.add_named(&split, Some("main"));
+            shell.add_named(&settings.widget(), Some("settings"));
             let overlay = gtk::Overlay::new();
-            overlay.set_child(Some(&split));
+            overlay.set_child(Some(&shell));
             let toasts = adw::ToastOverlay::new();
             toasts.set_child(Some(&overlay));
             window.set_content(Some(&toasts));
@@ -82,7 +93,11 @@ impl Ui {
                 backend,
                 styler,
                 toasts,
+                shell,
                 stack,
+                last_page: std::cell::Cell::new(Page::Library),
+                started: std::cell::Cell::new(false),
+                settings,
                 sidebar,
                 library,
                 details,
@@ -96,12 +111,18 @@ impl Ui {
             ui.install_actions(weak.clone());
             let view = ui.backend.config.borrow().appearance.view;
             ui.library.set_view(view);
+            ui.window
+                .set_help_overlay(Some(&crate::shortcuts::window()));
+            ui.apply_appearance();
             ui
         })
     }
 
     pub fn present(self: &Rc<Self>) {
         self.window.present();
+        if self.started.replace(true) {
+            return;
+        }
         self.reload();
         self.watch_network();
         self.schedule_checks();
@@ -156,8 +177,14 @@ impl Ui {
             Page::Library => "library",
             Page::Updates => "updates",
             Page::Import => "import",
-            Page::Settings => "settings",
+            Page::Settings => {
+                self.shell.set_visible_child_name("settings");
+                self.settings.focus();
+                return;
+            }
         };
+        self.last_page.set(page);
+        self.shell.set_visible_child_name("main");
         self.stack.set_visible_child_name(name);
         self.details.forget();
         self.sidebar.select(page);
@@ -208,6 +235,7 @@ impl Ui {
         let narrow = breakpoint(820.0);
         for bp in [&compact, &narrow] {
             bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
+            self.settings.add_compact_setters(bp);
             bp.add_setter(&self.sidebar.rail, "visible", Some(&true.to_value()));
             self.library.add_compact_setters(bp);
         }
@@ -217,7 +245,32 @@ impl Ui {
         self.window.add_breakpoint(narrow);
     }
 
+    fn on_settings(self: &Rc<Self>, action: SettingsAction) {
+        match action {
+            SettingsAction::Back => self.navigate(self.last_page.get()),
+            SettingsAction::Saved => {}
+            SettingsAction::Reload => {
+                self.reload();
+                self.refresh_update_summary();
+            }
+            SettingsAction::Updates => self.center.set_config(&self.backend.config.borrow()),
+            SettingsAction::Appearance => self.apply_appearance(),
+            SettingsAction::Toast(text) => self.toast(&text),
+        }
+    }
+
+    fn apply_appearance(&self) {
+        let a = self.backend.config.borrow().appearance.clone();
+        self.styler.apply(a.theme, a.accent);
+        if a.density == Density::Compact {
+            self.window.add_css_class("ox-dense");
+        } else {
+            self.window.remove_css_class("ox-dense");
+        }
+    }
+
     fn apply_snapshot(&self, snap: &crate::backend::Snapshot) {
+        self.settings.set_kept_size(snap.storage.1);
         widgets::set_icons(snap.icons.clone());
         self.library.set_snapshot(snap);
         self.updates.set_entries(&snap.entries);
@@ -376,6 +429,24 @@ impl Ui {
         });
     }
 
+    /// Files opened with Oxilift or dropped on it, handled as Settings →
+    /// *New AppImages* says.
+    pub fn open(&self, paths: Vec<PathBuf>) {
+        let on_new = self.backend.config.borrow().integration.on_new;
+        match on_new {
+            NewAppBehavior::Ask => self.import(paths),
+            NewAppBehavior::Integrate => self.import.integrate(paths),
+            NewAppBehavior::RunOnce => {
+                for path in paths {
+                    if let Err(e) = oxilift_core::launcher::launch(&path, &Default::default(), &[])
+                    {
+                        self.toast(&format!("{e:#}"));
+                    }
+                }
+            }
+        }
+    }
+
     /// Every way in (Add, drop, open-with, Adopt) goes through the import
     /// steps; several files queue up there.
     pub fn import(&self, paths: Vec<PathBuf>) {
@@ -422,11 +493,54 @@ impl Ui {
             Change::List => self.refresh_update_summary(),
             Change::Installed(id) => {
                 let name = self.updates.name_of(id).unwrap_or_else(|| id.clone());
-                self.toast(&fill("{} updated", &[&name]));
+                let wanted = self.backend.config.borrow().notifications.update_installed;
+                self.announce(&fill("{} updated", &[&name]), None, wanted);
                 self.refresh_update_summary();
                 self.reload();
             }
+            Change::Found(ids) => {
+                let wanted = self.backend.config.borrow().notifications.updates_available;
+                if wanted && !self.window.is_active() {
+                    let names: Vec<String> = ids
+                        .iter()
+                        .map(|id| self.updates.name_of(id).unwrap_or_else(|| id.clone()))
+                        .collect();
+                    let title = plural("{n} update available", "{n} updates available", ids.len());
+                    self.notify_desktop(&title, Some(&names.join(", ")));
+                }
+            }
+            Change::Failed(id, why) => {
+                let name = self.updates.name_of(id).unwrap_or_else(|| id.clone());
+                // Errors are always announced (Settings → Notifications).
+                self.announce(&fill("Couldn’t update {}", &[&name]), Some(why), true);
+            }
         }
+    }
+
+    /// A toast while the window has focus; otherwise a desktop
+    /// notification when `notify` (the user's setting) allows it.
+    fn announce(&self, title: &str, body: Option<&str>, notify: bool) {
+        if self.window.is_active() {
+            match body {
+                Some(b) => self.toast(&format!("{title}: {b}")),
+                None => self.toast(title),
+            }
+        } else if notify {
+            self.notify_desktop(title, body);
+        }
+    }
+
+    /// Clicking it opens the Updates page.
+    fn notify_desktop(&self, title: &str, body: Option<&str>) {
+        let Some(app) = self.window.application() else {
+            return;
+        };
+        let n = gio::Notification::new(title);
+        if let Some(b) = body {
+            n.set_body(Some(b));
+        }
+        n.set_default_action("app.show-updates");
+        app.send_notification(Some("updates"), &n);
     }
 
     /// Badge, library chips, footer and queue card from the update state.
@@ -438,12 +552,7 @@ impl Ui {
             } else {
                 state.last_checked.map_or_else(
                     || gettext("Not checked yet"),
-                    |t| {
-                        fill(
-                            "Checked {}",
-                            &[&widgets::relative_time(Some(t), widgets::now())],
-                        )
-                    },
+                    |t| widgets::checked_ago(widgets::now().saturating_sub(t)),
                 )
             };
             (state.versions(), checked)
@@ -460,7 +569,7 @@ impl Ui {
         self.library.set_footer(
             &checked,
             &updates,
-            &self.backend.display(&self.backend.paths.apps_dir),
+            &self.backend.display(&self.backend.apps_dir()),
         );
     }
 
@@ -476,7 +585,11 @@ impl Ui {
             ImportAction::Installed => self.reload(),
             ImportAction::Launch(entry) => self.launch(entry),
             ImportAction::Details(entry) => self.show_details(entry),
-            ImportAction::OpenSettings => self.navigate(Page::Settings),
+            ImportAction::OpenSettings => {
+                self.navigate(Page::Settings);
+                self.settings.show_section("storage");
+            }
+            ImportAction::Review => self.navigate(Page::Import),
             ImportAction::Toast(text) => self.toast(&text),
         }
     }
@@ -500,6 +613,18 @@ impl Ui {
         add("check-updates", |ui| ui.check_updates());
         add("settings", |ui| ui.navigate(Page::Settings));
         add("reload", |ui| ui.reload());
+        // For notifications, which can only call app actions.
+        let show = gio::SimpleAction::new("show-updates", None);
+        let w = weak.clone();
+        show.connect_activate(move |_, _| {
+            if let Some(ui) = w.upgrade() {
+                ui.window.present();
+                ui.navigate(Page::Updates);
+            }
+        });
+        if let Some(app) = self.window.application() {
+            app.add_action(&show);
+        }
     }
 
     /// Drop anywhere: full-content drop zone with file name and size.
@@ -564,7 +689,7 @@ impl Ui {
                 .map(|l| l.files().iter().filter_map(|f| f.path()).collect())
                 .unwrap_or_default();
             if let Some(ui) = weak.upgrade() {
-                ui.import(paths);
+                ui.open(paths);
             }
             true
         });
@@ -608,17 +733,4 @@ fn breakpoint(max_width: f64) -> adw::Breakpoint {
         max_width,
         adw::LengthUnit::Sp,
     ))
-}
-
-fn placeholder(title: &str) -> gtk::Widget {
-    let view = adw::ToolbarView::new();
-    view.add_css_class("ox-content");
-    let header = adw::HeaderBar::new();
-    header.set_show_start_title_buttons(false);
-    header.set_title_widget(Some(&label(title, &["ox-title"])));
-    view.add_top_bar(&header);
-    let status = adw::StatusPage::new();
-    status.set_title(title);
-    view.set_content(Some(&status));
-    view.upcast()
 }

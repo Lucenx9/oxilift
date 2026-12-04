@@ -7,7 +7,10 @@ mod details;
 mod i18n;
 mod import_page;
 mod library_page;
+mod logging;
 mod remove_dialog;
+mod settings_page;
+mod shortcuts;
 mod sidebar;
 mod theme;
 mod update_center;
@@ -27,12 +30,7 @@ pub fn paths_display(path: &std::path::Path) -> String {
 }
 
 fn main() -> gtk::glib::ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("OXILIFT_LOG")
-                .unwrap_or_else(|_| "info".into()),
-        )
-        .init();
+    logging::init();
     i18n::init();
     app::run()
 }

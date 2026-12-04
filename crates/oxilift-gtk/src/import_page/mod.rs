@@ -12,7 +12,7 @@ use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use oxilift_core::library::{LibraryError, Review};
+use oxilift_core::library::{InstallMode, Integration, LibraryError, Review};
 
 use crate::backend::{Backend, Entry, Inspected};
 use crate::i18n::{fill, gettext};
@@ -41,6 +41,8 @@ pub enum ImportAction {
     Details(Entry),
     OpenSettings,
     Toast(String),
+    /// Files need the review screen: show the import page.
+    Review,
 }
 
 type Emit = Rc<dyn Fn(ImportAction)>;
@@ -125,6 +127,78 @@ impl ImportPage {
         } else {
             self.next();
         }
+    }
+
+    /// Settings → *New AppImages: Integrate automatically*: installs each
+    /// file with the default integration, without the review screen. A file
+    /// that can't be installed as is (wrong architecture, already installed,
+    /// unreadable, or the install fails) goes to the review screen instead.
+    pub fn integrate(&self, paths: Vec<PathBuf>) {
+        let Some(page) = self.weak.upgrade() else {
+            return;
+        };
+        glib::spawn_future_local(async move {
+            let mut review = Vec::new();
+            for path in paths {
+                match page.install_quietly(&path).await {
+                    Some(name) => {
+                        (page.emit)(ImportAction::Installed);
+                        (page.emit)(ImportAction::Toast(fill("{} is installed", &[&name])));
+                    }
+                    None => review.push(path),
+                }
+            }
+            if !review.is_empty() {
+                (page.emit)(ImportAction::Review);
+                page.start(review);
+            }
+        });
+    }
+
+    /// The app's name when installed; `None` when it needs a review.
+    async fn install_quietly(&self, path: &std::path::Path) -> Option<String> {
+        let inspected = self.backend.inspect(path.to_path_buf()).await.ok()?;
+        let info = &inspected.info;
+        let existing = inspected.existing.as_ref();
+        if checks::blocking(&checks::checks(info, &inspected.host))
+            || existing.is_some_and(|r| r.sha256 == info.sha256)
+        {
+            return None;
+        }
+        let (integration, menu_name) = match existing {
+            Some(r) => (r.settings.integration, r.settings.menu_name.clone()),
+            None => {
+                let d = &self.backend.config.borrow().integration;
+                let integration = Integration {
+                    menu_entry: d.menu_entry,
+                    icon: d.icon,
+                    mime_handlers: d.mime_handlers,
+                    add_to_path: d.add_to_path,
+                };
+                (integration, None)
+            }
+        };
+        let mode = if path.parent() == Some(self.backend.apps_dir().as_path()) {
+            InstallMode::InPlace
+        } else if self.backend.config.borrow().storage.move_on_import {
+            InstallMode::Move
+        } else {
+            InstallMode::Copy
+        };
+        let review = Review {
+            sha256: info.sha256.clone(),
+            installed_sha256: existing.map(|r| r.sha256.clone()),
+            integration,
+            menu_name,
+            mode,
+        };
+        let entry = self
+            .backend
+            .install_reviewed(path.to_path_buf(), review)
+            .await
+            .map_err(|e| tracing::warn!("{e:#}"))
+            .ok()?;
+        Some(entry.name)
     }
 
     /// Reviews `paths` instead of the current file (Change file, after the
