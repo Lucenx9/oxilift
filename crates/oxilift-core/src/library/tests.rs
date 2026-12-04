@@ -551,7 +551,12 @@ fn removal_never_deletes_a_folder_found_where_a_file_was() {
         std::fs::write(path.join("keep"), b"x").unwrap();
     }
     let plan = lib.removal_plan(&rec.id, false).unwrap();
-    let counted = |p: &std::path::PathBuf| plan.items.iter().find(|i| &i.path == p).unwrap().size;
+    let counted = |p: &std::path::PathBuf| {
+        plan.items
+            .iter()
+            .find(|i| &i.path == p)
+            .map_or(0, |i| i.size)
+    };
     assert!(
         swapped.iter().all(|p| counted(p) == 0),
         "skipped folders free nothing"
@@ -643,7 +648,12 @@ fn removal_handles_a_replaced_versions_directory() {
         }
 
         let plan = lib.removal_plan(&rec.id, false).unwrap();
-        let old_item = |path| plan.items.iter().find(|i| &i.path == path).unwrap().size;
+        let old_item = |path| {
+            plan.items
+                .iter()
+                .find(|i| &i.path == path)
+                .map_or(0, |i| i.size)
+        };
         assert_eq!(
             [old_item(&rec.versions[0].path), old_item(&versions)],
             [0, versions.symlink_metadata().unwrap().len()]
@@ -692,6 +702,90 @@ fn new_install_save_failure_removes_all_desktop_artifacts() {
 
     assert!(info.path.is_file());
     assert!(crate::integration::artifacts(&env.paths, &record).is_empty());
+}
+
+#[test]
+fn removal_preserves_bytes_at_a_replaced_version_path() {
+    for replaced_before_review in [true, false] {
+        let env = env();
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+        lib.install(&old, &InstallOptions::default()).unwrap();
+        let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+        let app = lib.install(&new, &InstallOptions::default()).unwrap();
+        let kept = app.versions[0].path.clone();
+        let replace = || std::fs::write(&kept, b"unrelated file").unwrap();
+        if replaced_before_review {
+            replace();
+        }
+        let plan = lib.removal_plan(&new.app_id, false).unwrap();
+        assert_eq!(
+            plan.items.iter().any(|item| item.path == kept),
+            !replaced_before_review
+        );
+        if !replaced_before_review {
+            replace();
+        }
+        lib.remove(&plan).unwrap();
+        assert_eq!(std::fs::read(&kept).unwrap(), b"unrelated file");
+    }
+}
+
+#[test]
+fn failed_removal_write_preserves_the_installation_and_its_record() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let app = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let record = lib
+        .install(&app, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let plan = lib.removal_plan(&record.id, false).unwrap();
+    let saved = env.downloads.join("saved-library.json");
+    let library_path = env.paths.library_file();
+    std::fs::rename(&library_path, &saved).unwrap();
+    std::fs::create_dir(&library_path).unwrap();
+
+    lib.remove(&plan).unwrap_err();
+
+    assert_eq!(lib.get(&record.id), Some(&record));
+    assert!(record.path.is_file());
+    assert!(env.paths.desktop_file(&record.id).is_file());
+    std::fs::remove_dir(&library_path).unwrap();
+    std::fs::rename(&saved, &library_path).unwrap();
+    assert_eq!(
+        Library::open(env.paths).unwrap().get(&record.id),
+        Some(&record)
+    );
+}
+
+#[test]
+fn update_renames_the_path_command_after_installing() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut settings = AppSettings::default();
+    settings.integration.add_to_path = true;
+    let opts = InstallOptions {
+        settings: Some(settings),
+        ..Default::default()
+    };
+    lib.install(&old, &opts).unwrap();
+    let command = env.paths.bin_dir.join("obsidian");
+    let mut new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    new.name = "Obsidian Editor".into();
+
+    lib.install_update(&new, 2).unwrap();
+
+    assert!(command.symlink_metadata().is_err());
+    let renamed = env.paths.bin_dir.join("obsidian-editor");
+    assert_eq!(
+        renamed.read_link().unwrap(),
+        env.paths.launcher(&old.app_id)
+    );
+    let plan = lib.removal_plan(&old.app_id, false).unwrap();
+    lib.remove(&plan).unwrap();
+    assert!(renamed.symlink_metadata().is_err());
 }
 
 #[test]

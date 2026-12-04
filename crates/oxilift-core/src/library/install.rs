@@ -79,8 +79,12 @@ impl Library {
             }
             return Err(error);
         }
+        undo(
+            integration::remove_obsolete_command(&self.paths, old.as_ref(), &record),
+            "removing previous PATH command",
+        );
         for version in pruned {
-            Leftover::prune(version);
+            Leftover::remove_kept(&version.path, &version.sha256);
         }
         Ok(&self.apps[idx])
     }

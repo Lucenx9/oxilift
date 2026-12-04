@@ -247,15 +247,18 @@ installed, an error). *Run once* starts the file without adding it.
 *Add AppImage* and *Adopt* are explicit imports and always show the review.
 
 
-## D34 — AppImage with linuxdeploy's GTK plugin, built on Ubuntu 24.04
-Oxilift ships as an AppImage, which it can then manage like any other.
+## D34 — AppImage build for development and CI
+
+The initial PR targets the native install. The AppImage build remains
+available for development and CI. A packaged Oxilift instance cannot
+apply its own staged update after quitting, so its release is deferred.
 `build-aux/appimage.sh` installs into an AppDir with the same
 `install.sh` used for a plain install, then runs linuxdeploy with its GTK
 plugin (GTK 4 mode), which bundles GTK, libadwaita and their loaders and
 schemas. CI builds on Ubuntu 24.04, the oldest base with libadwaita 1.5, so
 the AppImage needs glibc 2.39 or newer. The embedded update information
-(`gh-releases-zsync|Lucenx9|oxilift|latest|…`) lets Oxilift, or any
-AppImage updater, update it with zsync. The build script pins linuxdeploy
+(`gh-releases-zsync|Lucenx9|oxilift|latest|…`) allows external
+AppImage updaters to use zsync. The build script pins linuxdeploy
 and the Type 2 runtime to releases and the GTK plugin to a commit. It
 verifies download and cache SHA-256 checksums before using them.
 
@@ -327,3 +330,11 @@ The window switches to compact controls earlier when the desktop font
 exceeds 10 pt. The Updates page measures its own content area before
 showing the side-by-side history. The versions and download size wrap
 as one label with the target version in bold.
+
+## D43 — Commit library removal before deleting files
+
+Removal saves the library without the app before deleting anything. If
+cleanup fails, it restores the record. The current AppImage is deleted
+last. A recorded older version is eligible for deletion only while its
+SHA-256 matches. The versions directory sweep skips all recorded version
+paths so it cannot bypass this check.

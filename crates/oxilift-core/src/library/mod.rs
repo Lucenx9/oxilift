@@ -219,17 +219,18 @@ impl Library {
         if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
             return Err(LibraryError::Changed(app.name.clone()));
         }
-        let freed = plan.remove_selected_artifacts()?;
-        if removal::FileStamp::of(&app.path) != plan.file {
-            return Err(LibraryError::Changed(app.name.clone()));
+        let app = self.apps.remove(idx);
+        if let Err(error) = self.save() {
+            self.apps.insert(idx, app);
+            return Err(error);
         }
-        let freed = freed
-            + fsutil::remove_file_counted(&app.path)
-                .map_err(LibraryError::io(format!("removing {}", app.path.display())))?;
-        self.apps.remove(idx);
+        let result = remove_files(plan, &app);
+        if result.is_err() {
+            self.apps.insert(idx, app);
+            self.save()?;
+        }
         integration::refresh_caches(&self.paths);
-        self.save()?;
-        Ok(freed)
+        result
     }
 
     fn index(&self, id: &str) -> Result<usize> {
@@ -257,5 +258,15 @@ impl Library {
             .map_err(LibraryError::io(format!("writing {}", file.display())))
     }
 }
+fn remove_files(plan: &RemovalPlan, app: &AppRecord) -> Result<u64> {
+    let freed = plan.remove_selected_artifacts()?;
+    if removal::FileStamp::of(&app.path) != plan.file {
+        return Err(LibraryError::Changed(app.name.clone()));
+    }
+    let image = fsutil::remove_file_counted(&app.path)
+        .map_err(LibraryError::io(format!("removing {}", app.path.display())))?;
+    Ok(freed + image)
+}
+
 #[cfg(test)]
 mod tests;

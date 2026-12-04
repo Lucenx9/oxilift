@@ -280,7 +280,7 @@ pub fn sha256_file(path: &Path) -> io::Result<String> {
 
 /// Hashes a whole open file with positional reads (its offset is left
 /// alone for other readers).
-fn sha256_at(file: &File) -> io::Result<String> {
+pub(crate) fn sha256_at(file: &File) -> io::Result<String> {
     use std::os::unix::fs::FileExt;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];

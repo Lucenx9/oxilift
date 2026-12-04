@@ -30,7 +30,28 @@ pub fn paths_display(path: &std::path::Path) -> String {
 }
 
 fn main() -> gtk::glib::ExitCode {
+    let args: Vec<_> = std::env::args_os().collect();
+    if let [_, flag, executable] = args.as_slice() {
+        if flag == "--desktop-entry-for" {
+            return print_desktop_entry(std::path::Path::new(executable));
+        }
+    }
     logging::init();
     i18n::init();
     app::run()
+}
+
+fn print_desktop_entry(executable: &std::path::Path) -> gtk::glib::ExitCode {
+    use oxilift_core::desktop_entry::{DesktopFile, MAIN_GROUP};
+    use oxilift_core::{integration, library::LaunchOptions};
+
+    if !executable.is_absolute() || executable.to_str().is_none() {
+        eprintln!("Oxilift's executable path must be absolute and valid UTF-8");
+        return gtk::glib::ExitCode::FAILURE;
+    }
+    let mut entry = DesktopFile::parse(include_str!("../data/io.github.lucenx9.Oxilift.desktop"));
+    let exec = integration::rewrite_exec("oxilift %F", executable, &LaunchOptions::default());
+    entry.set(MAIN_GROUP, "Exec", &exec);
+    print!("{entry}");
+    gtk::glib::ExitCode::SUCCESS
 }

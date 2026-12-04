@@ -8,7 +8,7 @@
 Oxilift is a fast, lightweight, native AppImage manager for Linux, written in Rust.
 It installs, integrates, updates and removes AppImages — a modern alternative to Gear Lever and AppImageLauncher.
 
-> **Status:** all eight milestones are done (see [`docs/PROGRESS.md`](docs/PROGRESS.md), which also lists what wasn't verified). Not yet released.
+> **Status:** in development. Native installation is available from source. Verification and remaining work are tracked in [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 <p align="center">
   <img src="docs/screenshots/library-dark.png" width="49%" alt="Library, dark">
@@ -55,8 +55,6 @@ The `.dc.html` files in `design/canvas` are the mockup sources from the Claude d
 
 ## Installing
 
-Download `Oxilift-<version>-x86_64.AppImage` from the CI artifacts (or a release), make it executable and run it. It needs glibc 2.39 or newer (Ubuntu 24.04 and later).
-
 From source, into `~/.local` (binary, desktop entry, metainfo, icons, translations):
 
 ```sh
@@ -69,7 +67,6 @@ build-aux/install.sh            # or: build-aux/install.sh /usr/local
 ```sh
 cargo test --workspace
 cargo run -p oxilift-gtk
-build-aux/appimage.sh           # dist/Oxilift-<version>-x86_64.AppImage (+ .zsync)
 ```
 
 ## Translations

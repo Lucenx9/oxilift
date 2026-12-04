@@ -265,3 +265,9 @@ From an external review of the import flow (15 findings), all fixed:
 - Long names in Details leave room for Launch, Update, and More. At 920 px with Sans 16, the Library uses the rail and keeps view toggles, row actions, and window controls visible. The Status column measures its chips at the current font size.
 - Import uses the 216 px sidebar at the default size. Xvfb checks confirmed two columns at 1100 px in English and Italian and a visible Install update action at 640 px.
 - Updates keeps the versions and byte size together and hides side-by-side History when the page is too narrow. Legacy failed entries use localized reasons, with the original diagnostics retained in the history file. Xvfb checks covered both layouts and an Italian legacy checksum failure. A throttled HTTPS transfer kept versions, size, and speed readable at 920 px. A deliberate checksum mismatch discarded the payload and left the installed file intact.
+
+**Full PR review fixes**
+
+- The packaged manager's own staged update remains pending when Oxilift exits. Its AppImage release is deferred. This PR focuses on the native install and on updating other apps.
+- Removal preserves a replaced retained version and leaves files intact if the library cannot save. Regression tests cover replacements before and after the removal review and a failed library write.
+- Updates remove an obsolete PATH link after a successful app rename when it still points to Oxilift's launcher. Desktop entries preserve leading `env` assignments. Native installs write an absolute executable path, and the AppDir entry stays relocatable.

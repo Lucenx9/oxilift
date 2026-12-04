@@ -6,7 +6,8 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use super::{AppRecord, LibraryError};
+use super::{reviewed::Leftover, AppRecord, LibraryError};
+use crate::appimage;
 use crate::fsutil::{self, FlatDir};
 use crate::integration;
 use crate::paths::Paths;
@@ -43,6 +44,7 @@ pub struct RemovalPlan {
     /// inside one is touched only while it is a real folder, never
     /// through a link or anything else put in its place.
     owned: [PathBuf; 2],
+    versions: BTreeMap<PathBuf, String>,
     user_data: BTreeMap<PathBuf, (u64, u64)>,
     pub id: String,
     /// SHA-256 of the app the plan was made for: an update since then
@@ -68,21 +70,27 @@ impl RemovalPlan {
             required,
         };
         let mut items = vec![item(RemovalKind::AppImage, app.path.clone(), true, true)];
-        items.extend(
-            app.versions
-                .iter()
-                .map(|v| item(RemovalKind::OldVersion, v.path.clone(), true, false)),
-        );
-        // The folder also holds the versions listed above: count only the rest.
+        let versions: BTreeMap<_, _> = app
+            .versions
+            .iter()
+            .map(|v| (v.path.clone(), v.sha256.clone()))
+            .collect();
+        items.extend(versions.iter().filter_map(|(path, sha256)| {
+            matching_version_size(path, sha256, &owned).map(|size| RemovalItem {
+                size,
+                ..item(RemovalKind::OldVersion, path.clone(), true, false)
+            })
+        }));
         if versions_dir.symlink_metadata().is_ok() {
-            let listed: u64 = items
-                .iter()
-                .filter(|v| v.kind == RemovalKind::OldVersion)
-                .filter(|v| v.path.parent() == Some(versions_dir))
-                .map(|v| v.size)
+            // Recorded version paths are handled individually, even when
+            // their current contents do not belong to Oxilift.
+            let recorded: u64 = versions
+                .keys()
+                .filter(|path| path.parent() == Some(versions_dir))
+                .map(|path| item_size(RemovalKind::OldVersion, path, &owned))
                 .sum();
             let mut dir = item(RemovalKind::OldVersion, versions_dir.clone(), true, false);
-            dir.size = dir.size.saturating_sub(listed);
+            dir.size = dir.size.saturating_sub(recorded);
             items.push(dir);
         }
         items.extend(
@@ -98,6 +106,7 @@ impl RemovalPlan {
         );
         Self {
             owned,
+            versions,
             user_data,
             id: app.id.clone(),
             sha256: app.sha256.clone(),
@@ -113,6 +122,7 @@ impl RemovalPlan {
             .iter()
             .filter(|i| !i.selected && !i.required)
             .map(|i| i.path.as_path())
+            .chain(self.versions.keys().map(PathBuf::as_path))
             .collect();
         self.items
             .iter()
@@ -129,6 +139,14 @@ impl RemovalPlan {
 
     fn remove_item(&self, item: &RemovalItem, keep: &[&Path]) -> io::Result<u64> {
         let path = &item.path;
+        if let Some(sha256) = self.versions.get(path) {
+            if let Some(dir) = containing_dir(path, &self.owned) {
+                return with_flat_file(dir, path, |dir, name| {
+                    Ok(Leftover::remove_kept(&dir.entry_path(name), sha256))
+                });
+            }
+            return Ok(Leftover::remove_kept(path, sha256));
+        }
         if self.owned.contains(path) {
             return remove_flat_dir(path, keep);
         }
@@ -162,6 +180,20 @@ impl RemovalPlan {
             item.selected = selected;
         }
     }
+}
+
+fn matching_version_size(path: &Path, sha256: &str, owned: &[PathBuf]) -> Option<u64> {
+    let size = |path: &Path| {
+        let file = fsutil::open_regular(path).ok()?;
+        (appimage::sha256_at(&file).as_deref().ok() == Some(sha256))
+            .then_some(file.metadata().ok()?.len())
+    };
+    if let Some(dir) = containing_dir(path, owned) {
+        let parent = FlatDir::open(dir).ok()??;
+        let name = path.file_name().filter(|_| path.parent() == Some(dir))?;
+        return size(&parent.entry_path(name));
+    }
+    size(path)
 }
 
 fn item_size(kind: RemovalKind, path: &Path, owned: &[PathBuf]) -> u64 {

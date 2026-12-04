@@ -43,7 +43,7 @@ fetch runtime-x86_64 \
 
 cargo build --release -p oxilift-gtk
 rm -rf "$appdir"
-build-aux/install.sh "$appdir/usr"
+build-aux/install.sh "$appdir/usr" --appdir
 
 export PATH="$tools:$PATH"
 export APPIMAGE_EXTRACT_AND_RUN=1   # no FUSE needed for the build tools

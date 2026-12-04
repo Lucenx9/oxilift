@@ -1,17 +1,28 @@
 #!/bin/sh
 # Installs a release build under a prefix:
 #   build-aux/install.sh [prefix]        (default ~/.local)
-# Builds first if target/release/oxilift is missing.
+# Builds the native binary before installing.
 set -eu
 cd "$(dirname "$0")/.."
 prefix=${1:-$HOME/.local}
+mode=${2:-}
+prefix=$(realpath -m -- "$prefix")
 id=io.github.lucenx9.Oxilift
 data=crates/oxilift-gtk/data
 
-[ -x target/release/oxilift ] || cargo build --release -p oxilift-gtk
+if [ "$mode" != "--appdir" ] || [ ! -x target/release/oxilift ]; then
+    cargo build --release --locked -p oxilift-gtk
+fi
 
 install -Dm755 target/release/oxilift "$prefix/bin/oxilift"
-install -Dm644 "$data/$id.desktop" "$prefix/share/applications/$id.desktop"
+desktop="$prefix/share/applications/$id.desktop"
+if [ "$mode" = "--appdir" ]; then
+    install -Dm644 "$data/$id.desktop" "$desktop"
+else
+    entry=$(target/release/oxilift --desktop-entry-for "$prefix/bin/oxilift")
+    mkdir -p "$prefix/share/applications"
+    printf '%s\n' "$entry" > "$desktop"
+fi
 install -Dm644 "$data/$id.metainfo.xml" "$prefix/share/metainfo/$id.metainfo.xml"
 (cd "$data/icons" && find . -type f) | while read -r f; do
     install -Dm644 "$data/icons/$f" "$prefix/share/icons/$f"

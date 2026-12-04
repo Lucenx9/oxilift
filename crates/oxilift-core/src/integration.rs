@@ -185,10 +185,26 @@ fn desktop_entry(
 /// Replaces the program of an `Exec` line with the launcher, adding launch
 /// options and keeping the original arguments and field codes.
 pub fn rewrite_exec(exec: &str, launcher: &Path, launch: &LaunchOptions) -> String {
-    let rest = strip_program(exec);
+    let exec = exec.trim_start();
+    let (program, rest) = split_arg(exec);
+    let (env, rest) = if matches!(
+        program.trim_matches('"'),
+        "env" | "/usr/bin/env" | "/bin/env"
+    ) {
+        let command = after_env_options(rest);
+        let prefix = exec[..exec.len() - command.len()].trim_end();
+        (Some(prefix), split_arg(command).1)
+    } else {
+        (None, rest)
+    };
     let mut parts = Vec::new();
+    if let Some(prefix) = env {
+        parts.push(prefix.to_owned());
+    }
     if !launch.env.is_empty() {
-        parts.push("env".to_owned());
+        if env.is_none() {
+            parts.push("env".to_owned());
+        }
         parts.extend(
             launch
                 .env
@@ -204,8 +220,7 @@ pub fn rewrite_exec(exec: &str, launcher: &Path, launch: &LaunchOptions) -> Stri
     parts.join(" ")
 }
 
-fn strip_program(exec: &str) -> &str {
-    let exec = exec.trim_start();
+fn split_arg(exec: &str) -> (&str, &str) {
     let end = if let Some(quoted) = exec.strip_prefix('"') {
         let mut escaped = false;
         quoted
@@ -219,14 +234,38 @@ fn strip_program(exec: &str) -> &str {
     } else {
         exec.find(char::is_whitespace).unwrap_or(exec.len())
     };
-    exec[end..].trim_start()
+    (&exec[..end], exec[end..].trim_start())
+}
+
+fn after_env_options(mut args: &str) -> &str {
+    loop {
+        let (arg, rest) = split_arg(args);
+        let arg = arg.trim_matches('"');
+        args = match arg {
+            "-" | "-i" | "--ignore-environment" | "--" => rest,
+            "-u" | "--unset" | "-C" | "--chdir" => split_arg(rest).1,
+            _ if arg.starts_with("--unset=") || arg.starts_with("--chdir=") => rest,
+            _ if env_assignment(arg) => rest,
+            _ => return args,
+        };
+    }
+}
+
+fn env_assignment(arg: &str) -> bool {
+    arg.split_once('=').is_some_and(|(key, _)| {
+        !key.is_empty()
+            && key
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| b.is_ascii_alphabetic() || b == b'_' || (i > 0 && b.is_ascii_digit()))
+    })
 }
 
 /// Quotes per the Desktop Entry spec, then escapes for the string level.
 fn quote_arg(arg: &str) -> String {
     const RESERVED: &[char] = &[
-        ' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(',
-        ')', '`',
+        ' ', '\t', '\n', '\r', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#',
+        '(', ')', '`',
     ];
     let arg = arg.replace('%', "%%");
     let quoted = if arg.contains(RESERVED) || arg.is_empty() {
@@ -242,7 +281,11 @@ fn quote_arg(arg: &str) -> String {
     } else {
         arg
     };
-    quoted.replace('\\', "\\\\")
+    quoted
+        .replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\t', "\\t")
 }
 
 fn icon_name(id: &str) -> String {
@@ -320,6 +363,22 @@ pub(crate) fn points_to(link: &Path, target: &Path) -> bool {
     std::fs::read_link(link).is_ok_and(|t| t == target)
 }
 
+pub(crate) fn remove_obsolete_command(
+    paths: &Paths,
+    previous: Option<&AppRecord>,
+    current: &AppRecord,
+) -> io::Result<()> {
+    let Some(previous) = previous.filter(|app| app.settings.integration.add_to_path) else {
+        return Ok(());
+    };
+    let name = previous.command_name();
+    let link = paths.bin_dir.join(&name);
+    if name != current.command_name() && points_to(&link, &paths.launcher(&previous.id)) {
+        fsutil::remove_file(&link)?;
+    }
+    Ok(())
+}
+
 fn link_command(launcher: &Path, link: &Path) -> io::Result<()> {
     if link.symlink_metadata().is_ok() && !points_to(link, launcher) {
         return Err(io::Error::new(
@@ -333,6 +392,27 @@ fn link_command(launcher: &Path, link: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exec_rewrite_preserves_env_assignments_and_then_overrides_them() {
+        let launcher = Path::new("/test/launcher");
+        let launch = LaunchOptions {
+            env: [("FOO".into(), "override".into())].into(),
+            ..LaunchOptions::default()
+        };
+        assert_eq!(
+            rewrite_exec(r#"env "FOO=a b" BAR=1 /usr/bin/demo %U"#, launcher, &launch),
+            r#"env "FOO=a b" BAR=1 FOO=override /test/launcher %U"#
+        );
+        assert_eq!(
+            rewrite_exec(
+                "/usr/bin/env -u FOO -- BAR=1 demo %F",
+                launcher,
+                &LaunchOptions::default()
+            ),
+            "/usr/bin/env -u FOO -- BAR=1 /test/launcher %F"
+        );
+    }
 
     #[test]
     fn exec_rewrite_keeps_field_codes_and_quotes() {

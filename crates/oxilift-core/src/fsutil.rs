@@ -1,6 +1,7 @@
 //! Small filesystem helpers shared by the core modules.
 
 use std::io::{self, Write};
+use std::os::fd::AsRawFd;
 use std::path::Path;
 
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
@@ -102,6 +103,15 @@ pub fn remove_path(path: &Path) -> io::Result<()> {
     }
 }
 
+pub(crate) fn open_regular(path: &Path) -> io::Result<std::fs::File> {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let file = std::fs::File::from(fs::open(path, flags, Mode::empty())?);
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("expected a regular file"));
+    }
+    Ok(file)
+}
+
 /// Inspect and unlink entries relative to an open directory, so replacing
 /// its pathname cannot redirect either operation.
 pub(crate) struct FlatDir(rustix::fd::OwnedFd);
@@ -122,6 +132,10 @@ impl FlatDir {
 
     pub(crate) fn remove_file(&self, name: &std::ffi::OsStr) -> io::Result<u64> {
         remove_file_at(&self.0, name)
+    }
+
+    pub(crate) fn entry_path(&self, name: &std::ffi::OsStr) -> std::path::PathBuf {
+        std::path::PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd())).join(name)
     }
 
     pub(crate) fn file_names(&self) -> io::Result<Vec<std::ffi::OsString>> {

@@ -17,9 +17,7 @@
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use super::{
-    AppRecord, InstallMode, InstallOptions, Integration, KeptVersion, Library, LibraryError, Result,
-};
+use super::{AppRecord, InstallMode, InstallOptions, Integration, Library, LibraryError, Result};
 use crate::appimage::{self, AppImageInfo};
 use crate::paths::Paths;
 
@@ -194,20 +192,21 @@ impl Library {
 }
 
 impl Leftover {
-    pub(super) fn prune(version: KeptVersion) {
-        let Ok(meta) = version.path.symlink_metadata() else {
-            return;
+    pub(super) fn remove_kept(path: &Path, sha256: &str) -> u64 {
+        let Ok(meta) = path.symlink_metadata() else {
+            return 0;
         };
-        if meta.is_file() {
-            Self {
-                source: Source {
-                    path: version.path,
-                    id: Some((meta.dev(), meta.ino())),
-                },
-                sha256: version.sha256,
-            }
-            .remove();
+        if !meta.is_file() {
+            return 0;
         }
+        Self {
+            source: Source {
+                path: path.to_owned(),
+                id: Some((meta.dev(), meta.ino())),
+            },
+            sha256: sha256.to_owned(),
+        }
+        .remove_counted(meta.len())
     }
 
     /// Deletes the user's original, unless it was replaced or rewritten
@@ -218,9 +217,13 @@ impl Leftover {
     /// name and is left alone. One still being written through an open
     /// handle after the check isn't caught.
     pub fn remove(self) {
+        self.remove_counted(0);
+    }
+
+    fn remove_counted(self, size: u64) -> u64 {
         let path = &self.source.path;
         let Some(parent) = path.parent() else {
-            return;
+            return 0;
         };
         let aside = match tempfile::Builder::new()
             .prefix(".oxilift-removing-")
@@ -229,14 +232,17 @@ impl Leftover {
             Ok(f) => f.into_temp_path(),
             Err(e) => {
                 tracing::warn!("couldn't remove {}: {e}", path.display());
-                return;
+                return 0;
             }
         };
         if std::fs::rename(path, &aside).is_err() {
-            return; // gone already, or not ours to move
+            return 0; // gone already, or not ours to move
         }
         if self.is_reviewed(&aside) {
-            return; // dropping `aside` deletes it
+            return aside.close().map(|()| size).unwrap_or_else(|e| {
+                tracing::warn!("couldn't remove {}: {e}", path.display());
+                0
+            });
         }
         tracing::info!("{} changed after the review; keeping it", path.display());
         // Put it back without replacing anything that appeared meanwhile
@@ -252,6 +258,7 @@ impl Leftover {
                 Err(k) => tracing::warn!("couldn't restore {}: {k}", path.display()),
             }
         }
+        0
     }
 
     /// Whether `file` is the reviewed original: the same directory entry
@@ -262,6 +269,10 @@ impl Leftover {
         };
         Some((meta.dev(), meta.ino())) == self.source.id
             && (meta.file_type().is_symlink()
-                || appimage::sha256_file(file).ok().as_ref() == Some(&self.sha256))
+                || crate::fsutil::open_regular(file)
+                    .and_then(|file| appimage::sha256_at(&file))
+                    .ok()
+                    .as_ref()
+                    == Some(&self.sha256))
     }
 }
