@@ -75,7 +75,7 @@ impl Library {
             rollback_placement(info, &dest, opts.mode);
             restore_previous(replaced, kept.as_ref());
             if let Some(before) = desktop_before {
-                before.restore(&self.paths);
+                before.restore(&self.paths, &record);
             }
             return Err(error);
         }
@@ -191,11 +191,13 @@ impl DesktopBackup {
         })
     }
 
-    fn restore(mut self, paths: &crate::paths::Paths) {
+    fn restore(mut self, paths: &crate::paths::Paths, app: &AppRecord) {
+        let command = paths.bin_dir.join(app.command_name());
+        let launcher = paths.launcher(&app.id);
         for path in self.changed {
             if let Some(original) = self.originals.remove(&path) {
                 undo(original.restore(&path), "restoring previous integration");
-            } else {
+            } else if path != command || integration::points_to(&path, &launcher) {
                 undo(
                     fsutil::remove_file(&path),
                     "removing uncommitted integration",
@@ -420,4 +422,38 @@ fn free_name(dir: &Path, src: &Path, name: &str) -> PathBuf {
 
 fn same_file(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{appimage, library::AppSettings, paths::Paths, testing::Fixture};
+
+    #[test]
+    fn install_rollback_keeps_a_replacement_path_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let image = dir.path().join("Demo.AppImage");
+        Fixture::app("org.example.Demo", "Demo", "1.0")
+            .write_to(&image)
+            .unwrap();
+        let info = appimage::inspect(&image).unwrap();
+        let mut settings = AppSettings::default();
+        settings.integration.add_to_path = true;
+        let record = AppRecord::from_info(&info, image, settings);
+        let mut backup = DesktopBackup::take(&paths, &record).unwrap();
+        integration::apply_recording(&paths, &record, |path| {
+            backup.changed.insert(path.to_owned());
+        })
+        .unwrap();
+
+        let command = paths.bin_dir.join(record.command_name());
+        assert_eq!(command.read_link().unwrap(), paths.launcher(&record.id));
+        std::fs::remove_file(&command).unwrap();
+        std::fs::write(&command, b"replacement command").unwrap();
+
+        backup.restore(&paths, &record);
+
+        assert_eq!(std::fs::read(command).unwrap(), b"replacement command");
+    }
 }

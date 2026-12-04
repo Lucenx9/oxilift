@@ -316,7 +316,7 @@ fn remove_artifact(path: &Path, changed: &mut impl FnMut(&Path)) -> io::Result<(
     }
 }
 
-fn points_to(link: &Path, target: &Path) -> bool {
+pub(crate) fn points_to(link: &Path, target: &Path) -> bool {
     std::fs::read_link(link).is_ok_and(|t| t == target)
 }
 
