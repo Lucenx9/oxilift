@@ -8,7 +8,7 @@
 Oxilift is a fast, lightweight, native AppImage manager for Linux, written in Rust.
 It installs, integrates, updates and removes AppImages — a modern alternative to Gear Lever and AppImageLauncher.
 
-> **Status:** design phase. The UI is fully specified; implementation hasn't started.
+> **Status:** in development — see [`docs/PROGRESS.md`](docs/PROGRESS.md). Milestone 1 (core AppImage inspection) is done.
 
 ## Features (planned)
 
@@ -38,6 +38,12 @@ Read [`docs/DESIGN.md`](docs/DESIGN.md) first.
 
 The `.dc.html` files in `design/canvas` are the mockup sources from the Claude design canvas. They use its runtime, so open them on the canvas rather than directly in a browser.
 
-## Toolkit
+## Building
 
-Undecided between **Qt 6 / QML** (via cxx-qt) and **GTK4 / libadwaita** (via gtk-rs). The design avoids web-only patterns so either works; tokens are provided for both.
+```sh
+sudo apt install libgtk-4-dev libadwaita-1-dev   # Debian/Ubuntu
+cargo test --workspace
+cargo run -p oxilift-gtk
+```
+
+Rust stable, GTK 4 + libadwaita ≥ 1.5. `crates/oxilift-core` holds all logic (no GTK); `crates/oxilift-gtk` is the UI. Decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).

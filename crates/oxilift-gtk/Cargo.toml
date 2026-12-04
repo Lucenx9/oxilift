@@ -1,0 +1,21 @@
+[package]
+name = "oxilift-gtk"
+description = "Oxilift — native AppImage manager (GTK4 / libadwaita UI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "oxilift"
+path = "src/main.rs"
+
+[dependencies]
+oxilift-core.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tokio.workspace = true

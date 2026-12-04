@@ -1,0 +1,345 @@
+//! AppImage inspection.
+//!
+//! [`inspect`] is the whole interface: it parses the runtime ELF, reads the
+//! squashfs payload in place and returns an [`AppImageInfo`]. The AppImage is
+//! never executed and nothing is extracted to disk.
+
+mod payload;
+mod runtime;
+
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::desktop_entry::DesktopFile;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AppImageKind {
+    Type1,
+    Type2,
+}
+
+impl std::fmt::Display for AppImageKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Type1 => "Type 1",
+            Self::Type2 => "Type 2",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Arch {
+    X86_64,
+    Aarch64,
+    Armhf,
+    I686,
+    Other(u16),
+}
+
+impl Arch {
+    fn from_elf_machine(machine: u16) -> Self {
+        use goblin::elf::header::{EM_386, EM_AARCH64, EM_ARM, EM_X86_64};
+        match machine {
+            EM_X86_64 => Self::X86_64,
+            EM_AARCH64 => Self::Aarch64,
+            EM_ARM => Self::Armhf,
+            EM_386 => Self::I686,
+            other => Self::Other(other),
+        }
+    }
+
+    /// Architecture of the machine Oxilift runs on.
+    pub fn host() -> Self {
+        match std::env::consts::ARCH {
+            "x86_64" => Self::X86_64,
+            "aarch64" => Self::Aarch64,
+            "arm" => Self::Armhf,
+            "x86" => Self::I686,
+            _ => Self::Other(0),
+        }
+    }
+}
+
+impl std::fmt::Display for Arch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::X86_64 => f.write_str("x86_64"),
+            Self::Aarch64 => f.write_str("aarch64"),
+            Self::Armhf => f.write_str("armhf"),
+            Self::I686 => f.write_str("i686"),
+            Self::Other(m) => write!(f, "elf-machine-{m}"),
+        }
+    }
+}
+
+/// Presence of the embedded signature sections. Oxilift reports presence
+/// only; it does not validate GPG signatures.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signature {
+    pub signed: bool,
+    pub has_key: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IconFormat {
+    Png,
+    Svg,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Icon {
+    pub format: IconFormat,
+    pub bytes: Vec<u8>,
+    /// Pixel width for PNG icons.
+    pub size: Option<u32>,
+}
+
+impl std::fmt::Debug for Icon {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Icon")
+            .field("format", &self.format)
+            .field("bytes", &self.bytes.len())
+            .field("size", &self.size)
+            .finish()
+    }
+}
+
+impl Icon {
+    /// Sniffs PNG/SVG by content; anything else is rejected.
+    pub fn from_bytes(bytes: Vec<u8>) -> Option<Self> {
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+        if bytes.starts_with(PNG) {
+            let size = bytes
+                .get(16..20)
+                .and_then(|b| b.try_into().ok())
+                .map(u32::from_be_bytes);
+            return Some(Self {
+                format: IconFormat::Png,
+                bytes,
+                size,
+            });
+        }
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_lowercase();
+        head.contains("<svg").then_some(Self {
+            format: IconFormat::Svg,
+            bytes,
+            size: None,
+        })
+    }
+
+    pub fn extension(&self) -> &'static str {
+        match self.format {
+            IconFormat::Png => "png",
+            IconFormat::Svg => "svg",
+        }
+    }
+}
+
+/// Everything known about an AppImage file without running it.
+#[derive(Debug, Clone)]
+pub struct AppImageInfo {
+    pub path: PathBuf,
+    pub kind: AppImageKind,
+    pub arch: Arch,
+    pub size: u64,
+    /// Lowercase hex SHA-256 of the whole file.
+    pub sha256: String,
+    /// Squashfs compression (`zstd`, `xz`, `gzip`, …); `None` for type 1.
+    pub compression: Option<String>,
+    /// Reverse-DNS id when the AppImage declares one, else a slug of the name.
+    pub app_id: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub summary: Option<String>,
+    pub categories: Vec<String>,
+    pub mime_types: Vec<String>,
+    /// The embedded `.desktop` file, used as the template for integration.
+    pub desktop_entry: Option<DesktopFile>,
+    pub icon: Option<Icon>,
+    /// Raw `.upd_info` string, e.g. `gh-releases-zsync|owner|repo|latest|*.zsync`.
+    pub update_info: Option<String>,
+    pub signature: Signature,
+    /// Highest `GLIBC_2.x` the main binary needs, when determinable.
+    pub glibc_required: Option<(u32, u32)>,
+    /// Heuristic: the app ships its own updater (electron-updater).
+    pub self_updating: bool,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum InspectError {
+    #[error("cannot read file: {0}")]
+    Io(#[from] io::Error),
+    #[error("not an AppImage: {0}")]
+    NotAppImage(String),
+    #[error("unreadable AppImage payload: {0}")]
+    Payload(String),
+}
+
+/// Inspects the AppImage at `path`. Reads the whole file once (for the
+/// SHA-256), so call it off the UI thread.
+pub fn inspect(path: &Path) -> Result<AppImageInfo, InspectError> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let rt = runtime::read(&mut file, size)?;
+    let sha256 = sha256_file(path)?;
+
+    let payload = match rt.kind {
+        AppImageKind::Type2 => payload::read(file, rt.payload_offset)?,
+        // ponytail: type 1 (ISO 9660) is obsolete; we report header facts only.
+        AppImageKind::Type1 => payload::Payload::default(),
+    };
+    Ok(assemble(path, FileFacts { size, sha256 }, rt, payload))
+}
+
+struct FileFacts {
+    size: u64,
+    sha256: String,
+}
+
+fn assemble(
+    path: &Path,
+    FileFacts { size, sha256 }: FileFacts,
+    rt: runtime::Runtime,
+    p: payload::Payload,
+) -> AppImageInfo {
+    let desktop = p.desktop.as_ref();
+    let stream = p.appstream.as_ref();
+    let file_stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    let name = desktop
+        .and_then(|d| d.main("Name"))
+        .map(str::to_owned)
+        .or_else(|| stream.and_then(|s| s.name.clone()))
+        .unwrap_or_else(|| name_from_filename(&file_stem));
+    let version = desktop
+        .and_then(|d| d.main("X-AppImage-Version"))
+        .map(str::to_owned)
+        .or_else(|| stream.and_then(|s| s.version.clone()))
+        .or_else(|| version_from_filename(&file_stem));
+    let app_id = p
+        .desktop_name
+        .as_deref()
+        .and_then(|n| n.strip_suffix(".desktop"))
+        .filter(|id| id.contains('.'))
+        .map(str::to_owned)
+        .or_else(|| {
+            stream.and_then(|s| {
+                s.id.as_deref()
+                    .map(|id| id.trim_end_matches(".desktop").to_owned())
+            })
+        })
+        .or_else(|| {
+            p.desktop_name
+                .as_deref()
+                .and_then(|n| n.strip_suffix(".desktop"))
+                .map(str::to_owned)
+        })
+        .map(|id| sanitize_id(&id))
+        .unwrap_or_else(|| sanitize_id(&name));
+
+    AppImageInfo {
+        path: path.to_path_buf(),
+        kind: rt.kind,
+        arch: rt.arch,
+        size,
+        sha256,
+        compression: p.compression,
+        app_id,
+        summary: desktop
+            .and_then(|d| d.main("Comment"))
+            .map(str::to_owned)
+            .or_else(|| stream.and_then(|s| s.summary.clone())),
+        categories: desktop
+            .map(|d| d.main_list("Categories"))
+            .unwrap_or_default(),
+        mime_types: desktop.map(|d| d.main_list("MimeType")).unwrap_or_default(),
+        name,
+        version,
+        desktop_entry: p.desktop,
+        icon: p.icon,
+        update_info: rt.update_info,
+        signature: rt.signature,
+        glibc_required: p.glibc,
+        self_updating: p.self_updating,
+    }
+}
+
+/// Lowercase hex SHA-256 of a file, streamed.
+pub fn sha256_file(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// Whether `path` looks like an AppImage (ELF + `AI` magic), cheaply.
+pub fn is_appimage(path: &Path) -> bool {
+    let mut head = [0u8; 11];
+    File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && head.starts_with(b"\x7fELF")
+        && &head[8..10] == b"AI"
+}
+
+/// Keeps `[A-Za-z0-9._-]`, maps everything else to `-`.
+pub fn sanitize_id(raw: &str) -> String {
+    let id: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let id = id.trim_matches(['-', '.']).to_owned();
+    if id.is_empty() {
+        "appimage".to_owned()
+    } else {
+        id
+    }
+}
+
+fn split_filename(stem: &str) -> (String, Option<String>) {
+    let parts: Vec<&str> = stem.split(['-', '_']).collect();
+    match parts.iter().position(|p| looks_like_version(p)) {
+        Some(0) | None => (stem.to_owned(), None),
+        Some(i) => (
+            parts[..i].join(" "),
+            Some(parts[i].trim_start_matches(['v', 'V']).to_owned()),
+        ),
+    }
+}
+
+fn looks_like_version(s: &str) -> bool {
+    let s = s.trim_start_matches(['v', 'V']);
+    s.contains('.') && s.chars().next().is_some_and(|c| c.is_ascii_digit())
+}
+
+fn name_from_filename(stem: &str) -> String {
+    split_filename(stem).0
+}
+
+fn version_from_filename(stem: &str) -> Option<String> {
+    split_filename(stem).1
+}
+
+#[cfg(test)]
+mod tests;
