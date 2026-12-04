@@ -249,3 +249,4 @@ From an external review of the import flow (15 findings), all fixed:
 - Library launch and *Run once* can start non-executable downloads after setting owner execute permission. Child processes started by the packaged app receive host paths. File associations use a persistent desktop entry, including Oxilift's own integrated AppImage entry.
 - Library changes discard stale update candidates. Retry refreshes the update source before starting another job.
 - CI checks the locked workspace on Rust 1.92. Packaging verifies the pinned linuxdeploy release, GTK plugin commit, and Type 2 runtime.
+- The follow-up review covered directory replacement during cleanup, in-place imports through aliases, and pre-existing icons after a failed first install. Retries requested during an active check now wait for a new check, and removed apps' late errors are discarded. The AppImage preserves both standard XDG data directories when the host supplies neither.

@@ -56,8 +56,12 @@ linuxdeploy --appdir "$appdir" --plugin gtk \
     --desktop-file "$appdir/usr/share/applications/$id.desktop" \
     --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/$id.png"
 # The plugin's launch hook forces X11 (no Wayland-only sessions) and an
-# Adwaita GTK_THEME (libadwaita does light and dark itself): drop both.
-sed -i '/^export GDK_BACKEND=/d; /^export GTK_THEME=/d' "$appdir/apprun-hooks/linuxdeploy-plugin-gtk.sh"
+# Adwaita GTK_THEME (libadwaita does light and dark itself). Preserve the
+# full XDG fallback when the host does not explicitly set data directories.
+sed -i \
+    -e '/^export GDK_BACKEND=/d; /^export GTK_THEME=/d' \
+    -e 's|^export XDG_DATA_DIRS=.*|export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"|' \
+    "$appdir/apprun-hooks/linuxdeploy-plugin-gtk.sh"
 zsync=$(basename "$LDAI_OUTPUT").zsync
 rm -f "$LDAI_OUTPUT" "dist/$zsync" "$zsync"   # no stale sidecar passes the check below
 linuxdeploy --appdir "$appdir" --output appimage

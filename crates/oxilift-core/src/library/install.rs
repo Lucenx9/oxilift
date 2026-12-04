@@ -62,19 +62,19 @@ impl Library {
             let current_paths = [&info.path, &dest];
             record
                 .versions
-                .retain(|v| !current_paths.contains(&&v.path));
+                .retain(|v| !current_paths.iter().any(|path| same_file(path, &v.path)));
         }
         if let Some(kept) = &kept {
             record.versions.insert(0, kept.clone());
         }
         let pruned = versions_to_prune(&mut record, opts.keep_versions);
         let idx = existing.unwrap_or(self.apps.len());
-        let mut integration_started = false;
-        if let Err(error) = self.save_install(idx, &record, info, &mut integration_started) {
+        let mut desktop_before = None;
+        if let Err(error) = self.save_install(idx, &record, info, &mut desktop_before) {
             rollback_placement(info, &dest, opts.mode);
             restore_previous(replaced, kept.as_ref());
-            if integration_started {
-                self.restore_integration(old.as_ref(), &record);
+            if let Some(before) = desktop_before {
+                self.restore_integration(old.as_ref(), &record, &before);
             }
             return Err(error);
         }
@@ -89,7 +89,7 @@ impl Library {
         idx: usize,
         record: &AppRecord,
         info: &AppImageInfo,
-        integration_started: &mut bool,
+        desktop_before: &mut Option<Vec<PathBuf>>,
     ) -> Result<()> {
         let metadata = MetadataBackup::take(self.paths.app_meta_dir(&record.id))
             .map_err(LibraryError::io("saving app metadata"))?;
@@ -105,7 +105,7 @@ impl Library {
             })
             .map_err(LibraryError::io("saving app metadata"))
             .and_then(|()| {
-                *integration_started = true;
+                *desktop_before = Some(integration::desktop_artifacts(&self.paths, record));
                 integration::apply(&self.paths, record)
                     .map_err(LibraryError::io(format!("integrating {}", record.name)))
             })
@@ -134,14 +134,22 @@ impl Library {
         result
     }
 
-    fn restore_integration(&self, old: Option<&AppRecord>, attempted: &AppRecord) {
+    fn restore_integration(
+        &self,
+        old: Option<&AppRecord>,
+        attempted: &AppRecord,
+        before: &[PathBuf],
+    ) {
         if let Some(old) = old {
             undo(
                 integration::apply(&self.paths, old),
                 "restoring previous integration",
             );
         } else {
-            for path in integration::desktop_artifacts(&self.paths, attempted) {
+            for path in integration::desktop_artifacts(&self.paths, attempted)
+                .into_iter()
+                .filter(|path| !before.contains(path))
+            {
                 undo(
                     fsutil::remove_file(&path),
                     "removing uncommitted integration",
@@ -368,5 +376,5 @@ fn free_name(dir: &Path, src: &Path, name: &str) -> PathBuf {
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
-    matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }

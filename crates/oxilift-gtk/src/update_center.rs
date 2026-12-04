@@ -88,13 +88,20 @@ pub struct State {
     pub suggestions: HashMap<String, (String, String)>,
     /// Apps already looked up on GitHub this session, matched or not.
     searched: HashSet<String>,
-    /// Apps updated while a check ran: its finds for them are stale.
-    installed_during_check: HashSet<String>,
+    /// Apps that changed while a check ran.
+    changed_during_check: HashSet<String>,
+    library_ids: HashSet<String>,
 }
 
 impl State {
     fn reconcile<'a>(&mut self, apps: impl Iterator<Item = &'a AppRecord>) {
         let apps: HashMap<_, _> = apps.map(|app| (app.id.as_str(), app)).collect();
+        let current_ids: HashSet<_> = apps.keys().map(|&id| id.to_owned()).collect();
+        if self.checking {
+            self.changed_during_check
+                .extend(self.library_ids.difference(&current_ids).cloned());
+        }
+        self.library_ids = current_ids;
         self.pending.retain(|id, pending| {
             apps.get(id.as_str()).is_some_and(|app| {
                 in_flight(pending)
@@ -123,9 +130,17 @@ impl State {
     }
 
     /// Takes in a finished check; returns apps with newly found versions.
-    fn record(&mut self, mut found: Found, now: u64) -> Vec<String> {
-        let stale = std::mem::take(&mut self.installed_during_check);
-        found.available.retain(|id, _| !stale.contains(id));
+    fn record(
+        &mut self,
+        mut found: Found,
+        now: u64,
+        waiting_retries: &HashSet<String>,
+    ) -> Vec<String> {
+        let stale = std::mem::take(&mut self.changed_during_check);
+        found
+            .available
+            .retain(|id, _| !stale.contains(id) && !waiting_retries.contains(id));
+        found.failures.retain(|id, _| !stale.contains(id));
         self.last_checked = Some(now);
         self.checked = found.checked;
         self.failures = found.failures;
@@ -335,9 +350,10 @@ impl UpdateCenter {
         let searched = {
             let mut state = self.state.borrow_mut();
             state.checking = true;
-            state.installed_during_check.clear();
+            state.changed_during_check.clear();
             state.searched.clone()
         };
+        let retries = std::mem::take(&mut *self.retry.borrow_mut());
         self.notify(Change::List);
         let weak = self.me.clone();
         let (client, library) = (self.client.clone(), self.library.clone());
@@ -347,14 +363,18 @@ impl UpdateCenter {
                 .await
                 .map_err(|e| anyhow!("update check failed: {e}"));
             if let Some(center) = weak.upgrade() {
-                center.finish_check(found);
+                center.finish_check(found, retries);
             }
         });
     }
 
-    fn finish_check(&self, found: Result<Found>) {
+    fn finish_check(&self, found: Result<Found>, retries: HashSet<String>) {
         let new = match found {
-            Ok(found) => self.state.borrow_mut().record(found, crate::widgets::now()),
+            Ok(found) => {
+                self.state
+                    .borrow_mut()
+                    .record(found, crate::widgets::now(), &self.retry.borrow())
+            }
             Err(e) => {
                 tracing::warn!("{e:#}");
                 Vec::new()
@@ -366,7 +386,7 @@ impl UpdateCenter {
         runtime().spawn_blocking(move || last.save(&file));
         // Retries first: they were asked for, so they install without a
         // second confirmation.
-        self.resume_retries();
+        self.resume_retries(retries);
         if self.auto_download.get() {
             let idle = self.state.borrow().idle();
             for id in idle {
@@ -376,6 +396,10 @@ impl UpdateCenter {
         self.notify(Change::List);
         if !new.is_empty() {
             self.notify(Change::Found(new));
+        }
+        let check_again = !self.retry.borrow().is_empty();
+        if check_again {
+            self.check();
         }
     }
 
@@ -477,8 +501,7 @@ impl UpdateCenter {
     }
 
     /// Starts the retried updates a check found again.
-    fn resume_retries(&self) {
-        let retry = std::mem::take(&mut *self.retry.borrow_mut());
+    fn resume_retries(&self, retry: HashSet<String>) {
         let ready: Vec<String> = {
             let state = self.state.borrow();
             retry
@@ -496,7 +519,7 @@ impl UpdateCenter {
             let mut s = self.state.borrow_mut();
             s.pending.remove(&app_id);
             if s.checking {
-                s.installed_during_check.insert(app_id.clone());
+                s.changed_during_check.insert(app_id.clone());
             }
         }
         self.requested.borrow_mut().remove(&app_id);
@@ -693,6 +716,7 @@ async fn check_all(
     found
         .available
         .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
+    found.failures.retain(|id, _| library.get(id).is_some());
     drop(library);
     found
 }
@@ -808,6 +832,35 @@ mod tests {
         assert_eq!(state.idle(), ["example"]);
         state.reconcile(std::iter::once(&app));
         assert!(state.idle().is_empty());
+        assert!(state.failures.is_empty());
+    }
+
+    #[test]
+    fn a_check_drops_results_for_retries_requested_after_it_started() {
+        let mut state = State::default();
+        let found = || Found {
+            available: BTreeMap::from([("example".into(), example_update())]),
+            ..Found::default()
+        };
+        state.record(found(), 1, &HashSet::from(["example".into()]));
+        assert!(state.idle().is_empty());
+        state.record(found(), 2, &HashSet::new());
+        assert_eq!(state.idle(), ["example"]);
+    }
+
+    #[test]
+    fn a_check_cannot_restore_an_error_for_an_app_removed_during_it() {
+        let mut state = State {
+            checking: true,
+            library_ids: HashSet::from(["removed".into()]),
+            ..State::default()
+        };
+        state.reconcile(std::iter::empty());
+        let found = Found {
+            failures: BTreeMap::from([("removed".into(), "an error".into())]),
+            ..Found::default()
+        };
+        state.record(found, 1, &HashSet::new());
         assert!(state.failures.is_empty());
     }
 

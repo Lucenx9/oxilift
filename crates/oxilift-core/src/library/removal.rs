@@ -6,6 +6,8 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{renameat_with, RenameFlags, CWD};
+
 use super::{AppRecord, LibraryError};
 use crate::fsutil::{self, FlatDir};
 use crate::integration;
@@ -134,21 +136,10 @@ impl RemovalPlan {
             return with_flat_file(dir, path, FlatDir::remove_file);
         }
         if item.kind == RemovalKind::UserData {
-            if self
+            return self
                 .user_data
                 .get(path)
-                .is_none_or(|&id| directory_id(path) != Some(id))
-                || path.canonicalize().as_deref().ok() != Some(path.as_path())
-            {
-                return Ok(0);
-            }
-            let size = fsutil::disk_usage(path);
-            match std::fs::remove_dir_all(path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
-                Err(e) => return Err(e),
-            }
-            return Ok(size);
+                .map_or(Ok(0), |&id| remove_user_data(path, id));
         }
         fsutil::remove_file_counted(path)
     }
@@ -288,6 +279,54 @@ fn directory_id(path: &Path) -> Option<(u64, u64)> {
     metadata.is_dir().then(|| (metadata.dev(), metadata.ino()))
 }
 
+fn remove_user_data(path: &Path, id: (u64, u64)) -> io::Result<u64> {
+    if directory_id(path) != Some(id) || path.canonicalize().as_deref().ok() != Some(path) {
+        return Ok(0);
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("no data directory parent"))?;
+    use std::os::unix::fs::PermissionsExt;
+    let staging = tempfile::Builder::new()
+        .prefix(".oxilift-removing-")
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)?;
+    let moved = staging.path().join("data");
+    match std::fs::rename(path, &moved) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    }
+    remove_staged_data(staging, path, id)
+}
+
+fn remove_staged_data(
+    staging: tempfile::TempDir,
+    original: &Path,
+    id: (u64, u64),
+) -> io::Result<u64> {
+    let moved = staging.path().join("data");
+    let outcome = if directory_id(&moved) == Some(id) {
+        let size = fsutil::disk_usage(&moved);
+        match std::fs::remove_dir_all(&moved) {
+            Ok(()) => return Ok(size),
+            Err(e) => Err(e),
+        }
+    } else {
+        Ok(0)
+    };
+    // Keep an unexpected directory or anything left after a failed deletion,
+    // even if another directory has taken its original name.
+    if let Err(e) = renameat_with(CWD, &moved, CWD, original, RenameFlags::NOREPLACE) {
+        let kept = staging.keep().join("data");
+        return Err(io::Error::other(format!(
+            "{e}. Data kept at {}",
+            kept.display()
+        )));
+    }
+    outcome
+}
+
 /// Identity of a file on disk: device, inode, size, modification time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FileStamp(u64, u64, u64, i64, i64);
@@ -296,5 +335,26 @@ impl FileStamp {
     pub(super) fn of(path: &Path) -> Option<Self> {
         let m = std::fs::symlink_metadata(path).ok()?;
         Some(Self(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unexpected_staged_data_goes_back_to_its_old_path() {
+        let root = tempfile::tempdir().unwrap();
+        let original = root.path().join("app-config");
+        let reviewed = root.path().join("reviewed");
+        std::fs::create_dir(&reviewed).unwrap();
+        let id = directory_id(&reviewed).unwrap();
+        let staging = tempfile::tempdir_in(root.path()).unwrap();
+        let moved = staging.path().join("data");
+        std::fs::create_dir(&moved).unwrap();
+        std::fs::write(moved.join("keep"), b"keep").unwrap();
+
+        assert_eq!(remove_staged_data(staging, &original, id).unwrap(), 0);
+        assert_eq!(std::fs::read(original.join("keep")).unwrap(), b"keep");
     }
 }

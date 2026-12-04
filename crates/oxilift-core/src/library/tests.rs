@@ -722,6 +722,53 @@ fn pruning_keeps_unrelated_objects_at_old_version_paths() {
 }
 
 #[test]
+fn adopting_an_alias_keeps_the_file_it_points_to() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    lib.install_update(&current, 1).unwrap();
+    let kept = &lib.get(&old.app_id).unwrap().versions[0].path;
+    let alias = env.downloads.join("Kept.AppImage");
+    std::os::unix::fs::symlink(kept, &alias).unwrap();
+    let info = appimage::inspect(&alias).unwrap();
+
+    let record = lib
+        .install(
+            &info,
+            &InstallOptions {
+                mode: InstallMode::InPlace,
+                keep_versions: 0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    assert_eq!(
+        crate::appimage::sha256_file(&record.path).unwrap(),
+        old.sha256
+    );
+}
+
+#[test]
+fn failed_first_install_preserves_an_existing_icon_for_an_iconless_image() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let mut info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    info.icon = None;
+    let icons = env.paths.hicolor_dir().join("48x48/apps");
+    std::fs::create_dir_all(&icons).unwrap();
+    let original = icons.join(format!("oxilift-{}.png", info.app_id));
+    std::fs::write(&original, b"existing icon").unwrap();
+    std::fs::create_dir_all(env.paths.library_file()).unwrap();
+
+    lib.install(&info, &InstallOptions::default()).unwrap_err();
+
+    assert_eq!(std::fs::read(original).unwrap(), b"existing icon");
+}
+
+#[test]
 fn rollback_rejects_replaced_kept_bytes() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
