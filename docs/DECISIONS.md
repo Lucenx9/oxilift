@@ -122,3 +122,20 @@ read inactivity timeout. GitHub JSON is capped at 8 MiB. Full retries
 verify any whole-file digest already read from the zsync header. Release
 discovery prefers the installed architecture and compares available content
 digests before version labels.
+
+## D23 — Bind updates to the installed image and commit before pruning
+
+Discovery records the installed SHA-256 and effective source. Apply checks
+both, the current file, and the self-updater flag under the library mutex.
+Managed launches hold that mutex through process spawn. Updates retain the
+previous image at its original path for external launches. The library
+restores placement and integration on a save failure and prunes older,
+inactive versions only after the new record is saved.
+
+## D24 — Track verified bytes and enforce the checksum policy at apply
+
+Transfers and staged files live in private state directories. Downloads
+record their computed SHA-256 and the published checksum they verified.
+Apply rehashes the staged bytes and requires a verified published SHA-256
+when the live policy calls for it. It also checks the inspected ELF
+architecture against the installed record.

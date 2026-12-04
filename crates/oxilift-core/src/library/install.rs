@@ -1,0 +1,366 @@
+//! Placement, integration, and rollback of an install attempt.
+
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use super::{AppRecord, InstallMode, InstallOptions, KeptVersion, Library, LibraryError, Result};
+use crate::appimage::AppImageInfo;
+use crate::{fsutil, integration, launcher};
+
+impl Library {
+    /// Installs or replaces an AppImage and applies its desktop integration.
+    pub fn install(&mut self, info: &AppImageInfo, opts: &InstallOptions) -> Result<&AppRecord> {
+        self.install_with_retention(info, opts, false)
+    }
+
+    /// Keep the previous image at its original path for launches outside the
+    /// shared library lock, such as launchers invoked by the desktop shell.
+    pub(crate) fn install_update(&mut self, info: &AppImageInfo, keep_versions: u32) -> Result<()> {
+        let opts = InstallOptions {
+            keep_versions: keep_versions.max(1),
+            ..InstallOptions::default()
+        };
+        self.install_with_retention(info, &opts, true).map(|_| ())
+    }
+
+    fn install_with_retention(
+        &mut self,
+        info: &AppImageInfo,
+        opts: &InstallOptions,
+        keep_previous_path: bool,
+    ) -> Result<&AppRecord> {
+        let existing = self.apps.iter().position(|a| a.id == info.app_id);
+        let old = existing.map(|i| self.apps[i].clone());
+        let replaced = old.as_ref().filter(|o| o.path != info.path);
+        if let Some(old) = replaced.filter(|o| launcher::is_running(&o.path)) {
+            return Err(LibraryError::Running(old.name.clone()));
+        }
+        let kept = replaced
+            .map(|old| self.keep_version(old, keep_previous_path))
+            .transpose()?;
+        let dest = self.install_destination(info, opts.mode);
+        if let Err(error) = place(info, &dest, opts.mode) {
+            restore_previous(replaced, kept.as_ref());
+            return Err(error);
+        }
+
+        let mut record = AppRecord::from_info(
+            info,
+            dest.clone(),
+            opts.settings
+                .clone()
+                .or_else(|| old.as_ref().map(|old| old.settings.clone()))
+                .unwrap_or_default(),
+        );
+        if let Some(old) = &old {
+            record.last_used = old.last_used;
+            record.versions.clone_from(&old.versions);
+            // Rolling back takes the version out of the kept list.
+            record.versions.retain(|v| v.path != info.path);
+        }
+        if let Some(kept) = &kept {
+            record.versions.insert(0, kept.clone());
+        }
+        let pruned = versions_to_prune(&mut record, opts.keep_versions);
+        let idx = existing.unwrap_or(self.apps.len());
+        let mut integration_started = false;
+        if let Err(error) = self.save_install(idx, record, info, &mut integration_started) {
+            rollback_placement(info, &dest, opts.mode);
+            restore_previous(replaced, kept.as_ref());
+            if integration_started {
+                self.restore_integration(old.as_ref(), &info.app_id);
+            }
+            return Err(error);
+        }
+        for version in pruned {
+            undo(fsutil::remove_path(&version.path), "pruning kept version");
+        }
+        Ok(&self.apps[idx])
+    }
+
+    fn save_install(
+        &mut self,
+        idx: usize,
+        record: AppRecord,
+        info: &AppImageInfo,
+        integration_started: &mut bool,
+    ) -> Result<()> {
+        let metadata = MetadataBackup::take(self.paths.app_meta_dir(&record.id))
+            .map_err(LibraryError::io("saving app metadata"))?;
+        let result = metadata
+            .seed()
+            .and_then(|()| {
+                integration::store_metadata(
+                    &self.paths,
+                    &record.id,
+                    info.desktop_entry.as_ref(),
+                    info.icon.as_ref(),
+                )
+            })
+            .map_err(LibraryError::io("saving app metadata"))
+            .and_then(|()| {
+                *integration_started = true;
+                integration::apply(&self.paths, &record)
+                    .map_err(LibraryError::io(format!("integrating {}", record.name)))
+            })
+            .and_then(|()| self.save_record_at(idx, record));
+        if result.is_err() {
+            metadata.restore();
+        }
+        result
+    }
+
+    fn save_record_at(&mut self, idx: usize, record: AppRecord) -> Result<()> {
+        let previous = if idx < self.apps.len() {
+            Some(std::mem::replace(&mut self.apps[idx], record))
+        } else {
+            self.apps.push(record);
+            None
+        };
+        let result = self.save();
+        if result.is_err() {
+            if let Some(previous) = previous {
+                self.apps[idx] = previous;
+            } else {
+                self.apps.pop();
+            }
+        }
+        result
+    }
+
+    fn restore_integration(&self, old: Option<&AppRecord>, id: &str) {
+        let launcher = self.paths.launcher(id);
+        if let Some(old) = old {
+            undo(
+                integration::apply(&self.paths, old),
+                "restoring previous integration",
+            );
+        } else {
+            undo(
+                fsutil::remove_path(&launcher),
+                "removing uncommitted launcher",
+            );
+            undo(
+                fsutil::remove_path(&self.paths.desktop_file(id)),
+                "removing uncommitted desktop entry",
+            );
+        }
+    }
+
+    fn keep_version(&self, old: &AppRecord, keep_path: bool) -> Result<KeptVersion> {
+        let path = if keep_path {
+            old.path.clone()
+        } else {
+            let short = old.sha256.get(..12).unwrap_or(&old.sha256);
+            let name = format!("{short}-{}", file_name(&old.path));
+            let dest = free_name(&self.paths.versions_dir(&old.id), &old.path, &name);
+            fsutil::move_file(&old.path, &dest)
+                .map_err(LibraryError::io("keeping previous version"))?;
+            dest
+        };
+        Ok(KeptVersion {
+            version: old.version.clone(),
+            path,
+            sha256: old.sha256.clone(),
+            size: old.size,
+            installed_at: old.installed_at,
+        })
+    }
+
+    fn install_destination(&self, info: &AppImageInfo, mode: InstallMode) -> PathBuf {
+        if mode == InstallMode::InPlace {
+            return info.path.clone();
+        }
+        let name = file_name(&info.path);
+        let name = if info.path.starts_with(self.paths.versions_dir(&info.app_id)) {
+            name.split_once('-').map_or(name.as_str(), |(_, rest)| rest)
+        } else {
+            &name
+        };
+        free_name(&self.paths.apps_dir, &info.path, name)
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || "app.AppImage".into(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+fn place(info: &AppImageInfo, dest: &Path, mode: InstallMode) -> Result<()> {
+    if mode == InstallMode::Copy && dest != info.path {
+        return place_copy(&info.path, dest).map_err(LibraryError::io(format!(
+            "installing to {}",
+            dest.display()
+        )));
+    }
+    fsutil::set_executable(&info.path)
+        .map_err(LibraryError::io("making the AppImage executable"))?;
+    if mode == InstallMode::Move && dest != info.path {
+        place_move(&info.path, dest).map_err(LibraryError::io(format!(
+            "installing to {}",
+            dest.display()
+        )))?;
+    }
+    Ok(())
+}
+
+fn place_move(from: &Path, to: &Path) -> io::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::rename(from, to) {
+        Err(error) if error.raw_os_error() == Some(18) => {
+            place_copy(from, to)?;
+            std::fs::remove_file(from).inspect_err(|_| {
+                undo(
+                    std::fs::remove_file(to),
+                    "undoing cross-filesystem placement",
+                );
+            })
+        }
+        result => result,
+    }
+}
+
+fn place_copy(from: &Path, to: &Path) -> io::Result<()> {
+    let parent = to
+        .parent()
+        .ok_or_else(|| io::Error::other("no destination folder"))?;
+    std::fs::create_dir_all(parent)?;
+    let dir = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)?;
+    // Keep the staging path anchored even if someone can rename the directory
+    // entry in the apps folder.
+    let handle = std::fs::File::open(dir.path())?;
+    let meta = handle.metadata()?;
+    if !meta.is_dir()
+        || meta.mode() & 0o777 != 0o700
+        || meta.uid() != std::fs::metadata("/proc/self")?.uid()
+    {
+        return Err(io::Error::other(
+            "AppImage placement directory is not private",
+        ));
+    }
+    let private = format!("/proc/self/fd/{}", handle.as_raw_fd());
+    let mut image = std::fs::File::open(from)?;
+    let mut temp = tempfile::NamedTempFile::new_in(private)?;
+    io::copy(&mut image, temp.as_file_mut())?;
+    let mut mode = image.metadata()?.permissions();
+    mode.set_mode(mode.mode() | 0o755);
+    temp.as_file().set_permissions(mode)?;
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(to).map_err(|error| error.error)?;
+    Ok(())
+}
+
+fn rollback_placement(info: &AppImageInfo, dest: &Path, mode: InstallMode) {
+    if dest != info.path {
+        let result = match mode {
+            InstallMode::Move => fsutil::move_file(dest, &info.path),
+            InstallMode::Copy => fsutil::remove_path(dest),
+            InstallMode::InPlace => return,
+        };
+        undo(result, "undoing AppImage placement");
+    }
+}
+
+fn restore_previous(old: Option<&AppRecord>, kept: Option<&KeptVersion>) {
+    if let Some((old, kept)) = old.zip(kept).filter(|(old, kept)| old.path != kept.path) {
+        undo(
+            fsutil::move_file(&kept.path, &old.path),
+            "restoring previous AppImage",
+        );
+    }
+}
+
+fn versions_to_prune(record: &mut AppRecord, keep: u32) -> Vec<KeptVersion> {
+    let mut pruned = Vec::new();
+    let mut index = 0;
+    record.versions.retain(|version| {
+        index += 1;
+        if index <= keep || launcher::is_running(&version.path) {
+            true
+        } else {
+            pruned.push(version.clone());
+            false
+        }
+    });
+    pruned
+}
+
+struct MetadataBackup {
+    path: PathBuf,
+    backup: Option<tempfile::TempDir>,
+}
+
+impl MetadataBackup {
+    fn take(path: PathBuf) -> io::Result<Self> {
+        let backup = match std::fs::symlink_metadata(&path) {
+            Ok(_) => {
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| io::Error::other("no metadata parent"))?;
+                let dir = tempfile::tempdir_in(parent)?;
+                std::fs::rename(&path, dir.path().join("previous"))?;
+                Some(dir)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self { path, backup })
+    }
+
+    fn seed(&self) -> io::Result<()> {
+        if let Some(backup) = &self.backup {
+            std::fs::create_dir(&self.path)?;
+            for entry in std::fs::read_dir(backup.path().join("previous"))? {
+                let entry = entry?;
+                std::fs::copy(entry.path(), self.path.join(entry.file_name()))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn restore(self) {
+        undo(
+            fsutil::remove_path(&self.path),
+            "removing uncommitted metadata",
+        );
+        if let Some(backup) = self.backup {
+            if let Err(error) = std::fs::rename(backup.path().join("previous"), &self.path) {
+                tracing::warn!(%error, path = %backup.keep().display(), "could not restore previous metadata");
+            }
+        }
+    }
+}
+
+fn undo(result: io::Result<()>, operation: &str) {
+    if let Err(error) = result {
+        tracing::warn!(%error, %operation, "could not finish filesystem cleanup");
+    }
+}
+
+/// `dir/<file name of src>`, or `name (2).AppImage`… if taken by another file.
+fn free_name(dir: &Path, src: &Path, name: &str) -> PathBuf {
+    let candidate = dir.join(name);
+    if candidate.symlink_metadata().is_err() || same_file(&candidate, src) {
+        return candidate;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) => (s.to_owned(), format!(".{e}")),
+        None => (name.to_owned(), String::new()),
+    };
+    (2..)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| p.symlink_metadata().is_err())
+        .unwrap_or(candidate)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}

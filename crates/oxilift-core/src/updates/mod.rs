@@ -26,7 +26,7 @@ pub enum UpdateError {
     Zsync(&'static str),
     #[error("invalid HTTP range response: {0}")]
     InvalidRange(&'static str),
-    #[error("no published checksum")]
+    #[error("no published SHA-256 checksum")]
     NoChecksum,
     #[error("checksum mismatch: expected {expected}, got {actual}")]
     ChecksumMismatch { expected: String, actual: String },
@@ -40,8 +40,15 @@ pub enum UpdateError {
     GithubResponse(#[from] serde_json::Error),
     #[error("downloaded AppImage has id {actual}, expected {expected}")]
     WrongApp { expected: String, actual: String },
+    #[error("downloaded AppImage has architecture {actual}, expected {expected}")]
+    WrongArchitecture {
+        expected: crate::appimage::Arch,
+        actual: crate::appimage::Arch,
+    },
     #[error("installed app {0} changed while the update was pending")]
     AppChanged(String),
+    #[error("effective update source for {0} changed while the update was pending")]
+    SourceChanged(String),
     #[error("update cancelled")]
     Cancelled,
     #[error("library lock poisoned")]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::appimage::AppImageInfo;
 use crate::desktop_entry::DesktopFile;
 use crate::testing::Fixture;
 
@@ -155,6 +156,70 @@ fn update_keeps_previous_version_and_rollback_swaps() {
         std::fs::read_link(env.paths.launcher(id)).unwrap(),
         app.path
     );
+}
+
+#[test]
+fn metadata_write_failure_restores_current_file_record_and_launcher() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let opts = InstallOptions {
+        keep_versions: 0,
+        ..Default::default()
+    };
+    let old = lib
+        .install(&fixture(&env, "Demo.AppImage", "1.0"), &opts)
+        .unwrap()
+        .clone();
+    let metadata = env.paths.app_meta_dir(&old.id).join("template.desktop");
+    std::fs::remove_file(&metadata).unwrap();
+    std::fs::create_dir(&metadata).unwrap();
+    let next = fixture(&env, "Demo.AppImage", "2.0");
+    assert!(matches!(
+        lib.install(&next, &opts),
+        Err(LibraryError::Io { context, .. }) if context == "saving app metadata"
+    ));
+    assert_eq!(lib.apps(), std::slice::from_ref(&old));
+    assert_eq!(Library::open(env.paths.clone()).unwrap().apps(), lib.apps());
+    assert_eq!(appimage::sha256_file(&old.path).unwrap(), old.sha256);
+    assert_eq!(
+        std::fs::read_link(env.paths.launcher(&old.id)).unwrap(),
+        old.path
+    );
+    assert_eq!(appimage::sha256_file(&next.path).unwrap(), next.sha256);
+    assert!(metadata.is_dir());
+}
+
+#[test]
+fn library_save_failure_restores_current_file_record_and_launcher() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = lib
+        .install(
+            &fixture(&env, "Demo-1.AppImage", "1.0"),
+            &InstallOptions::default(),
+        )
+        .unwrap()
+        .clone();
+    let metadata = env.paths.app_meta_dir(&old.id).join("template.desktop");
+    let original_template = std::fs::read(&metadata).unwrap();
+    let record_path = env.paths.library_file();
+    let saved_record = std::fs::read(&record_path).unwrap();
+    std::fs::remove_file(&record_path).unwrap();
+    std::fs::create_dir(&record_path).unwrap();
+    let next = fixture(&env, "Demo-2.AppImage", "2.0");
+    assert!(lib.install(&next, &InstallOptions::default()).is_err());
+    assert_eq!(lib.apps(), std::slice::from_ref(&old));
+    std::fs::remove_dir(&record_path).unwrap();
+    std::fs::write(&record_path, saved_record).unwrap();
+    assert_eq!(Library::open(env.paths.clone()).unwrap().apps(), lib.apps());
+    assert_eq!(appimage::sha256_file(&old.path).unwrap(), old.sha256);
+    assert_eq!(
+        std::fs::read_link(env.paths.launcher(&old.id)).unwrap(),
+        old.path
+    );
+    assert_eq!(std::fs::read(&metadata).unwrap(), original_template);
+    assert!(next.path.is_file());
+    assert!(!env.paths.apps_dir.join("Demo-2.AppImage").exists());
 }
 
 #[test]

@@ -3,6 +3,7 @@ use std::path::Path;
 
 use reqwest::{header, StatusCode};
 use sha1::{Digest, Sha1};
+use sha2::Sha256;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
 
 use super::{check_image_size, temporary_file, Hash, Meter, Transfer, Verified};
@@ -51,11 +52,21 @@ pub(super) async fn download(
     }
     meter.finish(transfer.job)?;
     output.set_len(control.length).await?;
-    verify(&mut output, transfer, &control.sha1).await?;
+    let sha256 = verify(&mut output, transfer, &control.sha1).await?;
     output.sync_all().await?;
     drop(output);
     transfer.job.ready(JobState::Verifying).await?;
-    Verified::new(temp, dir, &transfer.available.url)
+    Verified::new(
+        temp,
+        dir,
+        &transfer.available.url,
+        sha256,
+        transfer
+            .available
+            .checksum
+            .clone()
+            .or(Some(Checksum::Sha1(control.sha1))),
+    )
 }
 
 async fn fetch_control(
@@ -159,11 +170,12 @@ async fn verify(
     output: &mut tokio::fs::File,
     transfer: &mut Transfer<'_>,
     sha1: &str,
-) -> Result<(), UpdateError> {
+) -> Result<String, UpdateError> {
     transfer.job.ready(JobState::Verifying).await?;
     output.seek(SeekFrom::Start(0)).await?;
     let mut zsync_hash = Hash::Sha1(Sha1::new(), sha1);
     let mut published_hash = Hash::new(transfer.available.checksum.as_ref());
+    let mut sha256 = Sha256::new();
     let mut buffer = vec![0; 64 * 1024];
     loop {
         let count = transfer
@@ -175,7 +187,9 @@ async fn verify(
         }
         zsync_hash.update(&buffer[..count]);
         published_hash.update(&buffer[..count]);
+        sha256.update(&buffer[..count]);
     }
     zsync_hash.verify()?;
-    published_hash.verify()
+    published_hash.verify()?;
+    Ok(hex::encode(sha256.finalize()))
 }

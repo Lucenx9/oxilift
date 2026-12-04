@@ -1,4 +1,5 @@
 use std::io;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -9,7 +10,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::engine::{Job, JobState};
 use super::{Available, Checksum, Client, UpdateError};
-use crate::fsutil;
+use crate::{appimage, fsutil, paths::Paths};
 
 mod delta;
 
@@ -82,6 +83,7 @@ async fn full(
     let mut meter = Meter::new(transfer.available.size.or(response.content_length()), 0);
     let mut digest = Hash::new(transfer.available.checksum.as_ref());
     let mut control_digest = Hash::new(control_checksum);
+    let mut sha256 = Sha256::new();
     while let Some(chunk) = transfer
         .job
         .during(JobState::Downloading, response.chunk())
@@ -92,6 +94,7 @@ async fn full(
         meter.check_length(false)?;
         digest.update(&chunk);
         control_digest.update(&chunk);
+        sha256.update(&chunk);
         file.write_all(&chunk).await?;
     }
     meter.finish(transfer.job)?;
@@ -101,16 +104,57 @@ async fn full(
     file.sync_all().await?;
     drop(file);
     transfer.job.ready(JobState::Verifying).await?;
-    Verified::new(temp, dir, &transfer.available.url)
+    Verified::new(
+        temp,
+        dir,
+        &transfer.available.url,
+        hex::encode(sha256.finalize()),
+        transfer
+            .available
+            .checksum
+            .clone()
+            .or_else(|| control_checksum.cloned()),
+    )
+}
+
+pub(super) fn transfers_dir(paths: &Paths) -> PathBuf {
+    paths.state_dir().join("transfers")
+}
+
+pub(super) fn private_dir(path: &Path) -> io::Result<()> {
+    if let Err(error) = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+    {
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(error);
+        }
+    }
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Err(io::Error::other(
+            "update directory must be a real directory",
+        ));
+    }
+    if meta.permissions().mode() & 0o777 != 0o700 {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn private_tempdir(parent: &Path, prefix: &str) -> io::Result<tempfile::TempDir> {
+    private_dir(parent)?;
+    tempfile::Builder::new()
+        .prefix(prefix)
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)
 }
 
 pub(super) fn temporary_file(
     dir: &Path,
 ) -> io::Result<(tempfile::NamedTempFile, tempfile::TempDir)> {
-    std::fs::create_dir_all(dir)?;
-    let dir = tempfile::Builder::new()
-        .prefix(".oxilift-update-")
-        .tempdir_in(dir)?;
+    let dir = private_tempdir(dir, ".oxilift-update-")?;
     Ok((tempfile::NamedTempFile::new_in(dir.path())?, dir))
 }
 
@@ -118,6 +162,8 @@ pub(super) struct Verified {
     path: PathBuf,
     _dir: tempfile::TempDir,
     staged: bool,
+    pub sha256: String,
+    pub checksum: Option<Checksum>,
 }
 
 impl Verified {
@@ -125,6 +171,8 @@ impl Verified {
         temp: tempfile::NamedTempFile,
         dir: tempfile::TempDir,
         url: &str,
+        sha256: String,
+        checksum: Option<Checksum>,
     ) -> Result<Self, UpdateError> {
         let url = Url::parse(url).ok();
         let name = url
@@ -142,6 +190,8 @@ impl Verified {
             path,
             _dir: dir,
             staged: false,
+            sha256,
+            checksum,
         })
     }
 
@@ -153,14 +203,30 @@ impl Verified {
         self.staged
     }
 
+    pub fn verify_digest(&self, actual: &str) -> Result<(), UpdateError> {
+        if self.sha256 != actual {
+            return Err(UpdateError::ChecksumMismatch {
+                expected: self.sha256.clone(),
+                actual: actual.into(),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn revalidate(&self) -> Result<(), UpdateError> {
+        let meta = std::fs::symlink_metadata(&self.path)?;
+        if !meta.is_file() {
+            return Err(io::Error::other("verified AppImage is no longer a regular file").into());
+        }
+        check_image_size(meta.len())?;
+        self.verify_digest(&appimage::sha256_file(&self.path)?)
+    }
+
     pub fn stage(&mut self, staging: &Path) -> Result<(), UpdateError> {
         if self.staged {
             return Ok(());
         }
-        std::fs::create_dir_all(staging)?;
-        let dir = tempfile::Builder::new()
-            .prefix("update-")
-            .tempdir_in(staging)?;
+        let dir = private_tempdir(staging, "update-")?;
         let filename = self
             .path
             .file_name()

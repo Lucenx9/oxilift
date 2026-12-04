@@ -51,7 +51,7 @@ async fn full_retry_verifies_sha1_learned_from_control() {
     let bytes = fixture(ID, "3.0").bytes();
     let mut substituted = bytes;
     substituted.resize(sample.target.len(), 0);
-    let mut update = sample.server.update(ID, &substituted);
+    let mut update = sample.server.update(&sample.old, &substituted);
     update.checksum = None;
     update.zsync_url = sample.update.zsync_url.clone();
     let (updater, mut events) = sample.updater();
@@ -141,7 +141,7 @@ impl Sample {
         harness.install_bytes(ID, "1.0", &seed);
         let old = harness.app();
         let server = Server::start().await;
-        let mut update = server.update(ID, &target);
+        let mut update = server.update(&old, &target);
         update.zsync_url = Some(format!("{}/update.zsync", server.base));
         server.body(
             "/update.zsync",

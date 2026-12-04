@@ -25,6 +25,35 @@ pub struct Available {
     pub checksum: Option<Checksum>,
     pub zsync_url: Option<String>,
     pub source_label: String,
+    pub(super) installed: Box<InstalledIdentity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct InstalledIdentity {
+    sha256: String,
+    source: Option<String>,
+}
+
+impl InstalledIdentity {
+    pub fn from_record(app: &AppRecord) -> Self {
+        Self {
+            sha256: app.sha256.clone(),
+            source: app.update_source().map(str::to_owned),
+        }
+    }
+
+    pub fn validate(&self, app: &AppRecord) -> Result<(), UpdateError> {
+        if app.self_updating {
+            return Err(UpdateError::SelfUpdating);
+        }
+        if self.sha256 != app.sha256 {
+            return Err(UpdateError::AppChanged(app.id.clone()));
+        }
+        if self.source.as_deref() != app.update_source() {
+            return Err(UpdateError::SourceChanged(app.id.clone()));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -281,6 +310,7 @@ impl Client {
             checksum,
             zsync_url,
             source_label: String::new(),
+            installed: Box::new(InstalledIdentity::from_record(app)),
         };
         different_content(app, update).await
     }
@@ -352,6 +382,7 @@ impl Client {
             checksum: header.sha1().map(Checksum::Sha1),
             zsync_url: Some(url),
             source_label: format!("zsync · {}", base.host_str().unwrap_or_default()),
+            installed: Box::new(InstalledIdentity::from_record(app)),
         };
         different_content(app, update).await
     }

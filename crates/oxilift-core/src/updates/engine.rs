@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -8,11 +8,12 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
 use super::{
+    client::InstalledIdentity,
     download::{self, Transfer},
-    Available, Client, UpdateError,
+    Available, Checksum, Client, UpdateError,
 };
 use crate::appimage::{self, AppImageInfo};
-use crate::library::{AppRecord, InstallMode, InstallOptions, Library, LibraryError};
+use crate::library::{AppRecord, Library, LibraryError};
 use crate::{fsutil, launcher, paths::Paths};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +101,8 @@ pub(super) struct Job {
 const HISTORY_LIMIT: usize = 200;
 
 impl Updater {
+    /// Managed launchers must hold the same library mutex from app lookup
+    /// through process spawn to serialize with the final update check and install.
     pub fn new(
         client: Client,
         library: Arc<Mutex<Library>>,
@@ -127,6 +130,7 @@ impl Updater {
     pub fn set_config(&self, cfg: UpdaterConfig) {
         *lock(&self.0.config) = cfg;
         self.0.slots_changed.notify_waiters();
+        self.apply_staged();
     }
 
     pub fn enqueue(&self, available: Available) {
@@ -236,17 +240,15 @@ impl Inner {
     ) -> Result<(), UpdateError> {
         let inner = Arc::clone(self);
         let id = available.app_id.clone();
-        let (app, apps_dir) =
-            tokio::task::spawn_blocking(move || inner.installed_app(&id)).await??;
+        let app = tokio::task::spawn_blocking(move || inner.installed_app(&id)).await??;
+        available.installed.validate(&app)?;
         entry.name.clone_from(&app.name);
         entry.from.clone_from(&app.version);
         let slot = job.during(JobState::Queued, self.acquire_slot()).await?;
         let cfg = *lock(&self.config);
-        if cfg.require_checksum && available.checksum.is_none() {
-            return Err(UpdateError::NoChecksum);
-        }
+        require_sha256(cfg.require_checksum, available.checksum.as_ref())?;
         let (image, delta) = download::fetch(
-            &apps_dir,
+            &download::transfers_dir(&self.paths),
             &app.path,
             &mut Transfer {
                 client: &self.client,
@@ -259,12 +261,12 @@ impl Inner {
         .await?;
         drop(slot);
         entry.delta = delta;
-        if available.checksum.is_none() && !delta {
+        if image.checksum.is_none() {
             entry.note = "unverified".into();
         }
-        let keep_versions = cfg.keep_versions;
+        let installed = (*available.installed).clone();
         let installation =
-            tokio::task::spawn_blocking(move || Installation::inspect(app, image, keep_versions))
+            tokio::task::spawn_blocking(move || Installation::inspect(&app, installed, image))
                 .await??;
         if entry.to.is_none() {
             entry.to.clone_from(&installation.info.version);
@@ -272,12 +274,12 @@ impl Inner {
         self.apply(job, installation).await
     }
 
-    fn installed_app(&self, id: &str) -> Result<(AppRecord, PathBuf), UpdateError> {
+    fn installed_app(&self, id: &str) -> Result<AppRecord, UpdateError> {
         let library = self.library.lock().map_err(|_| UpdateError::LibraryLock)?;
         let app = library
             .get(id)
             .ok_or_else(|| LibraryError::NotFound(id.into()))?;
-        Ok((app.clone(), library.paths().apps_dir.clone()))
+        Ok(app.clone())
     }
 
     async fn acquire_slot(&self) -> Slot<'_> {
@@ -342,12 +344,11 @@ impl Inner {
         control: &watch::Sender<Control>,
     ) -> Result<Option<Installation>, UpdateError> {
         let mut library = self.library.lock().map_err(|_| UpdateError::LibraryLock)?;
+        let id = &pending.info.app_id;
         let current = library
-            .get(&pending.app.id)
-            .ok_or_else(|| LibraryError::NotFound(pending.app.id.clone()))?;
-        if current.sha256 != pending.app.sha256 || current.path != pending.app.path {
-            return Err(UpdateError::AppChanged(current.id.clone()));
-        }
+            .get(id)
+            .ok_or_else(|| LibraryError::NotFound(id.clone()))?;
+        pending.installed.validate(current)?;
         if *control.borrow() == Control::Cancelled {
             return Err(UpdateError::Cancelled);
         }
@@ -355,6 +356,12 @@ impl Inner {
             pending.stage(&self.paths)?;
             return Ok(Some(pending));
         }
+        if appimage::sha256_file(&current.path)? != current.sha256 {
+            return Err(UpdateError::AppChanged(current.id.clone()));
+        }
+        pending.image.revalidate()?;
+        let cfg = lock(&self.config);
+        require_sha256(cfg.require_checksum, pending.image.checksum.as_ref())?;
         if !control.send_if_modified(|state| {
             if *state != Control::Active {
                 return false;
@@ -364,7 +371,9 @@ impl Inner {
         }) {
             return Ok(Some(pending));
         }
-        match pending.install(&mut library) {
+        let keep_versions = cfg.keep_versions;
+        drop(cfg);
+        match library.install_update(&pending.info, keep_versions) {
             Ok(()) => Ok(None),
             Err(LibraryError::Running(_)) => {
                 control.send_replace(Control::Active);
@@ -390,30 +399,35 @@ impl Inner {
 }
 
 struct Installation {
-    app: AppRecord,
+    installed: InstalledIdentity,
     image: download::Verified,
     info: AppImageInfo,
-    keep_versions: u32,
 }
 
 impl Installation {
     fn inspect(
-        app: AppRecord,
+        app: &AppRecord,
+        installed: InstalledIdentity,
         image: download::Verified,
-        keep_versions: u32,
     ) -> Result<Self, UpdateError> {
         let info = appimage::inspect(image.path())?;
+        image.verify_digest(&info.sha256)?;
         if info.app_id != app.id {
             return Err(UpdateError::WrongApp {
-                expected: app.id,
+                expected: app.id.clone(),
                 actual: info.app_id,
             });
         }
+        if info.arch != app.arch {
+            return Err(UpdateError::WrongArchitecture {
+                expected: app.arch,
+                actual: info.arch,
+            });
+        }
         Ok(Self {
-            app,
+            installed,
             image,
             info,
-            keep_versions,
         })
     }
 
@@ -422,15 +436,13 @@ impl Installation {
         self.info.path = self.image.path().into();
         Ok(())
     }
+}
 
-    fn install(&self, library: &mut Library) -> Result<(), LibraryError> {
-        let options = InstallOptions {
-            mode: InstallMode::Move,
-            settings: None,
-            keep_versions: self.keep_versions,
-        };
-        library.install(&self.info, &options).map(|_| ())
+fn require_sha256(required: bool, checksum: Option<&Checksum>) -> Result<(), UpdateError> {
+    if required && !matches!(checksum, Some(Checksum::Sha256(_))) {
+        return Err(UpdateError::NoChecksum);
     }
+    Ok(())
 }
 
 struct Slot<'a> {
