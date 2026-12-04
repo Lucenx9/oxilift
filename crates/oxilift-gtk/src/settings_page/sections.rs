@@ -186,51 +186,72 @@ pub(super) fn integration(ctx: &C) -> Section {
 }
 
 /// The *Open .AppImage files with Oxilift* switch. It shows what the
-/// system does (looked up on a worker when the page is built and after
-/// each change, which also runs on a worker); a failed change shows a toast.
+/// system does, looked up on a worker each time Settings is shown and
+/// after each change (which also runs on a worker); a failed change shows
+/// a toast.
 fn file_handler_switch(ctx: &C) -> gtk::Switch {
     let handle = gtk::Switch::new();
     handle.set_active(ctx.cfg().integration.handle_appimage_files);
-    // Set while the switch is moved to match the system, not by the user.
-    let syncing = Rc::new(std::cell::Cell::new(false));
-    let c = ctx.clone();
-    let sync = move |s: gtk::Switch, syncing: Rc<std::cell::Cell<bool>>| {
-        let c = c.clone();
-        async move {
-            let now = crate::backend::blocking(super::system::is_file_handler).await;
-            let now = now.unwrap_or_else(|_| s.is_active());
-            if s.is_active() != now {
-                syncing.set(true);
-                s.set_active(now);
+    handle.set_sensitive(false);
+    let guard = SwitchGuard::default();
+    let sync = {
+        let c = ctx.clone();
+        move |s: gtk::Switch, guard: SwitchGuard| {
+            let c = c.clone();
+            async move {
+                let now = crate::backend::blocking(super::system::is_file_handler).await;
+                let now = now.unwrap_or_else(|_| s.is_active());
+                if s.is_active() != now {
+                    guard.syncing.set(true);
+                    s.set_active(now);
+                }
+                if c.cfg().integration.handle_appimage_files != now {
+                    c.change(
+                        |cfg| cfg.integration.handle_appimage_files = now,
+                        SettingsAction::Saved,
+                    );
+                }
+                guard.busy.set(false);
+                s.set_sensitive(true);
             }
-            if c.cfg().integration.handle_appimage_files != now {
-                c.change(
-                    |cfg| cfg.integration.handle_appimage_files = now,
-                    SettingsAction::Saved,
-                );
-            }
-            s.set_sensitive(true);
         }
     };
-    handle.set_sensitive(false);
-    glib::spawn_future_local(sync(handle.clone(), syncing.clone()));
+    {
+        let (guard, sync) = (guard.clone(), sync.clone());
+        handle.connect_map(move |s| {
+            if !guard.busy.replace(true) {
+                s.set_sensitive(false);
+                glib::spawn_future_local(sync(s.clone(), guard.clone()));
+            }
+        });
+    }
     let c = ctx.clone();
     handle.connect_active_notify(move |s| {
-        if syncing.replace(false) {
+        if guard.syncing.replace(false) {
             return;
         }
+        guard.busy.set(true);
         let on = s.is_active();
         s.set_sensitive(false);
-        let (c, s, syncing, sync) = (c.clone(), s.clone(), syncing.clone(), sync.clone());
+        let (c, s, guard, sync) = (c.clone(), s.clone(), guard.clone(), sync.clone());
         glib::spawn_future_local(async move {
             let done = crate::backend::blocking(move || super::system::set_file_handler(on));
             if let Err(why) = done.await.map_err(|e| format!("{e:#}")).and_then(|r| r) {
                 (c.emit)(SettingsAction::Toast(why));
             }
-            sync(s, syncing).await;
+            sync(s, guard).await;
         });
     });
     handle
+}
+
+/// State shared by the file-handler switch's handlers.
+#[derive(Clone, Default)]
+struct SwitchGuard {
+    /// Set while the switch is moved to match the system, not by the user.
+    syncing: Rc<std::cell::Cell<bool>>,
+    /// A lookup or change is running.
+    busy: Rc<std::cell::Cell<bool>>,
 }
 
 /// Watch folders as removable chips, plus *Add…*.

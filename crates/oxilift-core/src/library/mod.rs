@@ -217,7 +217,7 @@ impl Library {
             return Err(LibraryError::Changed(app.name.clone()));
         }
         let mut freed = 0;
-        for item in plan.items.iter().filter(|i| i.selected || i.required) {
+        for item in plan.to_remove() {
             freed += item.remove().map_err(LibraryError::io(format!(
                 "removing {}",
                 item.path.display()

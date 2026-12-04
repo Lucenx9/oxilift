@@ -18,24 +18,40 @@ const APPIMAGE_TYPES: [&str; 2] = ["application/vnd.appimage", "application/x-is
 const DESKTOP_ID: &str = "io.github.lucenx9.Oxilift.desktop";
 
 /// Makes Oxilift the default app for AppImage files, or stops being it,
-/// and checks the system took it (a failed change is undone: Oxilift is
-/// left handling neither type). Blocking (reads the installed desktop
-/// entries, writes `mimeapps.list`): call it on a worker.
+/// and checks the system took it. A failed enable puts the user's lists
+/// back as they were. Blocking (reads the installed desktop entries,
+/// writes `mimeapps.list`): call it on a worker.
 pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
     let ours = gio::AppInfo::all()
         .into_iter()
         .find(|a| a.id().as_deref() == Some(DESKTOP_ID));
-    let result = match (on, &ours) {
-        (true, None) => Err(gettext(
-            "Oxilift isn’t installed with a desktop entry, so the system can’t open AppImages with it",
-        )),
-        (true, Some(ours)) => make_default(ours),
-        (false, _) => stop_handling(ours.as_ref()),
-    };
-    if result.is_err() && on {
-        let _ = stop_handling(ours.as_ref());
+    if !on {
+        return stop_handling(ours.as_ref());
     }
-    result
+    let Some(ours) = ours else {
+        return Err(gettext(
+            "Oxilift isn’t installed with a desktop entry, so the system can’t open AppImages with it",
+        ));
+    };
+    let before: Vec<(PathBuf, Option<Vec<u8>>)> = mimeapps_lists()
+        .into_iter()
+        .map(|f| {
+            let text = std::fs::read(&f).ok();
+            (f, text)
+        })
+        .collect();
+    make_default(&ours).map_err(|why| match restore(&before) {
+        Ok(()) => why,
+        Err(e) => format!("{why} ({e})"),
+    })
+}
+
+/// Writes the lists back as they were (removing ones that didn't exist).
+fn restore(lists: &[(PathBuf, Option<Vec<u8>>)]) -> std::io::Result<()> {
+    lists.iter().try_for_each(|(file, text)| match text {
+        Some(text) => oxilift_core::fsutil::write_atomic(file, text),
+        None => oxilift_core::fsutil::remove_file(file),
+    })
 }
 
 /// Whether Oxilift opens AppImage files now. Blocking.
@@ -302,28 +318,34 @@ pub(super) fn check_row(ctx: &std::rc::Rc<Ctx>) -> (String, gtk::Box) {
 }
 
 /// An update source with what may be a credential left out: the query,
-/// fragment and user info of each URL in it.
+/// fragment and user info of each URL in it. Once something is hidden,
+/// the fields after it are dropped too: a credential may contain `|`.
 fn redact_source(source: &str) -> String {
-    source
-        .split('|')
-        .map(redact_part)
-        .collect::<Vec<_>>()
-        .join("|")
+    let mut shown = Vec::new();
+    for part in source.split('|') {
+        let (text, hid) = redact_part(part);
+        shown.push(text);
+        if hid {
+            break;
+        }
+    }
+    shown.join("|")
 }
 
-fn redact_part(part: &str) -> String {
+/// The field as shown, and whether anything was hidden.
+fn redact_part(part: &str) -> (String, bool) {
     match reqwest::Url::parse(part) {
         Ok(url) if url.has_host() => redact_url(url),
         // Anything else that could carry a credential (a URL that doesn't
         // parse, with or without a scheme) is hidden whole.
         _ if part.contains("://") || part.contains(['?', '#', '@']) => {
-            "(unreadable URL, hidden)".to_owned()
+            ("(unreadable URL, hidden)".to_owned(), true)
         }
-        _ => part.to_owned(),
+        _ => (part.to_owned(), false),
     }
 }
 
-fn redact_url(mut url: reqwest::Url) -> String {
+fn redact_url(mut url: reqwest::Url) -> (String, bool) {
     let hidden = url.query().is_some()
         || url.fragment().is_some()
         || !url.username().is_empty()
@@ -333,9 +355,9 @@ fn redact_url(mut url: reqwest::Url) -> String {
     let _ = url.set_username("");
     let _ = url.set_password(None);
     if hidden {
-        format!("{url} (parts hidden)")
+        (format!("{url} (parts hidden)"), true)
     } else {
-        url.to_string()
+        (url.to_string(), false)
     }
 }
 
@@ -411,9 +433,14 @@ mod tests {
         for malformed in [
             "zsync|https://example.com:99999/a?token=secret",
             "zsync|updates.example/app.zsync?token=secret",
+            "zsync|updates.example/app.zsync?token=id|secret",
         ] {
             assert_eq!(redact_source(malformed), "zsync|(unreadable URL, hidden)");
         }
+        assert_eq!(
+            redact_source("zsync|https://example.com/a?token=id|secret"),
+            "zsync|https://example.com/a (parts hidden)"
+        );
         let plain = "gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync";
         assert_eq!(redact_source(plain), plain);
     }

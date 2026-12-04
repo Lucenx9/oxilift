@@ -105,12 +105,25 @@ impl RemovalPlan {
                 .into_iter()
                 .map(|p| item(RemovalKind::UserData, p, select_user_data, false)),
         );
+        protect_folders(&mut items);
         Self {
             id: app.id.clone(),
             sha256: app.sha256.clone(),
             file: FileStamp::of(&app.path),
             items,
         }
+    }
+
+    /// The selected items, as they stand now (see [`protect_folders`]).
+    pub(super) fn to_remove(&self) -> Vec<RemovalItem> {
+        let mut items: Vec<RemovalItem> = self
+            .items
+            .iter()
+            .filter(|i| i.selected || i.required)
+            .cloned()
+            .collect();
+        protect_folders(&mut items);
+        items
     }
 
     /// Bytes freed by the currently selected items.
@@ -160,6 +173,24 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
     dirs.sort();
     dirs.dedup();
     dirs
+}
+
+/// A folder that holds a folder found where a file should be (e.g. a kept
+/// version replaced by a folder) isn't removed either: it is treated as a
+/// file, which removal skips, and frees nothing.
+fn protect_folders(items: &mut [RemovalItem]) {
+    let skipped: Vec<PathBuf> = items
+        .iter()
+        .filter(|i| !i.folder && is_folder(&i.path))
+        .map(|i| i.path.clone())
+        .collect();
+    for item in items
+        .iter_mut()
+        .filter(|i| i.folder && skipped.iter().any(|s| s.starts_with(&i.path)))
+    {
+        item.folder = false;
+        item.size = 0;
+    }
 }
 
 /// A real folder (not a link to one: links are removed as files).

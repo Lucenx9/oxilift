@@ -214,4 +214,10 @@ From an external review of the import flow (15 findings), all fixed:
 - The report hides any update-source field that could hold a credential and isn't a readable URL (`?`, `#`, `@`, or a scheme), with or without a scheme (test).
 - The file-handler switch shows what the system actually does: it is looked up when Settings opens and again after every change. Turning it on checks both AppImage types; if a desktop's own list (e.g. `gnome-mimeapps.list`) overrides either, the change is undone for both and a toast says why. Turning it off removes Oxilift from the defaults and added associations of the user's lists and the current desktops' lists, then marks it as not handling AppImages (`[Removed Associations]`, since its desktop entry declares the types), and checks the result. Checked against GIO in an isolated profile, including a `gnome-mimeapps.list` override and a fresh `gio mime` process.
 - Removal treats a symlink as a file, so the launcher link and PATH link are removed even when they point at a folder that replaced the app (test). A folder where a file should be counts as freeing nothing in the dialog (test).
-- Writing the config at quit still waits for the write. That runs after the last window has closed, so nothing on screen freezes; kept as is.
+- *Quit* (Ctrl+Q) closes the windows and lets the app end, so the config write at shutdown never holds a visible window (checked: Ctrl+Q and Ctrl+W both exit).
+
+**Fourth review** (5 findings; all addressed)
+- A folder that holds a folder found where a file should be (e.g. a kept version in `versions/<id>/` replaced by a folder) is not removed either and counts as freeing nothing; checked again at removal time, so a replacement after the dialog opened is caught too (test).
+- A failed enable puts the user's `mimeapps.list` and desktop lists back byte for byte, so a previous default isn't lost and Oxilift isn't left handling one type (checked against GIO in an isolated profile).
+- In the report, everything after a hidden field is dropped, since a credential may contain `|` (test).
+- The file-handler switch re-checks the system each time Settings is shown, not just when the page is built.

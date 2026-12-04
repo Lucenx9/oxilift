@@ -568,6 +568,28 @@ fn removal_never_deletes_a_folder_found_where_a_file_was() {
 }
 
 #[test]
+fn removal_keeps_the_versions_folder_holding_a_folder_put_there() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let rec = lib
+        .install(&new, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let kept = rec.versions[0].path.clone();
+    assert!(kept.starts_with(env.paths.versions_dir(&rec.id)));
+    let plan = lib.removal_plan(&rec.id, false).unwrap();
+    // Replaced after the dialog opened.
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::create_dir(&kept).unwrap();
+    std::fs::write(kept.join("keep"), b"x").unwrap();
+    lib.remove(&plan).unwrap();
+    assert!(kept.join("keep").exists(), "the folder was kept");
+}
+
+#[test]
 fn a_removal_plan_is_stale_after_an_update() {
     let env = env();
     let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");

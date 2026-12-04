@@ -47,8 +47,8 @@ pub fn run() -> glib::ExitCode {
         });
     }
     // A settings change saved just before quitting must not be lost with
-    // the worker thread. This runs after the last window closed, so
-    // waiting on the write here freezes nothing on screen.
+    // the worker thread. Quitting closes the windows first (see `quit`),
+    // so waiting on the write here freezes nothing on screen.
     app.connect_shutdown(move |_| {
         if let Some(ui) = ui.borrow().as_ref() {
             ui.backend.flush_config();
@@ -107,7 +107,13 @@ fn set_accels(app: &adw::Application) {
     }
     let quit = gio::SimpleAction::new("quit", None);
     let a = app.clone();
-    quit.connect_activate(move |_, _| a.quit());
+    // Closing the windows ends the app once they're gone, so the config
+    // write at shutdown never holds a visible window.
+    quit.connect_activate(move |_, _| {
+        for w in a.windows() {
+            w.close();
+        }
+    });
     app.add_action(&quit);
 }
 

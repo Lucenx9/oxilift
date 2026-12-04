@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-04 18:35+0100\n"
+"POT-Creation-Date: 2026-12-04 18:45+0100\n"
 "PO-Revision-Date: 2026-12-04 18:00+0100\n"
 "Last-Translator: Oxilift contributors\n"
 "Language-Team: Italian\n"
@@ -968,7 +968,7 @@ msgid "More"
 msgstr "Più"
 
 #: crates/oxilift-gtk/src/settings_page/controls.rs:226
-#: crates/oxilift-gtk/src/settings_page/sections.rs:324
+#: crates/oxilift-gtk/src/settings_page/sections.rs:345
 msgid "Theme"
 msgstr "Tema"
 
@@ -1111,131 +1111,131 @@ msgstr "Quando ne viene aperta o trascinata una"
 msgid "Open .AppImage files with Oxilift"
 msgstr "Apri i file .AppImage con Oxilift"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:238
+#: crates/oxilift-gtk/src/settings_page/sections.rs:259
 msgid "Watch folders"
 msgstr "Cartelle osservate"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:246
+#: crates/oxilift-gtk/src/settings_page/sections.rs:267
 msgid "Add…"
 msgstr "Aggiungi…"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:250
+#: crates/oxilift-gtk/src/settings_page/sections.rs:271
 msgid "Watch a folder"
 msgstr "Osserva una cartella"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:284
+#: crates/oxilift-gtk/src/settings_page/sections.rs:305
 msgid "None"
 msgstr "Nessuna"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:290
+#: crates/oxilift-gtk/src/settings_page/sections.rs:311
 msgid "Stop watching"
 msgstr "Smetti di osservare"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:312
+#: crates/oxilift-gtk/src/settings_page/sections.rs:333
 msgid "Appearance"
 msgstr "Aspetto"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:317
+#: crates/oxilift-gtk/src/settings_page/sections.rs:338
 msgid "System"
 msgstr "Sistema"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:318
+#: crates/oxilift-gtk/src/settings_page/sections.rs:339
 msgid "Light"
 msgstr "Chiaro"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:319
+#: crates/oxilift-gtk/src/settings_page/sections.rs:340
 msgid "Dark"
 msgstr "Scuro"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:329
+#: crates/oxilift-gtk/src/settings_page/sections.rs:350
 msgid "Copper accent"
 msgstr "Colore rame"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:330
+#: crates/oxilift-gtk/src/settings_page/sections.rs:351
 msgid "System accent"
 msgstr "Colore di sistema"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:335
+#: crates/oxilift-gtk/src/settings_page/sections.rs:356
 msgid "Accent"
 msgstr "Colore principale"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:336
+#: crates/oxilift-gtk/src/settings_page/sections.rs:357
 msgid "Copper, or your desktop’s accent"
 msgstr "Rame, o il colore principale del desktop"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:341
+#: crates/oxilift-gtk/src/settings_page/sections.rs:362
 msgid "Comfortable"
 msgstr "Comoda"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:342
+#: crates/oxilift-gtk/src/settings_page/sections.rs:363
 msgid "Compact"
 msgstr "Compatta"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:347
+#: crates/oxilift-gtk/src/settings_page/sections.rs:368
 msgid "Density"
 msgstr "Densità"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:353
+#: crates/oxilift-gtk/src/settings_page/sections.rs:374
 msgid "Notifications"
 msgstr "Notifiche"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:362
+#: crates/oxilift-gtk/src/settings_page/sections.rs:383
 msgid "Updates available"
 msgstr "Aggiornamenti disponibili"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:371
+#: crates/oxilift-gtk/src/settings_page/sections.rs:392
 msgid "Update installed"
 msgstr "Aggiornamento installato"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:373
+#: crates/oxilift-gtk/src/settings_page/sections.rs:394
 msgid "Always on"
 msgstr "Sempre attive"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:374
+#: crates/oxilift-gtk/src/settings_page/sections.rs:395
 msgid "Errors and failed checksums"
 msgstr "Errori e checksum non validi"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:380
+#: crates/oxilift-gtk/src/settings_page/sections.rs:401
 msgid "Advanced & diagnostics"
 msgstr "Avanzate e diagnostica"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:382
+#: crates/oxilift-gtk/src/settings_page/sections.rs:403
 msgid "Open"
 msgstr "Apri"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:383
+#: crates/oxilift-gtk/src/settings_page/sections.rs:404
 msgid "Config file"
 msgstr "File di configurazione"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:402
+#: crates/oxilift-gtk/src/settings_page/sections.rs:423
 msgid "Couldn’t open the config file: {}"
 msgstr "Impossibile aprire il file di configurazione: {}"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:416
+#: crates/oxilift-gtk/src/settings_page/sections.rs:437
 msgid "Errors"
 msgstr "Errori"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:417
+#: crates/oxilift-gtk/src/settings_page/sections.rs:438
 msgid "Warnings"
 msgstr "Avvisi"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:418
+#: crates/oxilift-gtk/src/settings_page/sections.rs:439
 msgid "Info"
 msgstr "Informazioni"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:419
+#: crates/oxilift-gtk/src/settings_page/sections.rs:440
 msgid "Debug"
 msgstr "Debug"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:420
+#: crates/oxilift-gtk/src/settings_page/sections.rs:441
 msgid "Trace"
 msgstr "Traccia"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:432
+#: crates/oxilift-gtk/src/settings_page/sections.rs:453
 msgid "Log level"
 msgstr "Livello di log"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:30
+#: crates/oxilift-gtk/src/settings_page/system.rs:33
 msgid ""
 "Oxilift isn’t installed with a desktop entry, so the system can’t open "
 "AppImages with it"
@@ -1243,56 +1243,56 @@ msgstr ""
 "Oxilift non è installato con una voce desktop, quindi il sistema non può "
 "usarlo per aprire le AppImage"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:64
+#: crates/oxilift-gtk/src/settings_page/system.rs:80
 msgid "Another app is set to open AppImage files in this desktop’s settings"
 msgstr ""
 "Nelle impostazioni di questo desktop i file AppImage si aprono con un’altra "
 "app"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:85
+#: crates/oxilift-gtk/src/settings_page/system.rs:101
 msgid "A system setting still opens AppImage files with Oxilift"
 msgstr "Un’impostazione di sistema apre ancora i file AppImage con Oxilift"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:171
+#: crates/oxilift-gtk/src/settings_page/system.rs:187
 msgid "glibc unknown"
 msgstr "glibc sconosciuta"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:175
+#: crates/oxilift-gtk/src/settings_page/system.rs:191
 msgid "portal available"
 msgstr "portale disponibile"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:177
+#: crates/oxilift-gtk/src/settings_page/system.rs:193
 msgid "no desktop portal"
 msgstr "nessun portale desktop"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:204
+#: crates/oxilift-gtk/src/settings_page/system.rs:220
 msgid "no FUSE"
 msgstr "FUSE assente"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:236
+#: crates/oxilift-gtk/src/settings_page/system.rs:252
 msgid "FUSE unknown"
 msgstr "FUSE sconosciuto"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:272
+#: crates/oxilift-gtk/src/settings_page/system.rs:288
 msgid "System check"
 msgstr "Controllo del sistema"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:273
 #: crates/oxilift-gtk/src/settings_page/system.rs:289
+#: crates/oxilift-gtk/src/settings_page/system.rs:305
 msgid "Export report"
 msgstr "Esporta rapporto"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:275
+#: crates/oxilift-gtk/src/settings_page/system.rs:291
 #: crates/oxilift-gtk/src/updates_page/mod.rs:150
 msgid "Checking…"
 msgstr "Controllo…"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:370
+#: crates/oxilift-gtk/src/settings_page/system.rs:398
 msgid "Report saved"
 msgstr "Rapporto salvato"
 
-#: crates/oxilift-gtk/src/settings_page/system.rs:371
-#: crates/oxilift-gtk/src/settings_page/system.rs:372
+#: crates/oxilift-gtk/src/settings_page/system.rs:399
+#: crates/oxilift-gtk/src/settings_page/system.rs:400
 msgid "Couldn’t save the report: {}"
 msgstr "Impossibile salvare il rapporto: {}"
 
