@@ -32,6 +32,12 @@ pub enum UpdateError {
     ChecksumMismatch { expected: String, actual: String },
     #[error("size mismatch: expected {expected} bytes, got {actual}")]
     SizeMismatch { expected: u64, actual: u64 },
+    #[error("AppImage exceeds the {limit}-byte update limit")]
+    ImageTooLarge { limit: u64 },
+    #[error("GitHub response exceeds the {limit}-byte limit")]
+    GithubResponseTooLarge { limit: usize },
+    #[error("invalid GitHub response: {0}")]
+    GithubResponse(#[from] serde_json::Error),
     #[error("downloaded AppImage has id {actual}, expected {expected}")]
     WrongApp { expected: String, actual: String },
     #[error("installed app {0} changed while the update was pending")]
@@ -41,7 +47,9 @@ pub enum UpdateError {
     #[error("library lock poisoned")]
     LibraryLock,
     #[error("HTTP request failed: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
+    #[error("HTTP request timed out: {0}")]
+    HttpTimeout(reqwest::Error),
     #[error("filesystem error: {0}")]
     Io(#[from] std::io::Error),
     #[error("update worker failed: {0}")]
@@ -50,6 +58,16 @@ pub enum UpdateError {
     Inspect(#[from] InspectError),
     #[error(transparent)]
     Library(#[from] LibraryError),
+}
+
+impl From<reqwest::Error> for UpdateError {
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            Self::HttpTimeout(error)
+        } else {
+            Self::Http(error)
+        }
+    }
 }
 
 #[cfg(test)]

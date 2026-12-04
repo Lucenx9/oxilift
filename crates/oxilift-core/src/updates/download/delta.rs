@@ -5,18 +5,19 @@ use reqwest::{header, StatusCode};
 use sha1::{Digest, Sha1};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
 
-use super::{temporary_file, Hash, Meter, Transfer, Verified};
+use super::{check_image_size, temporary_file, Hash, Meter, Transfer, Verified};
 use crate::updates::engine::JobState;
 use crate::updates::zsync::{self, Control};
-use crate::updates::UpdateError;
+use crate::updates::{Checksum, UpdateError};
 
 pub(super) async fn download(
     dir: &Path,
     seed: &Path,
     control_url: &str,
     transfer: &mut Transfer<'_>,
+    control_checksum: &mut Option<Checksum>,
 ) -> Result<Verified, UpdateError> {
-    let control = fetch_control(control_url, transfer).await?;
+    let control = fetch_control(control_url, transfer, control_checksum).await?;
     if let Some(expected) = transfer
         .available
         .size
@@ -57,8 +58,12 @@ pub(super) async fn download(
     Verified::new(temp, dir, &transfer.available.url)
 }
 
-async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control, UpdateError> {
-    let request = transfer.client.http.get(url).send();
+async fn fetch_control(
+    url: &str,
+    transfer: &mut Transfer<'_>,
+    control_checksum: &mut Option<Checksum>,
+) -> Result<Control, UpdateError> {
+    let request = transfer.client.get(url)?.send();
     let mut response = transfer
         .job
         .during(JobState::Downloading, request)
@@ -71,15 +76,30 @@ async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control
         return Err(UpdateError::Zsync("control file too large"));
     }
     let mut bytes = Vec::new();
+    let mut header_seen = false;
     while let Some(chunk) = transfer
         .job
         .during(JobState::Downloading, response.chunk())
         .await??
     {
-        if chunk.len() > zsync::MAX_CONTROL - bytes.len() {
+        let header_bytes = &chunk[..chunk
+            .len()
+            .min(zsync::MAX_HEADER.saturating_sub(bytes.len()))];
+        bytes.extend_from_slice(header_bytes);
+        if !header_seen && zsync::header_end(&bytes[..bytes.len().min(zsync::MAX_HEADER)]).is_some()
+        {
+            let header = zsync::Header::parse(&bytes)?;
+            *control_checksum = header.sha1().map(Checksum::Sha1);
+            if let Some(length) = header.length() {
+                check_image_size(length)?;
+            }
+            header_seen = true;
+        }
+        let tail = &chunk[header_bytes.len()..];
+        if tail.len() > zsync::MAX_CONTROL - bytes.len() {
             return Err(UpdateError::Zsync("control file too large"));
         }
-        bytes.extend_from_slice(&chunk);
+        bytes.extend_from_slice(tail);
     }
     Control::parse(bytes, response.url())
 }
@@ -94,8 +114,7 @@ async fn download_range(
     let expected = range.end - range.start;
     let request = transfer
         .client
-        .http
-        .get(&transfer.available.url)
+        .get(&transfer.available.url)?
         .header(header::RANGE, format!("bytes={span}"))
         .header(header::ACCEPT_ENCODING, "identity")
         .send();

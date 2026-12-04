@@ -31,6 +31,8 @@ fn source_round_trips() {
         "gh-releases-zsync|someone|demo|latest|*.AppImage.zsync",
         "gh-releases-zsync|someone|demo|latest-pre|*.AppImage.zsync",
         "gh-releases-zsync|someone|demo|release/v1.2|*.AppImage.zsync",
+        "gh-releases-direct|someone|demo|latest|*.AppImage",
+        "gh-releases-direct|someone|demo|release/v1.2|*.AppImage",
         "zsync|https://example.test/download.zsync?edition=main",
     ] {
         let source = Source::parse(s).unwrap();
@@ -41,6 +43,7 @@ fn source_round_trips() {
         "",
         "other|test",
         "zsync|file:///tmp/x",
+        "zsync|http://example.test/download.zsync",
         "zsync|not-a-url",
         "zsync|https://x|extra",
         "github|a|b",
@@ -64,7 +67,8 @@ fn classify_prefers_override_and_self_updater() {
         classify(&app),
         Support::Supported(Source::parse(SOURCE).unwrap())
     );
-    app.settings.update_source = Some("zsync|http://example.test/update.zsync".into());
+    app.settings.update_source =
+        Some("gh-releases-direct|someone|demo|latest-pre|*.AppImage".into());
     assert_eq!(
         classify(&app),
         Support::Supported(Source::parse(app.update_source().unwrap()).unwrap())
@@ -208,6 +212,122 @@ async fn named_release_encodes_tag_and_falls_back_to_zsync_sha1() {
     );
     let update = available(server.client().check(&app).await.unwrap());
     assert_eq!(update.checksum, Some(Checksum::Sha1(hash)));
+}
+
+#[tokio::test]
+async fn direct_release_selects_installed_architecture_for_named_tag() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    app.settings.update_source =
+        Some("gh-releases-direct|someone|demo|release/v2|*.AppImage".into());
+    server.json(
+        &format!("{RELEASES}/tags/release%2Fv2"),
+        release(
+            "v2",
+            &[
+                server.asset("Demo-aarch64.AppImage", None),
+                server.asset("Demo-x86_64.AppImage", None),
+            ],
+        ),
+    );
+    let update = available(server.client().check(&app).await.unwrap());
+    assert!(update.url.ends_with("/Demo-x86_64.AppImage"));
+}
+
+#[tokio::test]
+async fn published_digest_takes_precedence_over_release_version() {
+    let app = Harness::new();
+    let server = Server::start().await;
+    let app = app.app();
+    let latest = format!("{RELEASES}/latest");
+    let name = "Demo-2.AppImage";
+    server.json(
+        &latest,
+        release("v2", &[server.asset(name, Some(&app.sha256))]),
+    );
+    let client = server.client();
+    assert_eq!(client.check(&app).await.unwrap(), CheckOutcome::UpToDate);
+    server.json(
+        &latest,
+        release("v1.0", &[server.asset(name, Some(&"ab".repeat(32)))]),
+    );
+    assert!(matches!(
+        client.check(&app).await.unwrap(),
+        CheckOutcome::Available(_)
+    ));
+}
+
+#[tokio::test]
+async fn refuses_redirect_to_an_http_url_with_credentials() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    let start = "/redirect.zsync";
+    let target = server.base.replacen("://", "://user:password@", 1);
+    server.shared.routes.lock().unwrap().insert(
+        start.into(),
+        Reply {
+            redirect: Some(format!("{target}/target.zsync")),
+            ..Reply::default()
+        },
+    );
+    app.settings.update_source = Some(format!("zsync|{}{start}", server.base));
+    assert!(matches!(
+        server.client().check(&app).await,
+        Err(UpdateError::Http(_))
+    ));
+    assert_eq!(server.requests(), [start]);
+}
+
+#[tokio::test]
+async fn rejects_oversized_chunked_github_json() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut body = vec![b' '; 8 * 1024 * 1024];
+    body.extend_from_slice(br#"{"tag_name":"v1.0","assets":[]}"#);
+    server.shared.routes.lock().unwrap().insert(
+        format!("{RELEASES}/latest"),
+        Reply {
+            body,
+            chunked: true,
+            ..Reply::default()
+        },
+    );
+    assert!(matches!(
+        server.client().check(&h.app()).await,
+        Err(UpdateError::GithubResponseTooLarge { .. })
+    ));
+}
+
+#[tokio::test]
+async fn rejects_oversized_declared_download_before_requesting_payload() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let (updater, mut events) = h.updater();
+    let mut update = server.update(ID, &fixture(ID, "2.0").bytes());
+    update.size = Some(16 * 1024 * 1024 * 1024 + 1);
+    updater.enqueue(update);
+    assert!(matches!(terminal(&mut events).await, JobState::Failed(_)));
+    assert!(server.requests().is_empty());
+}
+
+#[tokio::test]
+async fn stalled_payload_read_releases_the_queue_slot() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let (updater, mut events) = Updater::new(
+        Client::with_read_timeout(None, Duration::from_millis(100)).unwrap(),
+        h.library.clone(),
+        h.paths.clone(),
+        CFG,
+    );
+    let update = server.update(ID, &fixture(ID, "2.0").bytes());
+    let _gate = server.block(ID);
+    updater.enqueue(update);
+    server.wait_requests(1).await;
+    let outcome = tokio::time::timeout(Duration::from_millis(650), terminal(&mut events)).await;
+    assert!(matches!(outcome, Ok(JobState::Failed(message)) if message.contains("timed out")));
 }
 
 #[tokio::test]
@@ -654,6 +774,8 @@ struct Reply {
     body: Vec<u8>,
     gate: Option<Arc<Semaphore>>,
     corrupt_range: bool,
+    redirect: Option<String>,
+    chunked: bool,
 }
 
 impl Server {
@@ -824,6 +946,26 @@ async fn write_reply(
     mut reply: Reply,
     range: Option<String>,
 ) -> std::io::Result<()> {
+    if let Some(url) = reply.redirect {
+        return stream
+            .write_all(format!("HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes())
+            .await;
+    }
+    if reply.chunked {
+        stream
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+            )
+            .await?;
+        for chunk in reply.body.chunks(64 * 1024) {
+            stream
+                .write_all(format!("{:x}\r\n", chunk.len()).as_bytes())
+                .await?;
+            stream.write_all(chunk).await?;
+            stream.write_all(b"\r\n").await?;
+        }
+        return stream.write_all(b"0\r\n\r\n").await;
+    }
     let mut content_range = String::new();
     if let Some(range) = range {
         let (start, end) = range

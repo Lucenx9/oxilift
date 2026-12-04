@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use reqwest::Url;
 
-use super::{client::valid_hash, source::is_http, UpdateError};
+use super::{client::valid_hash, download::check_image_size, source::secure_url, UpdateError};
 
 mod seed;
 
@@ -54,7 +54,7 @@ impl<'a> Header<'a> {
     pub fn url(&self, base: &Url) -> Result<Url, UpdateError> {
         base.join(self.required("URL")?)
             .ok()
-            .filter(is_http)
+            .filter(secure_url)
             .ok_or(UpdateError::Zsync("invalid URL"))
     }
 }
@@ -96,6 +96,7 @@ impl Control {
             .length()
             .filter(|&n| n != 0)
             .ok_or(UpdateError::Zsync("Length"))?;
+        check_image_size(length)?;
         let block_size = header
             .required("Blocksize")?
             .parse::<usize>()

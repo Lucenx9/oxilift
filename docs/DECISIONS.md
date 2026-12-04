@@ -113,3 +113,12 @@ sends one HTTP Range request per span. It verifies the reconstructed SHA-1 and
 any published asset checksum before installation. Errors discard the partial
 image and restart with a full download. History counts payload bytes received
 during both attempts and marks successful delta transfers.
+
+## D22 — Bound update transport and prefer published content identity
+
+All update requests and redirects use HTTPS. Unit tests can use HTTP on
+loopback. Update downloads share a 16 GiB output limit and a 60-second
+read inactivity timeout. GitHub JSON is capped at 8 MiB. Full retries
+verify any whole-file digest already read from the zsync header. Release
+discovery prefers the installed architecture and compares available content
+digests before version labels.

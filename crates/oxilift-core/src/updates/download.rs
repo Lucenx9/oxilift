@@ -13,6 +13,17 @@ use crate::fsutil;
 
 mod delta;
 
+const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+
+pub(super) fn check_image_size(size: u64) -> Result<(), UpdateError> {
+    if size > MAX_IMAGE_BYTES {
+        return Err(UpdateError::ImageTooLarge {
+            limit: MAX_IMAGE_BYTES,
+        });
+    }
+    Ok(())
+}
+
 pub(super) struct Transfer<'a> {
     pub client: &'a Client,
     pub available: &'a Available,
@@ -26,35 +37,51 @@ pub(super) async fn fetch(
     transfer: &mut Transfer<'_>,
     try_delta: bool,
 ) -> Result<(Verified, bool), UpdateError> {
+    if let Some(size) = transfer.available.size {
+        check_image_size(size)?;
+    }
+    let mut control_checksum = None;
     if let Some(url) = transfer
         .available
         .zsync_url
         .as_deref()
         .filter(|_| try_delta)
     {
-        match delta::download(dir, seed, url, transfer).await {
+        match delta::download(dir, seed, url, transfer, &mut control_checksum).await {
             Ok(verified) => return Ok((verified, true)),
-            Err(UpdateError::Cancelled) => return Err(UpdateError::Cancelled),
+            Err(error @ (UpdateError::Cancelled | UpdateError::ImageTooLarge { .. })) => {
+                return Err(error)
+            }
             Err(error) => {
                 tracing::debug!(app_id = %transfer.available.app_id, %error, "delta failed; downloading full AppImage")
             }
         }
     }
-    full(dir, transfer).await.map(|verified| (verified, false))
+    full(dir, transfer, control_checksum.as_ref())
+        .await
+        .map(|verified| (verified, false))
 }
 
-async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, UpdateError> {
+async fn full(
+    dir: &Path,
+    transfer: &mut Transfer<'_>,
+    control_checksum: Option<&Checksum>,
+) -> Result<Verified, UpdateError> {
     transfer.job.ready(JobState::Downloading).await?;
     let (temp, dir) = temporary_file(dir)?;
     let mut file = tokio::fs::File::from_std(temp.reopen()?);
-    let response = transfer.client.http.get(&transfer.available.url).send();
+    let response = transfer.client.get(&transfer.available.url)?.send();
     let mut response = transfer
         .job
         .during(JobState::Downloading, response)
         .await??
         .error_for_status()?;
+    if let Some(size) = response.content_length() {
+        check_image_size(size)?;
+    }
     let mut meter = Meter::new(transfer.available.size.or(response.content_length()), 0);
     let mut digest = Hash::new(transfer.available.checksum.as_ref());
+    let mut control_digest = Hash::new(control_checksum);
     while let Some(chunk) = transfer
         .job
         .during(JobState::Downloading, response.chunk())
@@ -64,11 +91,13 @@ async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, Updat
         meter.record(chunk.len() as u64, transfer.job);
         meter.check_length(false)?;
         digest.update(&chunk);
+        control_digest.update(&chunk);
         file.write_all(&chunk).await?;
     }
     meter.finish(transfer.job)?;
     transfer.job.ready(JobState::Verifying).await?;
     digest.verify()?;
+    control_digest.verify()?;
     file.sync_all().await?;
     drop(file);
     transfer.job.ready(JobState::Verifying).await?;
@@ -217,6 +246,7 @@ impl Meter {
 
     fn check_length(&self, finished: bool) -> Result<(), UpdateError> {
         let actual = self.downloaded + self.delta_saved;
+        check_image_size(actual)?;
         if let Some(expected) = self.total {
             if actual > expected || (finished && actual != expected) {
                 return Err(UpdateError::SizeMismatch { expected, actual });

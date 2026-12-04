@@ -41,6 +41,12 @@ pub enum Source {
         pattern: String,
         zsync: bool,
     },
+    GithubDirect {
+        owner: String,
+        repo: String,
+        tag: Tag,
+        pattern: String,
+    },
     Zsync {
         url: String,
     },
@@ -70,7 +76,17 @@ impl Source {
                     zsync: true,
                 })
             }
-            ["zsync", url] if Url::parse(url).is_ok_and(|url| is_http(&url)) => {
+            ["gh-releases-direct", owner, repo, tag, pattern]
+                if valid_repo(owner, repo) && !tag.is_empty() && !pattern.is_empty() =>
+            {
+                Ok(Self::GithubDirect {
+                    owner: (*owner).into(),
+                    repo: (*repo).into(),
+                    tag: Tag::parse(tag),
+                    pattern: (*pattern).into(),
+                })
+            }
+            ["zsync", url] if Url::parse(url).is_ok_and(|url| secure_url(&url)) => {
                 Ok(Self::Zsync { url: (*url).into() })
             }
             _ => Err(UpdateError::InvalidSource(s.into())),
@@ -87,10 +103,19 @@ fn valid_repo(owner: &str, repo: &str) -> bool {
     })
 }
 
-pub(super) fn is_http(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
-        && url.username().is_empty()
-        && url.password().is_none()
+pub(super) fn secure_url(url: &Url) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    #[cfg(test)]
+    if url.scheme() == "http" {
+        return url.host_str().is_some_and(|host| {
+            host.trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+        });
+    }
+    url.scheme() == "https"
 }
 
 impl fmt::Display for Source {
@@ -113,6 +138,14 @@ impl fmt::Display for Source {
                 ..
             } => {
                 write!(f, "github|{owner}|{repo}|{pattern}")
+            }
+            Self::GithubDirect {
+                owner,
+                repo,
+                tag,
+                pattern,
+            } => {
+                write!(f, "gh-releases-direct|{owner}|{repo}|{tag}|{pattern}")
             }
             Self::Zsync { url } => write!(f, "zsync|{url}"),
         }
