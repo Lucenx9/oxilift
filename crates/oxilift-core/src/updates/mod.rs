@@ -24,6 +24,8 @@ pub enum UpdateError {
     NoAsset(String),
     #[error("invalid zsync control file: {0}")]
     Zsync(&'static str),
+    #[error("invalid HTTP range response: {0}")]
+    InvalidRange(&'static str),
     #[error("no published checksum")]
     NoChecksum,
     #[error("checksum mismatch: expected {expected}, got {actual}")]

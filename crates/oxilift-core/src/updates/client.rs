@@ -318,18 +318,17 @@ impl Client {
     }
 
     async fn read_zsync_header(&self, url: &str) -> Result<(Vec<u8>, Url), UpdateError> {
-        const MAX_HEADER: usize = 64 * 1024;
         let mut response = self.metadata_request(url).await?;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             let start = bytes.len().saturating_sub(3);
-            let take = chunk.len().min(MAX_HEADER - bytes.len());
+            let take = chunk.len().min(zsync::MAX_HEADER - bytes.len());
             bytes.extend_from_slice(&chunk[..take]);
             let tail = &bytes[start..];
             if tail.windows(2).any(|w| w == b"\n\n") || tail.windows(4).any(|w| w == b"\r\n\r\n") {
                 return Ok((bytes, response.url().clone()));
             }
-            if bytes.len() == MAX_HEADER {
+            if bytes.len() == zsync::MAX_HEADER {
                 break;
             }
         }

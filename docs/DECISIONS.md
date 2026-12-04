@@ -70,3 +70,12 @@ A checksum mismatch or cancellation discards the temporary file. The updater
 moves a verified image into staging if the current app is running and checks
 again every three seconds or on request. The library still owns installation
 and rollback. The updater records the result in atomic, bounded JSON history.
+
+## D21 — Try zsync reconstruction before a full download
+
+For the legacy MD4 control format, the updater uses a rolling checksum to find
+reusable blocks in the installed file. It coalesces adjacent missing blocks and
+sends one HTTP Range request per span. It verifies the reconstructed SHA-1 and
+any published asset checksum before installation. Errors discard the partial
+image and restart with a full download. History counts payload bytes received
+during both attempts and marks successful delta transfers.

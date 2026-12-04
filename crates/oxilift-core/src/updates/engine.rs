@@ -245,18 +245,21 @@ impl Inner {
         if cfg.require_checksum && available.checksum.is_none() {
             return Err(UpdateError::NoChecksum);
         }
-        let image = download::full(
+        let (image, delta) = download::fetch(
             &apps_dir,
+            &app.path,
             &mut Transfer {
                 client: &self.client,
                 available,
                 job,
                 bytes_downloaded: &mut entry.bytes_downloaded,
             },
+            cfg.delta,
         )
         .await?;
         drop(slot);
-        if available.checksum.is_none() {
+        entry.delta = delta;
+        if available.checksum.is_none() && !delta {
             entry.note = "unverified".into();
         }
         let keep_versions = cfg.keep_versions;
@@ -443,6 +446,11 @@ impl Drop for Slot<'_> {
 }
 
 impl Job {
+    pub fn cancellation_check(&self) -> impl Fn() -> bool + Send + 'static {
+        let control = self.control.clone();
+        move || *control.borrow() == Control::Cancelled
+    }
+
     pub fn emit(&mut self, state: JobState) {
         if self.state != state {
             self.state = state;

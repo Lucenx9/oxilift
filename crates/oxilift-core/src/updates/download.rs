@@ -11,6 +11,8 @@ use super::engine::{Job, JobState};
 use super::{Available, Checksum, Client, UpdateError};
 use crate::fsutil;
 
+mod delta;
+
 pub(super) struct Transfer<'a> {
     pub client: &'a Client,
     pub available: &'a Available,
@@ -18,7 +20,30 @@ pub(super) struct Transfer<'a> {
     pub bytes_downloaded: &'a mut u64,
 }
 
-pub(super) async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, UpdateError> {
+pub(super) async fn fetch(
+    dir: &Path,
+    seed: &Path,
+    transfer: &mut Transfer<'_>,
+    try_delta: bool,
+) -> Result<(Verified, bool), UpdateError> {
+    if let Some(url) = transfer
+        .available
+        .zsync_url
+        .as_deref()
+        .filter(|_| try_delta)
+    {
+        match delta::download(dir, seed, url, transfer).await {
+            Ok(verified) => return Ok((verified, true)),
+            Err(UpdateError::Cancelled) => return Err(UpdateError::Cancelled),
+            Err(error) => {
+                tracing::debug!(app_id = %transfer.available.app_id, %error, "delta failed; downloading full AppImage")
+            }
+        }
+    }
+    full(dir, transfer).await.map(|verified| (verified, false))
+}
+
+async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, UpdateError> {
     transfer.job.ready(JobState::Downloading).await?;
     let (temp, dir) = temporary_file(dir)?;
     let mut file = tokio::fs::File::from_std(temp.reopen()?);
@@ -166,6 +191,7 @@ struct Meter {
     delta_saved: u64,
     last_bytes: u64,
     last_at: Instant,
+    sent: bool,
     speed: f64,
 }
 
@@ -177,6 +203,7 @@ impl Meter {
             delta_saved,
             last_bytes: 0,
             last_at: Instant::now(),
+            sent: false,
             speed: 0.0,
         }
     }
@@ -200,7 +227,7 @@ impl Meter {
 
     fn finish(&mut self, job: &Job) -> Result<(), UpdateError> {
         self.check_length(true)?;
-        if self.last_bytes != self.downloaded || self.delta_saved > 0 {
+        if self.last_bytes != self.downloaded || !self.sent {
             self.report(job);
         }
         Ok(())
@@ -214,6 +241,7 @@ impl Meter {
         } else {
             0.7 * self.speed + 0.3 * sample
         };
+        self.sent = true;
         self.last_bytes = self.downloaded;
         self.last_at = Instant::now();
         job.progress(

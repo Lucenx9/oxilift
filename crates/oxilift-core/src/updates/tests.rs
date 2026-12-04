@@ -17,6 +17,8 @@ use crate::library::{AppRecord, AppSettings, InstallOptions, Integration, Librar
 use crate::paths::Paths;
 use crate::testing::Fixture;
 
+mod delta;
+
 const ID: &str = "org.test.Demo";
 const SOURCE: &str = "github|someone|demo|Demo-*.AppImage";
 const RELEASES: &str = "/repos/someone/demo/releases";
@@ -518,21 +520,29 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let paths = Paths::under(root.path());
-        let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
-        let this = Self {
-            _root: root,
-            paths,
-            library,
-        };
+        let this = Self::empty();
         this.install(ID, "1.0");
         this
     }
 
+    fn empty() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
+        Self {
+            _root: root,
+            paths,
+            library,
+        }
+    }
+
     fn install(&self, id: &str, version: &str) {
+        self.install_bytes(id, version, &fixture(id, version).bytes());
+    }
+
+    fn install_bytes(&self, id: &str, version: &str, bytes: &[u8]) {
         let input = self.paths.home.join(format!("{id}-{version}.AppImage"));
-        fixture(id, version).write_to(&input).unwrap();
+        std::fs::write(&input, bytes).unwrap();
         let info = appimage::inspect(&input).unwrap();
         let settings = AppSettings {
             integration: Integration::NONE,
@@ -629,14 +639,21 @@ struct Server {
 #[derive(Default)]
 struct ServerState {
     routes: Mutex<HashMap<String, Reply>>,
-    requests: Mutex<Vec<String>>,
+    requests: Mutex<Vec<Request>>,
     arrived: tokio::sync::Notify,
+}
+
+#[derive(Clone)]
+struct Request {
+    path: String,
+    range: Option<String>,
 }
 
 #[derive(Clone, Default)]
 struct Reply {
     body: Vec<u8>,
     gate: Option<Arc<Semaphore>>,
+    corrupt_range: bool,
 }
 
 impl Server {
@@ -658,7 +675,7 @@ impl Server {
             path.into(),
             Reply {
                 body: body.into(),
-                gate: None,
+                ..Reply::default()
             },
         );
     }
@@ -706,7 +723,33 @@ impl Server {
     }
 
     fn requests(&self) -> Vec<String> {
-        self.shared.requests.lock().unwrap().clone()
+        self.shared
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|record| record.path.clone())
+            .collect()
+    }
+
+    fn ranges(&self) -> Vec<String> {
+        self.shared
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|record| record.range.clone())
+            .collect()
+    }
+
+    fn corrupt_range(&self, id: &str) {
+        self.shared
+            .routes
+            .lock()
+            .unwrap()
+            .get_mut(&format!("/{id}.AppImage"))
+            .unwrap()
+            .corrupt_range = true;
     }
 
     async fn wait_requests(&self, total: usize) {
@@ -737,40 +780,85 @@ impl Server {
 impl ServerState {
     async fn respond(self: Arc<Self>, stream: TcpStream) -> std::io::Result<()> {
         let mut stream = BufReader::new(stream);
-        let mut line = String::new();
-        stream.read_line(&mut line).await?;
-        let mut request = line.split_whitespace();
-        assert_eq!(request.next(), Some("GET"));
-        let path = request.next().unwrap().to_owned();
-        loop {
-            line.clear();
-            if stream.read_line(&mut line).await? == 0 || line == "\r\n" {
-                break;
-            }
-        }
-
-        let reply = self.routes.lock().unwrap().get(&path).cloned();
-        self.requests.lock().unwrap().push(path);
+        let Some(request) = read_request(&mut stream).await? else {
+            return Ok(());
+        };
+        let reply = self.routes.lock().unwrap().get(&request.path).cloned();
+        let range = request.range.clone();
+        self.requests.lock().unwrap().push(request);
         self.arrived.notify_waiters();
+
         let (status, reply) = reply.map_or(("404 Not Found", Reply::default()), |reply| {
             ("200 OK", reply)
         });
-        let headers = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        write_reply(stream.get_mut(), status, reply, range).await
+    }
+}
+
+async fn read_request(stream: &mut BufReader<TcpStream>) -> std::io::Result<Option<Request>> {
+    let mut line = String::new();
+    if stream.read_line(&mut line).await? == 0 {
+        return Ok(None);
+    }
+    let mut request = line.split_whitespace();
+    assert_eq!(request.next(), Some("GET"));
+    let path = request.next().unwrap().to_owned();
+    let mut range = None;
+    loop {
+        line.clear();
+        if stream.read_line(&mut line).await? == 0 || line == "\r\n" {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("range") {
+                range = Some(value.trim().to_owned());
+            }
+        }
+    }
+    Ok(Some(Request { path, range }))
+}
+
+async fn write_reply(
+    stream: &mut TcpStream,
+    mut status: &str,
+    mut reply: Reply,
+    range: Option<String>,
+) -> std::io::Result<()> {
+    let mut content_range = String::new();
+    if let Some(range) = range {
+        let (start, end) = range
+            .strip_prefix("bytes=")
+            .unwrap()
+            .split_once('-')
+            .unwrap();
+        let (start, end) = (
+            start.parse::<usize>().unwrap(),
+            end.parse::<usize>().unwrap(),
+        );
+        content_range = format!(
+            "Content-Range: bytes {start}-{end}/{}\r\n",
             reply.body.len()
         );
-        let stream = stream.get_mut();
-        stream.write_all(headers.as_bytes()).await?;
-        if let Some(gate) = reply.gate {
-            let first = reply.body.len().min(128);
-            stream.write_all(&reply.body[..first]).await?;
-            gate.acquire().await.unwrap().forget();
-            stream.write_all(&reply.body[first..]).await?;
-        } else {
-            stream.write_all(&reply.body).await?;
+        reply.body = reply.body[start..=end].to_vec();
+        if reply.corrupt_range {
+            reply.body[0] ^= 0xff;
         }
-        stream.shutdown().await
+        status = "206 Partial Content";
     }
+    let headers = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_range}Connection: close\r\n\r\n",
+        reply.body.len()
+    );
+    stream.write_all(headers.as_bytes()).await?;
+    if let Some(gate) = reply.gate {
+        let first = reply.body.len().min(128);
+        stream.write_all(&reply.body[..first]).await?;
+        gate.acquire().await.unwrap().forget();
+        stream.write_all(&reply.body[first..]).await?;
+    } else {
+        stream.write_all(&reply.body).await?;
+    }
+    stream.shutdown().await
 }
 
 fn release(tag: &str, assets: &[Value]) -> Value {

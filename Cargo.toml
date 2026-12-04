@@ -25,6 +25,7 @@ goblin = { version = "0.10", default-features = false, features = ["elf32", "elf
 backhand = { version = "0.25", default-features = false, features = ["xz", "gzip", "zstd", "lz4"] }
 sha2 = "0.10"
 sha1 = "0.10"
+md4 = "0.10"
 hex = "0.4"
 roxmltree = "0.20"
 tempfile = "3"
