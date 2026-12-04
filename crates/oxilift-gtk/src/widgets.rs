@@ -59,6 +59,38 @@ pub fn vbox(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Vertical, spacing)
 }
 
+/// Allow more room for text controls when the GTK font exceeds the 10 pt
+/// token baseline. Sp handles DPI and the desktop's text-scale setting.
+pub fn width_breakpoint(max_width: f64, settings: &gtk::Settings) -> adw::Breakpoint {
+    let condition = move |settings: &gtk::Settings| {
+        let font = settings
+            .gtk_font_name()
+            .map(|name| gtk::pango::FontDescription::from_string(&name));
+        let points = font.map_or(10.0, |font| {
+            let size = f64::from(font.size()) / f64::from(gtk::pango::SCALE);
+            if font.is_size_absolute() {
+                size * 0.75
+            } else {
+                size
+            }
+        });
+        let allowance = (points / 10.0 - 1.0).max(0.0) * 240.0;
+        adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            max_width + allowance,
+            adw::LengthUnit::Sp,
+        )
+    };
+    let breakpoint = adw::Breakpoint::new(condition(settings));
+    let weak = breakpoint.downgrade();
+    settings.connect_gtk_font_name_notify(move |settings| {
+        if let Some(breakpoint) = weak.upgrade() {
+            breakpoint.set_condition(Some(&condition(settings)));
+        }
+    });
+    breakpoint
+}
+
 /// App icon clipped to the design's rounded square, or a tinted monogram.
 pub fn app_tile(name: &str, icon: Option<&Path>, size: i32) -> gtk::Widget {
     tile(name, icon.and_then(cached_texture), size)
@@ -145,6 +177,7 @@ pub fn status_chip(entry: &Entry) -> gtk::Widget {
             &format!("↑ {next}"),
             &["ox-chip", "update", "ox-mono-small"],
         );
+        chip.set_max_width_chars(14);
         chip.set_tooltip_text(Some(&fill("Update to {} available", &[next])));
         return valign_center(chip.upcast());
     }

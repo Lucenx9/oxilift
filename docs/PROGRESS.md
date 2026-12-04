@@ -259,3 +259,9 @@ From an external review of the import flow (15 findings), all fixed:
 - Settings returns to the previous screen and focus when available. Enter launches the selected app in List and Grid. Grid cards offer explicit Details actions. The removal dialog exposes full paths through keyboard-accessible disclosures.
 - The sidebar queue shows total bytes and speed on separate lines. Update failures carry a reason for localization and retain diagnostic details in history. Existing history entries still load.
 - Xvfb checks covered 640, 920, and 1100 px, light and dark themes, a 16 pt font, long search and reset, return to Versions, Grid launch, Import review and scrolling, removal disclosure, and an Italian checksum failure. The Library heading reached 7.51:1 in dark and 6.66:1 in light. Live download rendering, Wayland, and Orca still need verification.
+
+**Visual re-review fixes**
+
+- Long names in Details leave room for Launch, Update, and More. At 920 px with Sans 16, the Library uses the rail and keeps view toggles, row actions, and window controls visible. The Status column measures its chips at the current font size.
+- Import uses the 216 px sidebar at the default size. Xvfb checks confirmed two columns at 1100 px in English and Italian and a visible Install update action at 640 px.
+- Updates keeps the versions and byte size together and hides side-by-side History when the page is too narrow. Legacy failed entries use localized reasons, with the original diagnostics retained in the history file. Xvfb checks covered both layouts and an Italian legacy checksum failure. A throttled HTTPS transfer kept versions, size, and speed readable at 920 px. A deliberate checksum mismatch discarded the payload and left the installed file intact.

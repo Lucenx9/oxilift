@@ -342,7 +342,7 @@ pub(super) fn remove(ctx: &Ctx) -> gtk::Widget {
     card.add_css_class("ox-danger-panel");
     let text = vbox(3);
     text.set_hexpand(true);
-    text.append(&label(
+    text.append(&wrapped(
         &fill("Remove {}", &[&ctx.record.name]),
         &["ox-section-title"],
     ));

@@ -93,10 +93,11 @@ pub(super) fn view(
     let usage = (info.size, subject.inspected.free);
     page.append(&footer(usage, &primary, handlers));
     let adaptive = adw::BreakpointBin::new();
+    adaptive.set_size_request(460, 120);
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
         720.0,
-        adw::LengthUnit::Sp,
+        adw::LengthUnit::Px,
     ));
     narrow.add_setter(
         &columns,

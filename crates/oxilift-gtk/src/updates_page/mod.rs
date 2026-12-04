@@ -35,7 +35,6 @@ pub struct UpdatesPage {
     failed: Section,
     manual: Section,
     history: gtk::Box,
-    history_pane: gtk::Box,
     rows: RefCell<HashMap<String, rows::Live>>,
     entries: RefCell<Vec<Entry>>,
     center: Rc<UpdateCenter>,
@@ -68,10 +67,16 @@ impl UpdatesPage {
         let body = hbox(0);
         body.append(&scroller);
         body.append(&history_pane);
+        let adaptive = adw::BreakpointBin::new();
+        adaptive.set_size_request(460, 120);
+        let narrow = widgets::width_breakpoint(800.0, &body.settings());
+        narrow.add_setter(&history_pane, "visible", Some(&false.to_value()));
+        adaptive.set_child(Some(&body));
+        adaptive.add_breakpoint(narrow);
         let root = adw::ToolbarView::new();
         root.add_css_class("ox-content");
         root.add_top_bar(&bar);
-        root.set_content(Some(&body));
+        root.set_content(Some(&adaptive));
 
         let page = Rc::new(Self {
             root,
@@ -82,7 +87,6 @@ impl UpdatesPage {
             failed,
             manual,
             history,
-            history_pane,
             rows: RefCell::default(),
             entries: RefCell::default(),
             center,
@@ -95,11 +99,6 @@ impl UpdatesPage {
 
     pub fn widget(&self) -> gtk::Widget {
         self.root.clone().upcast()
-    }
-
-    /// Below 820 px the history pane goes away.
-    pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
-        bp.add_setter(&self.history_pane, "visible", Some(&false.to_value()));
     }
 
     fn connect_header(self: &Rc<Self>) {

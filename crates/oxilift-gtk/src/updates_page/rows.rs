@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gtk::glib;
 use oxilift_core::updates::JobState;
 
 use super::{Emit, UpdatesAction};
@@ -54,6 +55,7 @@ fn lead(entry: &Entry, subtitle: &gtk::Widget) -> gtk::Box {
     lead.set_hexpand(true);
     lead.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 32));
     let text = vbox(2);
+    text.set_hexpand(true);
     text.set_valign(gtk::Align::Center);
     text.append(&ellipsized(&entry.name, &["ox-row-title"]));
     text.append(subtitle);
@@ -67,27 +69,25 @@ fn row_box() -> gtk::Box {
     row
 }
 
-/// "1.7.7 → 1.8.4 · 121 MB" with the new version in the accent color.
+/// A single label lets versions and download size wrap together.
 fn versions(pending: &Pending, entry: &Entry) -> gtk::Widget {
     let a = pending.available.as_ref();
     let from = a
-        .and_then(|a| a.current_version.clone())
-        .or_else(|| entry.version.clone())
-        .unwrap_or_else(|| "—".into());
-    let line = hbox(0);
-    line.add_css_class("ox-version-change");
-    let part = |text: &str, classes: &[&str]| line.append(&ellipsized(text, classes));
-    part(&from, &["ox-mono-small", "ox-muted"]);
+        .and_then(|a| a.current_version.as_deref())
+        .or(entry.version.as_deref())
+        .unwrap_or("—");
+    let mut markup = glib::markup_escape_text(from).to_string();
     if let Some(to) = a.and_then(|a| a.new_version.as_deref()) {
-        part(" → ", &["ox-mono-small", "ox-subtle"]);
-        part(to, &["ox-mono-small", "ox-new-version"]);
+        markup.push_str(&format!(" → <b>{}</b>", glib::markup_escape_text(to)));
     }
     if let Some(size) = a.and_then(|a| a.size) {
-        part(
-            &format!(" · {}", widgets::human_size(size)),
-            &["ox-mono-small", "ox-subtle"],
-        );
+        markup.push_str(&format!(
+            " · {}",
+            widgets::human_size(size).replace(' ', "\u{a0}")
+        ));
     }
+    let line = widgets::wrapped("", &["ox-mono-small", "ox-muted"]);
+    line.set_markup(&markup);
     line.upcast()
 }
 
@@ -100,7 +100,9 @@ pub(super) fn available(
     let top = hbox(10);
     top.append(&lead(entry, &versions(pending, entry)));
     if let Some(a) = &pending.available {
-        top.append(&ellipsized(&a.source_label, &["ox-muted", "ox-label"]));
+        let source = ellipsized(&a.source_label, &["ox-muted", "ox-label"]);
+        source.set_max_width_chars(17);
+        top.append(&source);
     }
     let id = entry.id().unwrap_or_default().to_owned();
     for w in controls(&id, pending, center) {
@@ -285,7 +287,10 @@ pub(super) fn unknown(
             sub.append(&wrapped(&gettext(
                 "No update info embedded. Found a likely match:",
             )));
-            sub.append(&label(&format!("{owner}/{repo}"), &["ox-mono-small"]));
+            sub.append(&widgets::wrapped(
+                &format!("{owner}/{repo}"),
+                &["ox-mono-small"],
+            ));
         }
         None => sub.append(&wrapped(&gettext("No update info and no known source"))),
     }

@@ -262,7 +262,6 @@ check:checked, radio:checked { background: @ox_accent; color: #FFFFFF; border-co
 .ox-update-row + .ox-update-row { border-top: 1px solid @ox_border; }
 .ox-row-title { font-weight: 500; }
 .ox-row-state { color: @ox_text; font-size: 0.9rem; font-weight: 500; }
-.ox-new-version { color: @ox_accent_text; }
 .ox-update-note { margin-left: 44px; padding-top: 8px; border-top: 1px dashed @ox_border; }
 progressbar.ox-progress > trough { min-height: 4px; border-radius: 2px; background: alpha(@ox_text, 0.08); }
 progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2px; background: @ox_accent; }
@@ -289,6 +288,7 @@ dropdown.ox-select > button, button.ox-select {
 .ox-stepper > button { min-height: 26px; min-width: 28px; padding: 0; border: none; background: none; box-shadow: none; border-radius: 6px; }
 .ox-segmented { padding: 2px; border-radius: 7px; background: alpha(@ox_text, 0.05); }
 .ox-segmented > button { min-height: 22px; padding: 0 10px; font-size: 0.9rem; border-radius: 5px; background: none; border: none; box-shadow: none; color: @ox_text_muted; }
+.ox-library-filters > button { padding: 0 8px; }
 .ox-segmented > button:checked { background: @ox_surface_raised; color: @ox_text; box-shadow: 0 1px 1px alpha(black, 0.06); }
 .ox-theme-card { font-size: 0.825rem; color: @ox_text_muted; }
 .ox-theme-swatch { border-radius: 7px; border: 1px solid @ox_border_strong; margin: 1px; }

@@ -7,7 +7,7 @@ use super::parts::Ctx;
 use super::{copy, reveal, DetailsAction};
 use crate::backend::Status;
 use crate::i18n::{fill, gettext};
-use crate::widgets::{self, hbox, label, vbox};
+use crate::widgets::{self, hbox, vbox};
 
 pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
     let r = &ctx.record;
@@ -17,8 +17,10 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
     let info = vbox(7);
     info.set_hexpand(true);
     info.set_valign(gtk::Align::Center);
-    let name = label(&r.name, &["ox-display"]);
+    let name = widgets::wrapped(&r.name, &["ox-display"]);
+    name.set_lines(2);
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    name.set_tooltip_text(Some(&r.name));
     name.set_accessible_role(gtk::AccessibleRole::Heading);
     info.append(&name);
     info.append(&meta_chips(ctx));
@@ -28,7 +30,12 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
     actions.set_halign(gtk::Align::End);
     actions.append(&launch_button(ctx));
     if let Some(next) = &ctx.entry.update {
-        let update = gtk::Button::with_label(&fill("Update to {}", &[next]));
+        let update = gtk::Button::new();
+        let title = fill("Update to {}", &[next]);
+        let text = widgets::ellipsized(&title, &[]);
+        text.set_max_width_chars(22);
+        update.set_child(Some(&text));
+        update.set_tooltip_text(Some(&title));
         update.add_css_class("suggested-action");
         update.set_valign(gtk::Align::Center);
         let emit = ctx.emit.clone();

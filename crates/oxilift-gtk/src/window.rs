@@ -225,13 +225,14 @@ impl Ui {
         });
     }
 
-    /// Below 900 px: icon rail and compact library. Below 820 px: also a
-    /// single details column and no history pane. Only one breakpoint
+    /// Below 900 sp: icon rail and compact library. Below 820 sp: also a
+    /// single details column. Larger fonts need more room. Only one breakpoint
     /// applies at a time (the last matching one), so the narrow one repeats
     /// the compact setters.
     fn add_breakpoints(&self) {
-        let compact = breakpoint(900.0);
-        let narrow = breakpoint(820.0);
+        let settings = self.window.settings();
+        let compact = widgets::width_breakpoint(900.0, &settings);
+        let narrow = widgets::width_breakpoint(820.0, &settings);
         for bp in [&compact, &narrow] {
             bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
             self.settings.add_compact_setters(bp);
@@ -240,7 +241,6 @@ impl Ui {
         }
         self.details.add_narrow_setters(&narrow);
         self.settings.add_narrow_setters(&narrow);
-        self.updates.add_narrow_setters(&narrow);
         self.window.add_breakpoint(compact);
         self.window.add_breakpoint(narrow);
     }
@@ -777,12 +777,4 @@ fn describe_drop(value: Option<&glib::Value>) -> String {
         }
         many => plural("{n} file", "{n} files", many.len()),
     }
-}
-
-fn breakpoint(max_width: f64) -> adw::Breakpoint {
-    adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-        adw::BreakpointConditionLengthType::MaxWidth,
-        max_width,
-        adw::LengthUnit::Sp,
-    ))
 }

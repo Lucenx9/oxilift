@@ -148,6 +148,7 @@ pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
     bar.set_size_request(-1, 46);
 
     let segmented = segmented_group(&gettext("Filter"));
+    segmented.add_css_class("ox-library-filters");
     let chips: Vec<_> = [
         (Filter::All, gettext("All")),
         // TRANSLATORS: a filter over apps; plural where the language agrees.

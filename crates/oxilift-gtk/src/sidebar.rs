@@ -55,6 +55,7 @@ impl Sidebar {
         let root = vbox(0);
         root.add_css_class("ox-sidebar");
         root.set_size_request(216, -1);
+        root.set_hexpand(false);
         root.append(&brand_header());
         let nav = build_nav(&on_action);
         root.append(&nav.list);
@@ -501,7 +502,7 @@ fn build_steps() -> (gtk::Box, Vec<gtk::Box>) {
                 Some("check"),
             );
             row.append(&badge);
-            row.append(&label(&gettext(*name), &[]));
+            row.append(&widgets::wrapped(&gettext(*name), &[]));
             list.append(&row);
             row
         })

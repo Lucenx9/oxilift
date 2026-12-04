@@ -322,3 +322,8 @@ GTK text sizes use rem units calibrated to the design tokens at 10 pt.
 The visible page determines the window's size requirements. The Import
 review uses a single column when its content area is 720 px wide or less
 and keeps its actions below the scroll area.
+
+The window switches to compact controls earlier when the desktop font
+exceeds 10 pt. The Updates page measures its own content area before
+showing the side-by-side history. The versions and download size wrap
+as one label with the target version in bold.

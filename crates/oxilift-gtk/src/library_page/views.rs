@@ -142,7 +142,8 @@ fn build_column_view(
     let source = column(&gettext("Source"), Some(88), |e| {
         ellipsized(&widgets::source_label(e.source), &["ox-muted", "ox-label"]).upcast()
     });
-    let status = column(&gettext("Status"), Some(120), widgets::status_chip);
+    let status = column(&gettext("Status"), None, widgets::status_chip);
+    status.set_expand(false);
     let last = column(&gettext("Last used"), Some(84), |e| {
         let text = if e.running {
             gettext("Running")

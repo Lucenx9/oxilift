@@ -13,12 +13,13 @@ pub(super) fn pane() -> (gtk::Box, gtk::Box) {
     let pane = vbox(0);
     pane.add_css_class("ox-history");
     pane.set_size_request(292, -1);
+    pane.set_hexpand(false);
     let title = label(&gettext("History"), &["ox-section-title"]);
     title.set_margin_bottom(10);
     pane.append(&title);
     let list = vbox(0);
     let scroller = gtk::ScrolledWindow::new();
-    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroller.set_hscrollbar_policy(gtk::PolicyType::External);
     scroller.set_vexpand(true);
     scroller.set_child(Some(&list));
     pane.append(&scroller);
@@ -92,11 +93,46 @@ fn history_note(entry: &HistoryEntry) -> Option<String> {
         return Some(widgets::update_failure_text(reason));
     }
     match entry.note.as_str() {
+        "unverified" if entry.ok => Some(gettext("Not verified")),
         "" | "cancelled" => None,
-        "unverified" => Some(gettext("Not verified")),
-        "no published SHA-256 checksum" => {
-            Some(widgets::update_failure_text(FailureReason::NoChecksum))
-        }
-        _ => Some(entry.note.clone()),
+        note if entry.ok => Some(note.to_owned()),
+        note => Some(widgets::update_failure_text(legacy_failure(note))),
+    }
+}
+
+/// Older history stores the error's Display string without a reason.
+fn legacy_failure(note: &str) -> FailureReason {
+    use FailureReason::*;
+
+    [
+        ("no published SHA-256 checksum", NoChecksum),
+        ("checksum mismatch:", ChecksumMismatch),
+        ("size mismatch:", SizeMismatch),
+        ("AppImage exceeds the ", ImageTooLarge),
+        ("downloaded AppImage has id ", WrongApp),
+        ("downloaded AppImage has architecture ", WrongArchitecture),
+        ("installed app ", AppChanged),
+        ("effective update source for ", AppChanged),
+        ("HTTP request failed:", Network),
+        ("HTTP request timed out:", Timeout),
+        ("invalid zsync control file:", InvalidDownload),
+        ("invalid HTTP range response:", InvalidDownload),
+    ]
+    .into_iter()
+    .find_map(|(prefix, reason)| note.starts_with(prefix).then_some(reason))
+    .unwrap_or(Other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_failures_use_the_same_reasons_as_new_history() {
+        assert_eq!(
+            legacy_failure("checksum mismatch: expected aaaa, got bbbb"),
+            FailureReason::ChecksumMismatch
+        );
+        assert_eq!(legacy_failure("filesystem error"), FailureReason::Other);
     }
 }
