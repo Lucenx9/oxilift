@@ -32,8 +32,9 @@ linuxdeploy --appdir "$appdir" --plugin gtk \
 # The plugin's launch hook forces X11 (no Wayland-only sessions) and an
 # Adwaita GTK_THEME (libadwaita does light and dark itself): drop both.
 sed -i '/^export GDK_BACKEND=/d; /^export GTK_THEME=/d' "$appdir/apprun-hooks/linuxdeploy-plugin-gtk.sh"
-linuxdeploy --appdir "$appdir" --output appimage
 zsync=$(basename "$LDAI_OUTPUT").zsync
+rm -f "$LDAI_OUTPUT" "dist/$zsync" "$zsync"   # no stale sidecar passes the check below
+linuxdeploy --appdir "$appdir" --output appimage
 [ ! -f "$zsync" ] || mv -f "$zsync" dist/
 [ -f "dist/$zsync" ] || { echo "missing dist/$zsync" >&2; exit 1; }
 ls -l dist

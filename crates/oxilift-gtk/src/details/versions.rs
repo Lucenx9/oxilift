@@ -10,7 +10,7 @@ use crate::i18n::{fill, gettext, plural};
 use crate::widgets::{self, hbox, label};
 
 pub(super) fn versions(ctx: &Ctx) -> gtk::Widget {
-    let keep = ctx.backend.config.borrow().storage.keep_versions;
+    let keep = ctx.backend.config.borrow().storage.keep_versions.max(1); // D37
     let keep = usize::try_from(keep).unwrap_or(usize::MAX);
     let (card, body) = panel(
         &gettext("Versions & rollback"),
@@ -103,7 +103,7 @@ fn rollback(ctx: &Ctx, sha256: String, version: String, button: gtk::Button) {
 }
 
 pub(super) fn versions_note(ctx: &Ctx) -> gtk::Widget {
-    let keep = ctx.backend.config.borrow().storage.keep_versions;
+    let keep = ctx.backend.config.borrow().storage.keep_versions.max(1); // D37
     let text = fill(
         "When {} updates, the version it replaces is kept so you can roll back. Oxilift keeps the newest {} and deletes older ones; change this in Settings → Storage. Rolling back keeps the current version too.",
         &[&ctx.record.name, &keep.to_string()],

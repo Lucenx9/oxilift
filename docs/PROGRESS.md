@@ -197,3 +197,15 @@ From an external review of the import flow (15 findings), all fixed:
 **Not verified**
 - The AppImage was rebuilt with the trimmed hook and ran (library shown, light theme followed the app setting) on an X11 session; not tried on a Wayland-only session.
 - The file-handler switch was tested on `mimeapps.list` text, not against a live desktop.
+
+**Review of those fixes** (8 findings; all addressed)
+- Removal deletes recursively only what Oxilift expects to be a folder (the versions folder, the app's metadata folder, ticked user data). Everything else, including a previous version kept in the apps folder, is removed only as a file; a folder found there is left alone (test).
+- The config is written by *Open* (or at quit) only if a change made in the app isn't on disk yet, or the file is missing. Changes already saved no longer cause hand edits to be overwritten later in the session.
+- The report hides an update URL that doesn't parse, since it may still hold a credential (test).
+- *Run once* accepts only AppImage types 1 and 2, as inspection does.
+- The file-handler switch works on a worker and greys out meanwhile. Turning it on checks that Oxilift really became the default (a desktop's own list, such as `gnome-mimeapps.list`, can override it). Turning it off also cleans the current desktops' lists. A failed change flips the switch back without trying the opposite change. It's off by default, since nothing is registered until it's turned on.
+- Details shows at least one kept version, matching D37.
+- `appimage.sh` deletes the old image and `.zsync` before packaging, so a stale sidecar can't pass its check.
+
+**Known limit**
+- *Run once* checks a dropped file, then runs it by name; a file swapped in between isn't caught. Whoever can swap it could also have changed it before the drop.

@@ -35,6 +35,14 @@ pub fn runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+/// When [`Backend::config_write`] writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Write {
+    Always,
+    IfUnsaved,
+    IfUnsavedOrMissing,
+}
+
 /// Runs blocking `f` on the worker pool; await it from the GTK thread.
 pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
     runtime()
@@ -107,7 +115,8 @@ pub struct Backend {
     pub library: Arc<Mutex<Library>>,
     pub config: RefCell<Config>,
     /// A change was saved this session (shutdown writes it once more).
-    config_dirty: Cell<bool>,
+    /// The last write asked for by a change made here.
+    config_requested: Cell<u64>,
     /// False when an unreadable config couldn't be set aside.
     config_writable: bool,
     pub downloads: Option<PathBuf>,
@@ -141,7 +150,7 @@ impl Backend {
             paths,
             library: Arc::new(Mutex::new(library)),
             config: RefCell::new(config),
-            config_dirty: Cell::new(false),
+            config_requested: Cell::new(0),
             config_writable: writable,
             downloads: gtk::glib::user_special_dir(gtk::glib::UserDirectory::Downloads),
         })
@@ -150,42 +159,33 @@ impl Backend {
     /// Writes the config on a worker. Writes finish in call order: a slow
     /// earlier write never overwrites a later one.
     pub fn save_config(&self) {
-        self.config_dirty.set(true);
-        let job = self.config_write();
+        let job = self.config_write(Write::Always);
         runtime().spawn_blocking(job);
     }
 
-    /// Writes the config now, after any write in flight. For shutdown, when
-    /// a worker might not get to run.
+    /// Writes the config now if a change made here isn't on disk yet. For
+    /// shutdown, when a worker might not get to run.
     pub fn flush_config(&self) {
-        if self.config_dirty.get() {
-            self.config_write()();
-        }
+        self.config_write(Write::IfUnsaved)();
     }
 
     /// Before the config file is opened: writes it if it's missing or a
-    /// change made here may still be saving. Otherwise leaves it alone
-    /// (it may hold edits made by hand since startup).
+    /// change made here isn't on disk yet. Otherwise leaves it alone (it
+    /// may hold edits made by hand).
     pub async fn config_file_ready(&self) {
-        let (dirty, file, write) = (
-            self.config_dirty.get(),
-            self.paths.config_file(),
-            self.config_write(),
-        );
-        let ready = blocking(move || {
-            if dirty || !file.exists() {
-                write();
-            }
-        });
-        if let Err(e) = ready.await {
+        if let Err(e) = blocking(self.config_write(Write::IfUnsavedOrMissing)).await {
             tracing::warn!("{e:#}");
         }
     }
 
-    fn config_write(&self) -> impl FnOnce() + Send + 'static {
+    fn config_write(&self, when: Write) -> impl FnOnce() + Send + 'static {
         static WRITTEN: Mutex<u64> = Mutex::new(0);
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if when == Write::Always {
+            self.config_requested.set(seq);
+        }
+        let needed = self.config_requested.get();
         let (config, file) = (self.config.borrow().clone(), self.paths.config_file());
         let writable = self.config_writable;
         move || {
@@ -193,7 +193,13 @@ impl Backend {
                 return;
             }
             let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
-            if seq < *written {
+            let saved = *written >= needed;
+            let skip = match when {
+                Write::Always => seq < *written,
+                Write::IfUnsaved => saved,
+                Write::IfUnsavedOrMissing => saved && file.exists(),
+            };
+            if skip {
                 return;
             }
             match config.save(&file) {

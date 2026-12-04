@@ -179,32 +179,44 @@ pub(super) fn integration(ctx: &C) -> Section {
     let desc = gettext("When one is opened or dropped");
     s.push(&title, Row::described(&title, &desc).build(&on_new).0);
     s.add(watch_folders(ctx));
-    let c = ctx.clone();
-    let handle = switch(ctx.cfg().integration.handle_appimage_files, move |on| {
-        // Saved only once the system took it.
-        match super::system::set_file_handler(on) {
-            Ok(()) => c.change(
-                |cfg| cfg.integration.handle_appimage_files = on,
-                SettingsAction::Saved,
-            ),
-            Err(why) => (c.emit)(SettingsAction::Toast(why)),
-        }
-    });
-    {
-        // A failed change goes back to what's saved (after the toggle
-        // settles).
-        let c = ctx.clone();
-        handle.connect_active_notify(move |s| {
-            let saved = c.cfg().integration.handle_appimage_files;
-            if s.is_active() != saved {
-                let s = s.clone();
-                glib::idle_add_local_once(move || s.set_active(saved));
-            }
-        });
-    }
+    let handle = file_handler_switch(ctx);
     let title = gettext("Open .AppImage files with Oxilift");
     s.push(&title, Row::plain(&title).build(&handle).0);
     s
+}
+
+/// The *Open .AppImage files with Oxilift* switch. The change runs on a
+/// worker and is saved only if the system took it; otherwise the switch
+/// goes back without trying the opposite change.
+fn file_handler_switch(ctx: &C) -> gtk::Switch {
+    let handle = gtk::Switch::new();
+    handle.set_active(ctx.cfg().integration.handle_appimage_files);
+    let reverting = Rc::new(std::cell::Cell::new(false));
+    let c = ctx.clone();
+    handle.connect_active_notify(move |s| {
+        if reverting.replace(false) {
+            return;
+        }
+        let on = s.is_active();
+        s.set_sensitive(false);
+        let (c, s, reverting) = (c.clone(), s.clone(), reverting.clone());
+        glib::spawn_future_local(async move {
+            let done = crate::backend::blocking(move || super::system::set_file_handler(on));
+            match done.await.map_err(|e| format!("{e:#}")).and_then(|r| r) {
+                Ok(()) => c.change(
+                    |cfg| cfg.integration.handle_appimage_files = on,
+                    SettingsAction::Saved,
+                ),
+                Err(why) => {
+                    (c.emit)(SettingsAction::Toast(why));
+                    reverting.set(true);
+                    s.set_active(!on);
+                }
+            }
+            s.set_sensitive(true);
+        });
+    });
+    handle
 }
 
 /// Watch folders as removable chips, plus *Add…*.

@@ -24,6 +24,26 @@ pub struct RemovalItem {
     pub selected: bool,
     /// Always removed (cannot be unticked).
     pub required: bool,
+    /// A folder Oxilift removes with its contents. Anything else is
+    /// removed only as a file: a folder found at its path is left alone.
+    pub folder: bool,
+}
+
+impl RemovalItem {
+    /// Deletes the item; returns the bytes freed. A folder found where a
+    /// file was isn't ours: it is left alone (and if one appears after
+    /// this look, removing the file just fails).
+    pub(super) fn remove(&self) -> std::io::Result<u64> {
+        if self.folder {
+            fsutil::remove_path(&self.path)?;
+        } else if self.path.is_dir() {
+            tracing::warn!("left {} alone: it is a folder", self.path.display());
+            return Ok(0);
+        } else {
+            fsutil::remove_file(&self.path)?;
+        }
+        Ok(self.size)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,9 +59,12 @@ pub struct RemovalPlan {
 
 impl RemovalPlan {
     pub(super) fn build(paths: &Paths, app: &AppRecord, select_user_data: bool) -> Self {
+        let meta_dir = paths.app_meta_dir(&app.id);
+        let versions_dir = paths.versions_dir(&app.id);
         let item = |kind, path: PathBuf, selected, required| RemovalItem {
             kind,
             size: fsutil::disk_usage(&path),
+            folder: kind == RemovalKind::UserData || path == meta_dir || path == versions_dir,
             path,
             selected,
             required,
@@ -58,7 +81,6 @@ impl RemovalPlan {
                 .map(|p| item(RemovalKind::Integration, p, true, true)),
         );
         // The folder also holds the versions listed above: count only the rest.
-        let versions_dir = paths.versions_dir(&app.id);
         if versions_dir.exists() {
             let listed: u64 = app
                 .versions
@@ -66,7 +88,7 @@ impl RemovalPlan {
                 .filter(|v| v.path.starts_with(&versions_dir))
                 .map(|v| fsutil::disk_usage(&v.path))
                 .sum();
-            let mut dir = item(RemovalKind::OldVersion, versions_dir, true, false);
+            let mut dir = item(RemovalKind::OldVersion, versions_dir.clone(), true, false);
             dir.size = dir.size.saturating_sub(listed);
             items.push(dir);
         }

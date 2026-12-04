@@ -218,18 +218,10 @@ impl Library {
         }
         let mut freed = 0;
         for item in plan.items.iter().filter(|i| i.selected || i.required) {
-            // The AppImage is a file: whatever else sits at its path (a
-            // folder put there) is never deleted recursively.
-            let removed = if item.kind == RemovalKind::AppImage {
-                fsutil::remove_file(&item.path)
-            } else {
-                fsutil::remove_path(&item.path)
-            };
-            removed.map_err(LibraryError::io(format!(
+            freed += item.remove().map_err(LibraryError::io(format!(
                 "removing {}",
                 item.path.display()
             )))?;
-            freed += item.size;
         }
         self.apps.remove(idx);
         integration::refresh_caches(&self.paths);

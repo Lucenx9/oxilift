@@ -296,7 +296,8 @@ fn sha256_at(file: &File) -> io::Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-/// Whether `path` looks like an AppImage (ELF + `AI` magic), cheaply.
+/// Whether `path` looks like an AppImage (ELF + `AI` magic, type 1 or 2),
+/// cheaply.
 pub fn is_appimage(path: &Path) -> bool {
     let mut head = [0u8; 11];
     File::open(path)
@@ -304,6 +305,7 @@ pub fn is_appimage(path: &Path) -> bool {
         .is_ok()
         && head.starts_with(b"\x7fELF")
         && &head[8..10] == b"AI"
+        && matches!(head[10], 1 | 2)
 }
 
 /// Keeps `[A-Za-z0-9._-]`, maps everything else to `-`.

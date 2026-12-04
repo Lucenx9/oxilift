@@ -531,20 +531,30 @@ fn a_removal_plan_is_stale_once_the_file_is_replaced_on_disk() {
 }
 
 #[test]
-fn removal_never_deletes_a_folder_found_at_the_app_path() {
+fn removal_never_deletes_a_folder_found_where_a_file_was() {
     let env = env();
-    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
     let mut lib = Library::open(env.paths.clone()).unwrap();
-    let rec = lib
-        .install(&old, &InstallOptions::default())
-        .unwrap()
-        .clone();
-    std::fs::remove_file(&rec.path).unwrap();
-    std::fs::create_dir(&rec.path).unwrap();
-    std::fs::write(rec.path.join("keep"), b"x").unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    // An update keeps the old version at its path in the apps folder.
+    lib.install_update(&new, 2).unwrap();
+    let rec = lib.get(&new.app_id).unwrap().clone();
+    assert!(!rec.versions[0]
+        .path
+        .starts_with(env.paths.versions_dir(&rec.id)));
+    // Folders now sit where the app and its kept version were.
+    let swapped = [rec.path.clone(), rec.versions[0].path.clone()];
+    for path in &swapped {
+        std::fs::remove_file(path).unwrap();
+        std::fs::create_dir(path).unwrap();
+        std::fs::write(path.join("keep"), b"x").unwrap();
+    }
     let plan = lib.removal_plan(&rec.id, false).unwrap();
-    assert!(lib.remove(&plan).is_err());
-    assert!(rec.path.join("keep").exists(), "the folder was kept");
+    lib.remove(&plan).unwrap();
+    for path in &swapped {
+        assert!(path.join("keep").exists(), "{} was kept", path.display());
+    }
 }
 
 #[test]

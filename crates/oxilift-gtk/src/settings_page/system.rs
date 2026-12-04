@@ -14,19 +14,28 @@ use crate::backend::{blocking, lock};
 use crate::i18n::{fill, gettext};
 
 const APPIMAGE_TYPES: [&str; 2] = ["application/vnd.appimage", "application/x-iso9660-appimage"];
+/// Oxilift's desktop entry (`APP_ID` + `.desktop`).
+const DESKTOP_ID: &str = "io.github.lucenx9.Oxilift.desktop";
 
 /// Makes Oxilift the default app for AppImage files, or stops being it.
-/// ponytail: runs on the GTK thread (reads the installed desktop entries,
-/// writes `mimeapps.list`); only on a switch toggle.
+/// Blocking (reads the installed desktop entries, writes `mimeapps.list`):
+/// call it on a worker.
 pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
-    let id = format!("{}.desktop", crate::APP_ID);
-    if !on {
-        return stop_handling(&id).map_err(|e| e.to_string());
+    if on {
+        make_default()
+    } else {
+        mimeapps_lists()
+            .iter()
+            .try_for_each(|file| stop_handling(file))
+            .map_err(|e| e.to_string())
     }
+}
+
+fn make_default() -> Result<(), String> {
     // By desktop ID: a fresh install may not be in the MIME cache yet.
     let ours = gio::AppInfo::all()
         .into_iter()
-        .find(|a| a.id().as_deref() == Some(id.as_str()));
+        .find(|a| a.id().as_deref() == Some(DESKTOP_ID));
     let Some(ours) = ours else {
         return Err(gettext(
             "Oxilift isn’t installed with a desktop entry, so the system can’t open AppImages with it",
@@ -35,27 +44,56 @@ pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
     APPIMAGE_TYPES
         .iter()
         .try_for_each(|t| ours.set_as_default_for_type(t))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // A desktop's own list (e.g. gnome-mimeapps.list) wins over the one
+    // GIO writes.
+    let effective = |t: &&str| {
+        gio::AppInfo::default_for_type(t, false)
+            .and_then(|a| a.id())
+            .as_deref()
+            == Some(DESKTOP_ID)
+    };
+    if APPIMAGE_TYPES.iter().all(effective) {
+        Ok(())
+    } else {
+        Err(gettext(
+            "Another app is set to open AppImage files in this desktop’s settings",
+        ))
+    }
 }
 
-/// Takes Oxilift out of the user's default apps for AppImages, leaving
-/// every other choice in `mimeapps.list` as it is.
-fn stop_handling(id: &str) -> std::io::Result<()> {
-    let file = glib::user_config_dir().join("mimeapps.list");
-    let text = match std::fs::read_to_string(&file) {
+/// The user's `mimeapps.list` and the current desktops' own lists.
+fn mimeapps_lists() -> Vec<PathBuf> {
+    let dir = glib::user_config_dir();
+    let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    std::iter::once("mimeapps.list".to_owned())
+        .chain(
+            desktops
+                .split(':')
+                .filter(|d| !d.is_empty() && !d.contains('/'))
+                .map(|d| format!("{}-mimeapps.list", d.to_lowercase())),
+        )
+        .map(|name| dir.join(name))
+        .collect()
+}
+
+/// Takes Oxilift out of the AppImage defaults in `file`, leaving every
+/// other choice as it is.
+fn stop_handling(file: &Path) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let kept = without_default(&text, id);
+    let kept = without_default(&text);
     if kept != text {
-        oxilift_core::fsutil::write_atomic(&file, kept.as_bytes())?;
+        oxilift_core::fsutil::write_atomic(file, kept.as_bytes())?;
     }
     Ok(())
 }
 
-/// `mimeapps.list` with `id` dropped from the AppImage types' defaults.
-fn without_default(text: &str, id: &str) -> String {
+/// `mimeapps.list` with Oxilift dropped from the AppImage types' defaults.
+fn without_default(text: &str) -> String {
     let mut defaults = false;
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
@@ -64,7 +102,7 @@ fn without_default(text: &str, id: &str) -> String {
             defaults = trimmed == "[Default Applications]";
         }
         let kept = if defaults {
-            default_without(trimmed, id)
+            default_without(trimmed)
         } else {
             Some(line.to_owned())
         };
@@ -76,9 +114,9 @@ fn without_default(text: &str, id: &str) -> String {
     out
 }
 
-/// A `[Default Applications]` line without `id` for the AppImage types
+/// A `[Default Applications]` line without Oxilift for the AppImage types
 /// (`None` when nothing is left); other lines as they are.
-fn default_without(line: &str, id: &str) -> Option<String> {
+fn default_without(line: &str) -> Option<String> {
     let Some((key, apps)) = line
         .split_once('=')
         .filter(|(key, _)| APPIMAGE_TYPES.contains(&key.trim()))
@@ -87,7 +125,7 @@ fn default_without(line: &str, id: &str) -> Option<String> {
     };
     let rest: Vec<&str> = apps
         .split(';')
-        .filter(|a| !a.is_empty() && a.trim() != id)
+        .filter(|a| !a.is_empty() && a.trim() != DESKTOP_ID)
         .collect();
     (!rest.is_empty()).then(|| format!("{}={};", key.trim(), rest.join(";")))
 }
@@ -257,6 +295,8 @@ fn redact_source(source: &str) -> String {
                 }
                 shown
             }
+            // A URL that doesn't parse might still hold a credential.
+            _ if part.contains("://") => "(unreadable URL, hidden)".to_owned(),
             _ => part.to_owned(),
         })
         .collect::<Vec<_>>()
@@ -310,7 +350,7 @@ mod tests {
 
     #[test]
     fn turning_off_the_handler_keeps_other_choices() {
-        let id = "io.github.lucenx9.Oxilift.desktop";
+        assert_eq!(super::DESKTOP_ID, format!("{}.desktop", crate::APP_ID));
         let list = "[Default Applications]\n\
             application/vnd.appimage=io.github.lucenx9.Oxilift.desktop;other.desktop;\n\
             application/x-iso9660-appimage=io.github.lucenx9.Oxilift.desktop;\n\
@@ -318,7 +358,7 @@ mod tests {
             [Added Associations]\n\
             application/vnd.appimage=io.github.lucenx9.Oxilift.desktop;\n";
         assert_eq!(
-            without_default(list, id),
+            without_default(list),
             "[Default Applications]\n\
             application/vnd.appimage=other.desktop;\n\
             text/plain=io.github.lucenx9.Oxilift.desktop;\n\
@@ -332,6 +372,10 @@ mod tests {
         assert_eq!(
             redact_source("zsync|https://u:p@example.com/a.zsync?sig=secret#x"),
             "zsync|https://example.com/a.zsync (parts hidden)"
+        );
+        assert_eq!(
+            redact_source("zsync|https://example.com:99999/a?token=secret"),
+            "zsync|(unreadable URL, hidden)"
         );
         let plain = "gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync";
         assert_eq!(redact_source(plain), plain);

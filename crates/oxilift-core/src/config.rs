@@ -178,7 +178,8 @@ impl Default for IntegrationDefaults {
         Self {
             on_new: NewAppBehavior::Ask,
             watch_folders: Vec::new(),
-            handle_appimage_files: true,
+            // Off until turned on: Settings registers Oxilift when it is.
+            handle_appimage_files: false,
             menu_entry: true,
             icon: true,
             mime_handlers: true,
