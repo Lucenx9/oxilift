@@ -120,12 +120,20 @@ impl DetailsPage {
     }
 
     /// The update offered for the app on screen changed (a check finished).
+    /// Redraws what shows it (hero, versions), not a launch draft.
     pub fn set_update(&self, update: Option<String>) {
-        let shown = self.shown.borrow().clone();
-        if let Some(mut entry) = shown {
-            entry.update = update;
-            self.show(entry);
-        }
+        let ctx = {
+            let mut shown = self.shown.borrow_mut();
+            let Some(e) = shown.as_mut().filter(|e| e.update != update) else {
+                return;
+            };
+            let Some(record) = e.record.clone() else {
+                return;
+            };
+            e.update = update;
+            self.ctx(e.clone(), record)
+        };
+        self.render(&ctx, false);
     }
 
     /// Shows `entry` (a managed app). Re-renders only when what is on screen

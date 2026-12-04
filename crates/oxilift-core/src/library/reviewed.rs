@@ -194,24 +194,54 @@ impl Library {
 impl Leftover {
     /// Deletes the user's original, unless it was replaced or rewritten
     /// since the review (then it is kept). Reads the whole file.
+    ///
+    /// The file is first renamed aside, so what is checked is what gets
+    /// deleted: a file that replaces it meanwhile lands at the original
+    /// name and is left alone. One still being written through an open
+    /// handle after the check isn't caught.
     pub fn remove(self) {
         let path = &self.source.path;
-        let Ok(meta) = std::fs::symlink_metadata(path) else {
+        let Some(parent) = path.parent() else {
             return;
         };
-        if Some((meta.dev(), meta.ino())) != self.source.id {
-            return;
-        }
-        // For a symlink the target was copied: the link itself is what the
-        // user moved. A file must still hold the reviewed bytes.
-        if !meta.file_type().is_symlink()
-            && appimage::sha256_file(path).ok().as_ref() != Some(&self.sha256)
+        let aside = match tempfile::Builder::new()
+            .prefix(".oxilift-removing-")
+            .tempfile_in(parent)
         {
-            tracing::info!("{} changed after the review; keeping it", path.display());
-            return;
+            Ok(f) => f.into_temp_path(),
+            Err(e) => {
+                tracing::warn!("couldn't remove {}: {e}", path.display());
+                return;
+            }
+        };
+        if std::fs::rename(path, &aside).is_err() {
+            return; // gone already, or not ours to move
         }
-        if let Err(e) = std::fs::remove_file(path) {
-            tracing::warn!("couldn't remove {} after moving it: {e}", path.display());
+        if self.is_reviewed(&aside) {
+            return; // dropping `aside` deletes it
         }
+        tracing::info!("{} changed after the review; keeping it", path.display());
+        // Put it back without replacing anything that appeared meanwhile.
+        if let Err(e) = std::fs::hard_link(&aside, path) {
+            match aside.keep() {
+                Ok(kept) => tracing::warn!(
+                    "couldn't restore {} ({e}); it is at {}",
+                    path.display(),
+                    kept.display()
+                ),
+                Err(k) => tracing::warn!("couldn't restore {}: {k}", path.display()),
+            }
+        }
+    }
+
+    /// Whether `file` is the reviewed original: the same directory entry
+    /// and, unless it is a symlink (whose target was copied), the same bytes.
+    fn is_reviewed(&self, file: &Path) -> bool {
+        let Ok(meta) = std::fs::symlink_metadata(file) else {
+            return false;
+        };
+        Some((meta.dev(), meta.ino())) == self.source.id
+            && (meta.file_type().is_symlink()
+                || appimage::sha256_file(file).ok().as_ref() == Some(&self.sha256))
     }
 }

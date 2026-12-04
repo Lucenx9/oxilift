@@ -142,8 +142,22 @@ From an external review of the import flow (15 findings), all fixed:
 - An empty Available section says *Not checked yet*, *No updates found* (some apps couldn't be checked) or *Everything is up to date*.
 - GitHub lookups that found nothing aren't repeated within a session.
 
+**Second review of these fixes** (13 findings; all addressed)
+- A moved original is renamed aside before it is checked, so a file that replaces it meanwhile is never the one deleted; if the check fails it is linked back without replacing anything.
+- Placement on filesystems without hard links copies (no-clobber) instead of renaming.
+- A removal plan also records the AppImage's inode, size and mtime: a file swapped in at that path since makes it stale (test).
+- *Verified* / *Not verified* now come from the engine (a new `Downloaded` event says whether the download was checked against a published checksum; test), not from the check's metadata.
+- A finished check redraws only Details' hero and versions, so an unsaved launch-options draft survives.
+- Retrying a recovered job without a known source checks, then starts the update itself.
+- Finds for apps changed during a check (updated, re-imported) are dropped; a job started by hand is marked queued at once, so a check can't swap what it downloads.
+- *Open* config file writes it first even when unchanged, and says when opening fails. An unreadable config is set aside under a timestamped name; if it can't be moved, the session doesn't write the config.
+- A failed GitHub lookup is tried again on the next check.
+- Last-check results load before recovery jobs start (no library lock contention at startup); an older check never overwrites a newer save (test).
+- *Everything is up to date* needs at least one app with a source checked (test).
+
 **Known limits** (D29)
 - A file managed in place is re-checked when staged, but a rewrite between staging and install isn't caught.
+- A moved original still being written through an open handle after its check isn't caught.
 - The installed app file's integrity isn't re-verified before replacing it.
 - A possible keyboard-focus loss when a row re-renders (reported as plausible) wasn't reproduced; left as is.
 

@@ -350,9 +350,17 @@ pub(super) fn advanced(ctx: &C) -> Section {
     .0;
     let c = ctx.clone();
     open.connect_clicked(move |b| {
-        c.backend.flush_config();
+        c.backend.write_config_now();
         let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file)));
-        launcher.launch(window_of(b).as_ref(), gio::Cancellable::NONE, |_| {});
+        let emit = c.emit.clone();
+        launcher.launch(window_of(b).as_ref(), gio::Cancellable::NONE, move |r| {
+            if let Err(e) = r {
+                emit(SettingsAction::Toast(crate::i18n::fill(
+                    "Couldn’t open the config file: {}",
+                    &[e.message()],
+                )));
+            }
+        });
     });
     s.push(&title, row);
     let c = ctx.clone();

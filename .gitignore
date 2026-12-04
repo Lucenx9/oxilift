@@ -3,3 +3,4 @@
 *.AppImage
 .idea/
 .vscode/
+dist/

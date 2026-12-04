@@ -218,18 +218,15 @@ fn place_move(from: &Path, to: &Path) -> io::Result<()> {
         Ok(()) => std::fs::remove_file(from).inspect_err(|_| {
             undo(std::fs::remove_file(to), "undoing placement");
         }),
-        Err(error) if error.raw_os_error() == Some(18) => {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
+        // Another filesystem, or one without hard links (FAT, some FUSE):
+        // copy, which also never replaces an existing file.
+        Err(_) => {
             place_copy(from, to)?;
             std::fs::remove_file(from).inspect_err(|_| {
-                undo(
-                    std::fs::remove_file(to),
-                    "undoing cross-filesystem placement",
-                );
+                undo(std::fs::remove_file(to), "undoing copied placement");
             })
         }
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
-        // Filesystems without hard links (FAT, some FUSE): rename.
-        Err(_) => std::fs::rename(from, to),
     }
 }
 

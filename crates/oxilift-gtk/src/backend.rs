@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use anyhow::{anyhow, Context, Result};
 use oxilift_core::appimage;
-use oxilift_core::config::{Config, ConfigError};
+use oxilift_core::config::Config;
 use oxilift_core::host::Host;
 use oxilift_core::library::{
     self, AppRecord, AppSettings, Library, LibraryError, RemovalPlan, Review,
@@ -108,6 +108,8 @@ pub struct Backend {
     pub config: RefCell<Config>,
     /// A change was saved this session (shutdown writes it once more).
     config_dirty: Cell<bool>,
+    /// False when an unreadable config couldn't be set aside.
+    config_writable: bool,
     pub downloads: Option<PathBuf>,
 }
 
@@ -115,19 +117,21 @@ impl Backend {
     pub fn load() -> Result<Self> {
         let base = Paths::from_env();
         let file = base.config_file();
-        let config = Config::load(&file).unwrap_or_else(|e| {
-            // Keep a file we can't read (a typo by hand): the next save
-            // would otherwise replace it with defaults.
-            if matches!(e, ConfigError::Parse { .. }) {
-                let broken = file.with_extension("toml.broken");
-                match std::fs::rename(&file, &broken) {
-                    Ok(()) => tracing::warn!("{e}; kept it as {}", broken.display()),
-                    Err(r) => tracing::warn!("{e}; couldn't set it aside: {r}"),
+        // A config that exists but can't be read (a typo by hand, bad
+        // bytes) is set aside, so saving defaults doesn't replace it; if it
+        // can't be moved, this session doesn't write the config at all.
+        let (config, writable) = match Config::load(&file) {
+            Ok(config) => (config, true),
+            Err(e) => {
+                let aside = file.with_extension(format!("toml.broken-{}", crate::widgets::now()));
+                let moved = std::fs::rename(&file, &aside);
+                match &moved {
+                    Ok(()) => tracing::warn!("{e}; kept it as {}", aside.display()),
+                    Err(r) => tracing::warn!("{e}; couldn't set it aside ({r}): not saving"),
                 }
+                (Config::default(), moved.is_ok())
             }
-            tracing::warn!("using default settings");
-            Config::default()
-        });
+        };
         let home_apps_dir = base.apps_dir.clone();
         let paths = base.with_apps_dir(config.storage.apps_dir.clone());
         let library = Library::open(paths.clone()).context("cannot open the library")?;
@@ -138,6 +142,7 @@ impl Backend {
             library: Arc::new(Mutex::new(library)),
             config: RefCell::new(config),
             config_dirty: Cell::new(false),
+            config_writable: writable,
             downloads: gtk::glib::user_special_dir(gtk::glib::UserDirectory::Downloads),
         })
     }
@@ -158,12 +163,22 @@ impl Backend {
         }
     }
 
+    /// Writes the config now even if nothing changed (so the file exists
+    /// to be opened).
+    pub fn write_config_now(&self) {
+        self.config_write()();
+    }
+
     fn config_write(&self) -> impl FnOnce() + Send + 'static {
         static WRITTEN: Mutex<u64> = Mutex::new(0);
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (config, file) = (self.config.borrow().clone(), self.paths.config_file());
+        let writable = self.config_writable;
         move || {
+            if !writable {
+                return;
+            }
             let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
             if seq < *written {
                 return;

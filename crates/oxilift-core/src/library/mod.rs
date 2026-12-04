@@ -209,7 +209,7 @@ impl Library {
     pub fn remove(&mut self, plan: &RemovalPlan) -> Result<u64> {
         let idx = self.index(&plan.id)?;
         let app = &self.apps[idx];
-        if app.sha256 != plan.sha256 {
+        if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
             return Err(LibraryError::Changed(app.name.clone()));
         }
         if launcher::is_running(&app.path) {

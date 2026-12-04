@@ -512,6 +512,25 @@ fn a_review_is_stale_once_details_changed_the_integration() {
 }
 
 #[test]
+fn a_removal_plan_is_stale_once_the_file_is_replaced_on_disk() {
+    let env = env();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let rec = lib
+        .install(&old, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let plan = lib.removal_plan(&rec.id, false).unwrap();
+    // Something else now sits at the managed path.
+    let other = env.downloads.join("other.AppImage");
+    std::fs::write(&other, b"not the app").unwrap();
+    std::fs::rename(&other, &rec.path).unwrap();
+    let err = lib.remove(&plan).unwrap_err();
+    assert!(matches!(err, LibraryError::Changed(_)), "{err}");
+    assert!(rec.path.exists(), "the replacement was kept");
+}
+
+#[test]
 fn a_removal_plan_is_stale_after_an_update() {
     let env = env();
     let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");

@@ -203,14 +203,13 @@ fn controls(id: &str, pending: &Pending, center: &Rc<UpdateCenter>) -> Vec<gtk::
     }
 }
 
-/// "Verified" only when the download was checked against a published
-/// checksum; a job recovered after a restart just says "Downloaded".
+/// "Verified" only when the engine checked the download against a
+/// published checksum.
 fn checked(pending: &Pending) -> gtk::Widget {
-    let Some(a) = &pending.available else {
-        return label(&gettext("Downloaded"), &["ox-muted", "ox-label"]).upcast();
-    };
-    if a.checksum.is_none() {
-        return label(&gettext("Not verified"), &["ox-muted", "ox-label"]).upcast();
+    match pending.verified {
+        Some(true) => {}
+        Some(false) => return label(&gettext("Not verified"), &["ox-muted", "ox-label"]).upcast(),
+        None => return label(&gettext("Downloaded"), &["ox-muted", "ox-label"]).upcast(),
     }
     let b = hbox(4);
     b.add_css_class("ox-ok");

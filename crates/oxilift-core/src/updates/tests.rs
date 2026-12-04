@@ -892,6 +892,32 @@ async fn metered_connection_holds_queued_download_until_unmetered() {
 }
 
 #[tokio::test]
+async fn a_finished_download_says_it_was_checked_against_a_checksum() {
+    let h = Harness::new();
+    let old = h.app();
+    let server = Server::start().await;
+    let (updater, mut events) = h.updater();
+    updater.set_config(UpdaterConfig::from(&crate::config::Config::default()));
+    updater.enqueue(server.update(&old, &fixture(ID, "2.0").bytes()));
+    let mut verified = None;
+    loop {
+        let event = tokio::time::timeout(TIMEOUT, events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match event {
+            UpdateEvent::Downloaded { checksum, .. } => verified = Some(checksum),
+            UpdateEvent::State {
+                state: JobState::AwaitingApproval,
+                ..
+            } => break,
+            _ => {}
+        }
+    }
+    assert_eq!(verified, Some(true), "reported before waiting for approval");
+}
+
+#[tokio::test]
 async fn default_policy_waits_for_explicit_approval_after_verification() {
     let h = Harness::new();
     let old = h.app();
@@ -1035,7 +1061,7 @@ impl Harness {
 fn state(event: UpdateEvent) -> Option<JobState> {
     match event {
         UpdateEvent::State { state, .. } => Some(state),
-        UpdateEvent::Progress { .. } => None,
+        UpdateEvent::Progress { .. } | UpdateEvent::Downloaded { .. } => None,
     }
 }
 

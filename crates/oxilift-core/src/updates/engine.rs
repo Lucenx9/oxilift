@@ -46,6 +46,12 @@ pub enum UpdateEvent {
         bytes_per_sec: u64,
         delta_saved: u64,
     },
+    /// The download is complete and waits (approval, or the app to quit):
+    /// whether it was checked against a published checksum.
+    Downloaded {
+        app_id: String,
+        checksum: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -472,6 +478,9 @@ impl Inner {
             }
             phase = wait;
             if matches!(phase, JobState::Staged | JobState::AwaitingApproval) {
+                if job.state != phase {
+                    job.downloaded(installation.image.checksum.is_some());
+                }
                 job.emit(phase.clone());
                 tokio::select! {
                     _ = job.control.changed() => {}
@@ -662,6 +671,13 @@ impl Job {
         let _ = self.events.send(UpdateEvent::State {
             app_id: self.app_id.clone(),
             state: self.state.clone(),
+        });
+    }
+
+    fn downloaded(&self, checksum: bool) {
+        let _ = self.events.send(UpdateEvent::Downloaded {
+            app_id: self.app_id.clone(),
+            checksum,
         });
     }
 

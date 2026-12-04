@@ -32,6 +32,8 @@ pub struct RemovalPlan {
     /// SHA-256 of the app the plan was made for: an update since then
     /// makes the plan stale.
     pub sha256: String,
+    /// The AppImage file as it was: replaced on disk since means stale.
+    pub(super) file: Option<FileStamp>,
     pub items: Vec<RemovalItem>,
 }
 
@@ -76,6 +78,7 @@ impl RemovalPlan {
         Self {
             id: app.id.clone(),
             sha256: app.sha256.clone(),
+            file: FileStamp::of(&app.path),
             items,
         }
     }
@@ -127,4 +130,16 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
     dirs.sort();
     dirs.dedup();
     dirs
+}
+
+/// Identity of a file on disk: device, inode, size, modification time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FileStamp(u64, u64, u64, i64, i64);
+
+impl FileStamp {
+    pub(super) fn of(path: &std::path::Path) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::symlink_metadata(path).ok()?;
+        Some(Self(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
+    }
 }
