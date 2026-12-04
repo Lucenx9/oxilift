@@ -1,7 +1,9 @@
 //! Removal planning: every path that removing an app would delete, with
 //! sizes, so the dialog can list them and show the total freed.
 
+use std::collections::BTreeMap;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use super::{AppRecord, LibraryError};
@@ -39,6 +41,7 @@ pub struct RemovalPlan {
     /// inside one is touched only while it is a real folder, never
     /// through a link or anything else put in its place.
     owned: [PathBuf; 2],
+    user_data: BTreeMap<PathBuf, (u64, u64)>,
     pub id: String,
     /// SHA-256 of the app the plan was made for: an update since then
     /// makes the plan stale.
@@ -85,13 +88,15 @@ impl RemovalPlan {
                 .into_iter()
                 .map(|p| item(RemovalKind::Integration, p, true, true)),
         );
+        let user_data = user_data_dirs(paths, app);
         items.extend(
-            user_data_dirs(paths, app)
-                .into_iter()
-                .map(|p| item(RemovalKind::UserData, p, select_user_data, false)),
+            user_data
+                .keys()
+                .map(|p| item(RemovalKind::UserData, p.clone(), select_user_data, false)),
         );
         Self {
             owned,
+            user_data,
             id: app.id.clone(),
             sha256: app.sha256.clone(),
             file: FileStamp::of(&app.path),
@@ -129,8 +134,20 @@ impl RemovalPlan {
             return with_flat_file(dir, path, FlatDir::remove_file);
         }
         if item.kind == RemovalKind::UserData {
+            if self
+                .user_data
+                .get(path)
+                .is_none_or(|&id| directory_id(path) != Some(id))
+                || path.canonicalize().as_deref().ok() != Some(path.as_path())
+            {
+                return Ok(0);
+            }
             let size = fsutil::disk_usage(path);
-            fsutil::remove_path(path)?;
+            match std::fs::remove_dir_all(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+                Err(e) => return Err(e),
+            }
             return Ok(size);
         }
         fsutil::remove_file_counted(path)
@@ -220,7 +237,7 @@ fn remove_flat_dir(path: &Path, keep: &[&Path]) -> io::Result<u64> {
 
 /// Existing per-app folders in the usual XDG places, matched by app name
 /// or id. Heuristic, so the dialog leaves them unticked by default.
-fn user_data_dirs(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
+fn user_data_dirs(paths: &Paths, app: &AppRecord) -> BTreeMap<PathBuf, (u64, u64)> {
     let last_id_segment = app.id.rsplit('.').next().unwrap_or(&app.id).to_owned();
     let mut keys = vec![
         app.name.clone(),
@@ -229,22 +246,46 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
         last_id_segment,
     ];
     keys.retain(|k| !k.is_empty() && !k.contains('/') && k != "." && k != ".." && k != "oxilift");
-    keys.sort();
-    keys.dedup();
     let bases = [&paths.config_home, &paths.data_home, &paths.cache_home];
-    let mut dirs: Vec<PathBuf> = bases
+    let protected = protected_data_paths(paths);
+    bases
         .iter()
         .flat_map(|base| keys.iter().map(move |k| base.join(k)))
         .chain(
             keys.iter()
                 .map(|k| paths.home.join(format!(".{}", k.to_lowercase()))),
         )
-        .filter(|p| p.is_dir())
-        .filter_map(|p| p.canonicalize().ok())
-        .collect();
-    dirs.sort();
-    dirs.dedup();
-    dirs
+        .filter_map(|path| {
+            let id = directory_id(&path)?;
+            let canonical = path.canonicalize().ok()?;
+            let shared = protected.iter().any(|root| root.starts_with(&canonical));
+            (!shared && directory_id(&canonical) == Some(id)).then_some((canonical, id))
+        })
+        .collect()
+}
+
+fn protected_data_paths(paths: &Paths) -> Vec<PathBuf> {
+    let roots = [
+        paths.home.clone(),
+        paths.config_home.clone(),
+        paths.data_home.clone(),
+        paths.cache_home.clone(),
+        paths.bin_dir.clone(),
+        paths.apps_dir.clone(),
+        paths.state_dir(),
+        paths.config_file(),
+        paths.applications_dir(),
+        paths.hicolor_dir(),
+    ];
+    roots
+        .into_iter()
+        .flat_map(|path| [path.canonicalize().unwrap_or_else(|_| path.clone()), path])
+        .collect()
+}
+
+fn directory_id(path: &Path) -> Option<(u64, u64)> {
+    let metadata = path.symlink_metadata().ok()?;
+    metadata.is_dir().then(|| (metadata.dev(), metadata.ino()))
 }
 
 /// Identity of a file on disk: device, inode, size, modification time.
@@ -253,7 +294,6 @@ pub(super) struct FileStamp(u64, u64, u64, i64, i64);
 
 impl FileStamp {
     pub(super) fn of(path: &Path) -> Option<Self> {
-        use std::os::unix::fs::MetadataExt;
         let m = std::fs::symlink_metadata(path).ok()?;
         Some(Self(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
     }

@@ -2,16 +2,24 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::library::LaunchOptions;
+use rustix::fs::{open, Mode, OFlags};
 
 /// Starts `program` (normally an app's launcher link) detached from Oxilift,
 /// with the app's launch options plus `extra` arguments. Returns the PID.
 pub fn launch(program: &Path, opts: &LaunchOptions, extra: &[OsString]) -> io::Result<u32> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    if let Some(appdir) = std::env::var_os("APPDIR").filter(|p| Path::new(p).is_absolute()) {
+        host_environment(&mut command, Path::new(&appdir), |key| {
+            std::env::var_os(key)
+        });
+    }
+    let mut child = command
         .args(&opts.args)
         .args(extra)
         .envs(opts.env.iter().map(|(k, v)| (k, v)))
@@ -24,6 +32,72 @@ pub fn launch(program: &Path, opts: &LaunchOptions, extra: &[OsString]) -> io::R
     // Reap the child when it exits so it never lingers as a zombie.
     std::thread::spawn(move || child.wait());
     Ok(pid)
+}
+
+/// Starts a supported, unmanaged AppImage in place. A file without
+/// execute bits needs the owner's bit before it can be launched.
+pub fn launch_unmanaged(path: &Path) -> io::Result<bool> {
+    if !prepare_unmanaged(path)? {
+        return Ok(false);
+    }
+    launch(path, &LaunchOptions::default(), &[])?;
+    Ok(true)
+}
+
+fn prepare_unmanaged(path: &Path) -> io::Result<bool> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let Ok(fd) = open(path, flags, Mode::empty()) else {
+        return Ok(false);
+    };
+    let file = std::fs::File::from(fd);
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || !crate::appimage::has_appimage_magic(&file) {
+        return Ok(false);
+    }
+    let mut permissions = metadata.permissions();
+    if permissions.mode() & 0o111 == 0 {
+        permissions.set_mode(permissions.mode() | 0o100);
+        file.set_permissions(permissions)?;
+    }
+    Ok(true)
+}
+
+/// Keep host paths while omitting the launcher's temporary AppImage mount.
+/// Per-app environment settings are applied after this.
+fn host_environment(command: &mut Command, appdir: &Path, get: impl Fn(&str) -> Option<OsString>) {
+    for key in ["APPDIR", "APPIMAGE", "ARGV0", "OWD"] {
+        command.env_remove(key);
+    }
+    for key in [
+        "GTK_DATA_PREFIX",
+        "GSETTINGS_SCHEMA_DIR",
+        "GTK_EXE_PREFIX",
+        "GDK_PIXBUF_MODULE_FILE",
+    ] {
+        if get(key).is_some_and(|value| Path::new(&value).starts_with(appdir)) {
+            command.env_remove(key);
+        }
+    }
+    for key in [
+        "PATH",
+        "LD_LIBRARY_PATH",
+        "XDG_DATA_DIRS",
+        "GI_TYPELIB_PATH",
+        "GTK_PATH",
+        "GIO_EXTRA_MODULES",
+    ] {
+        let Some(value) = get(key) else {
+            continue;
+        };
+        let paths: Vec<_> = std::env::split_paths(&value)
+            .filter(|path| !path.starts_with(appdir))
+            .collect();
+        if paths.is_empty() {
+            command.env_remove(key);
+        } else if let Ok(value) = std::env::join_paths(paths) {
+            command.env(key, value);
+        }
+    }
 }
 
 /// PIDs of processes running any of `files`: either the executable itself
@@ -72,6 +146,47 @@ use std::os::unix::ffi::OsStrExt;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appimage_children_keep_host_paths() {
+        let mut command = Command::new("example");
+        host_environment(&mut command, Path::new("/tmp/ox"), |key| match key {
+            "XDG_DATA_DIRS" => Some("/tmp/ox/usr/share:/usr/share:/tmp/oxide".into()),
+            "GDK_PIXBUF_MODULE_FILE" => Some("/tmp/ox//usr/lib/loaders.cache".into()),
+            "GTK_PATH" => Some("/usr/lib/gtk-4.0".into()),
+            "LD_LIBRARY_PATH" => Some("/tmp/ox/usr/lib".into()),
+            _ => None,
+        });
+        let values: std::collections::BTreeMap<_, _> = command.get_envs().collect();
+        let key = std::ffi::OsStr::new;
+        assert_eq!(
+            [
+                values[key("APPIMAGE")],
+                values[key("GDK_PIXBUF_MODULE_FILE")],
+                values[key("LD_LIBRARY_PATH")],
+                values[key("XDG_DATA_DIRS")],
+                values[key("GTK_PATH")],
+            ],
+            [
+                None,
+                None,
+                None,
+                Some(key("/usr/share:/tmp/oxide")),
+                Some(key("/usr/lib/gtk-4.0")),
+            ]
+        );
+    }
+
+    #[test]
+    fn prepares_an_unmanaged_image_without_execute_permission() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Unmanaged.AppImage");
+        std::fs::write(&path, b"\x7fELF\0\0\0\0AI\x02").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        assert!(prepare_unmanaged(&path).unwrap());
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o744);
+    }
 
     fn wait_until(mut f: impl FnMut() -> bool) -> bool {
         (0..100).any(|_| {

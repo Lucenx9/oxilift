@@ -64,6 +64,15 @@ pub struct Pending {
     pub verified: Option<bool>,
 }
 
+impl Pending {
+    fn can_start_without_check(&mut self) -> bool {
+        if matches!(self.job, Some(JobState::Failed(_))) {
+            self.available = None;
+        }
+        self.available.is_some()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     /// By app id.
@@ -84,6 +93,20 @@ pub struct State {
 }
 
 impl State {
+    fn reconcile<'a>(&mut self, apps: impl Iterator<Item = &'a AppRecord>) {
+        let apps: HashMap<_, _> = apps.map(|app| (app.id.as_str(), app)).collect();
+        self.pending.retain(|id, pending| {
+            apps.get(id.as_str()).is_some_and(|app| {
+                in_flight(pending)
+                    || pending
+                        .available
+                        .as_ref()
+                        .is_none_or(|a| a.still_applies(app))
+            })
+        });
+        self.failures.retain(|id, _| apps.contains_key(id.as_str()));
+    }
+
     /// New versions by app id, for the library's update chips; "new
     /// version" when the source doesn't name one.
     pub fn versions(&self) -> HashMap<String, String> {
@@ -273,6 +296,12 @@ impl UpdateCenter {
         self.updater.history()
     }
 
+    pub fn reconcile(&self, entries: &[crate::backend::Entry]) {
+        self.state
+            .borrow_mut()
+            .reconcile(entries.iter().filter_map(|entry| entry.record.as_ref()));
+    }
+
     /// Settings changed (policy, delta, concurrency, …).
     pub fn set_config(&self, config: &Config) {
         self.auto_download.set(downloads(config));
@@ -371,22 +400,27 @@ impl UpdateCenter {
     }
 
     /// Downloads and installs one update now (the user asked: no second
-    /// confirmation). A job recovered after a restart doesn't know where
-    /// its update came from; retrying it checks again first.
+    /// confirmation). Retrying a failed or recovered job checks again first.
     pub fn update(&self, id: &str) {
         if self.updater.approve(id) {
             return;
         }
-        let found = self
+        let fresh = self
             .state
-            .borrow()
+            .borrow_mut()
             .pending
-            .get(id)
-            .is_some_and(|p| p.available.is_some());
-        if !found {
+            .get_mut(id)
+            .is_some_and(Pending::can_start_without_check);
+        if fresh {
+            self.enqueue_requested(id);
+        } else {
             self.retry.borrow_mut().insert(id.to_owned());
             self.check();
-        } else if self.enqueue(id) {
+        }
+    }
+
+    fn enqueue_requested(&self, id: &str) {
+        if self.enqueue(id) {
             self.requested.borrow_mut().insert(id.to_owned());
         }
     }
@@ -453,7 +487,7 @@ impl UpdateCenter {
                 .collect()
         };
         for id in ready {
-            self.update(&id);
+            self.enqueue_requested(&id);
         }
     }
 
@@ -727,6 +761,55 @@ pub fn github_source(owner: &str, repo: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn example_update() -> Available {
+        serde_json::from_value(serde_json::json!({
+            "app_id": "example",
+            "url": "https://example.org/app.AppImage",
+            "source_label": "Example",
+            "installed": { "sha256": "old", "source": "zsync|https://example.org/old.zsync" }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn retry_discards_the_candidate_before_checking() {
+        let mut pending = Pending {
+            available: Some(example_update()),
+            ..Pending::default()
+        };
+        assert!(pending.can_start_without_check());
+        pending.job = Some(JobState::Failed("the source changed".into()));
+        assert!(!pending.can_start_without_check());
+        assert!(pending.available.is_none());
+    }
+
+    #[test]
+    fn library_changes_remove_stale_updates_and_orphaned_errors() {
+        let mut state = State::default();
+        let app: AppRecord = serde_json::from_value(serde_json::json!({
+            "id": "example", "name": "Example", "path": "/tmp/example.AppImage",
+            "size": 1, "sha256": "old", "kind": "Type2", "arch": "X86_64",
+            "categories": [], "mime_types": [],
+            "update_info": "zsync|https://example.org/new.zsync",
+            "signature": { "signed": false, "has_key": false },
+            "self_updating": false, "settings": {}, "versions": [], "installed_at": 1
+        }))
+        .unwrap();
+        state.pending.insert(
+            "example".into(),
+            Pending {
+                available: Some(example_update()),
+                ..Pending::default()
+            },
+        );
+        state.failures.insert("removed".into(), "an error".into());
+
+        assert_eq!(state.idle(), ["example"]);
+        state.reconcile(std::iter::once(&app));
+        assert!(state.idle().is_empty());
+        assert!(state.failures.is_empty());
+    }
 
     #[test]
     fn suggested_source_parses() {

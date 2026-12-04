@@ -267,6 +267,7 @@ impl Ui {
     }
 
     fn apply_snapshot(&self, snap: &crate::backend::Snapshot) {
+        self.center.reconcile(&snap.entries);
         self.settings.set_kept_size(snap.storage.1);
         widgets::set_icons(snap.icons.clone());
         self.library.set_snapshot(snap);
@@ -440,26 +441,30 @@ impl Ui {
             NewAppBehavior::RunOnce => {
                 let ui = self.clone();
                 glib::spawn_future_local(async move {
-                    let sorted = crate::backend::blocking(move || {
+                    let launches = crate::backend::blocking(move || {
                         paths
                             .into_iter()
-                            .partition(|p| oxilift_core::appimage::is_appimage(p))
-                    });
-                    let Ok((apps, others)): anyhow::Result<(Vec<PathBuf>, Vec<PathBuf>)> =
-                        sorted.await
-                    else {
-                        return;
-                    };
-                    for path in apps {
-                        let launched =
-                            oxilift_core::launcher::launch(&path, &Default::default(), &[]);
-                        if let Err(e) = launched {
-                            ui.toast(&format!("{e:#}"));
+                            .map(|path| {
+                                let launched = oxilift_core::launcher::launch_unmanaged(&path);
+                                (path, launched)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .await;
+                    match launches {
+                        Ok(launches) => {
+                            let mut others = Vec::new();
+                            for (path, launched) in launches {
+                                match launched {
+                                    Ok(true) => {}
+                                    Ok(false) => others.push(path),
+                                    Err(e) => ui.toast(&format!("{e:#}")),
+                                }
+                            }
+                            ui.import(others);
                         }
+                        Err(e) => ui.toast(&format!("{e:#}")),
                     }
-                    // Only AppImages run; the import steps say what the
-                    // rest are.
-                    ui.import(others);
                 });
             }
         }

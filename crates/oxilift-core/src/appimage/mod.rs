@@ -299,10 +299,12 @@ fn sha256_at(file: &File) -> io::Result<String> {
 /// Whether `path` looks like an AppImage (ELF + `AI` magic, type 1 or 2),
 /// cheaply.
 pub fn is_appimage(path: &Path) -> bool {
+    File::open(path).is_ok_and(has_appimage_magic)
+}
+
+pub(crate) fn has_appimage_magic(mut input: impl Read) -> bool {
     let mut head = [0u8; 11];
-    File::open(path)
-        .and_then(|mut f| f.read_exact(&mut head))
-        .is_ok()
+    input.read_exact(&mut head).is_ok()
         && head.starts_with(b"\x7fELF")
         && &head[8..10] == b"AI"
         && matches!(head[10], 1 | 2)

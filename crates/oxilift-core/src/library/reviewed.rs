@@ -17,7 +17,9 @@
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use super::{AppRecord, InstallMode, InstallOptions, Integration, Library, LibraryError, Result};
+use super::{
+    AppRecord, InstallMode, InstallOptions, Integration, KeptVersion, Library, LibraryError, Result,
+};
 use crate::appimage::{self, AppImageInfo};
 use crate::paths::Paths;
 
@@ -192,6 +194,22 @@ impl Library {
 }
 
 impl Leftover {
+    pub(super) fn prune(version: KeptVersion) {
+        let Ok(meta) = version.path.symlink_metadata() else {
+            return;
+        };
+        if meta.is_file() {
+            Self {
+                source: Source {
+                    path: version.path,
+                    id: Some((meta.dev(), meta.ino())),
+                },
+                sha256: version.sha256,
+            }
+            .remove();
+        }
+    }
+
     /// Deletes the user's original, unless it was replaced or rewritten
     /// since the review (then it is kept). Reads the whole file.
     ///

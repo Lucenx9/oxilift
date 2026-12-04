@@ -255,8 +255,9 @@ plugin (GTK 4 mode), which bundles GTK, libadwaita and their loaders and
 schemas. CI builds on Ubuntu 24.04, the oldest base with libadwaita 1.5, so
 the AppImage needs glibc 2.39 or newer. The embedded update information
 (`gh-releases-zsync|Lucenx9|oxilift|latest|…`) lets Oxilift, or any
-AppImage updater, update it with zsync. The build tools come from their
-`continuous` releases; pin them before the first release.
+AppImage updater, update it with zsync. The build script pins linuxdeploy
+and the Type 2 runtime to releases and the GTK plugin to a commit. It
+verifies download and cache SHA-256 checksums before using them.
 
 ## D35 — gettext without a Rust-aware xgettext
 `xgettext` before 0.24 has no Rust mode. Its C lexer reads Rust well enough
@@ -305,3 +306,12 @@ Reports include the update source type and a validated GitHub repository
 or HTTP(S) origin. GitHub tags and asset patterns can contain arbitrary
 text, and URL paths can contain credentials. Reports omit those fields,
 along with URL user info, queries, and fragments.
+
+## D41 — Launching an unmanaged AppImage in place
+
+Launching from the Library or through *Run once* checks the AppImage
+header and adds owner execute permission if the file has no execute bits.
+Keeping the original path preserves support for portable data stored
+next to the AppImage. When Oxilift runs from an AppImage, child processes
+inherit the host paths and any environment overrides configured for the
+child. Oxilift filters its own bundle paths from the inherited environment.

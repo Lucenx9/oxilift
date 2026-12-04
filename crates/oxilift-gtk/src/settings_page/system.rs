@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use adw::prelude::*;
+use gio_unix::DesktopAppInfo;
 use gtk::{gio, glib};
 use oxilift_core::host::Host;
 use oxilift_core::updates::Source;
@@ -17,19 +18,19 @@ use crate::i18n::{fill, gettext};
 const APPIMAGE_TYPES: [&str; 2] = ["application/vnd.appimage", "application/x-iso9660-appimage"];
 /// Oxilift's desktop entry (`APP_ID` + `.desktop`).
 const DESKTOP_ID: &str = "io.github.lucenx9.Oxilift.desktop";
+const INTEGRATED_DESKTOP_ID: &str = "oxilift-io.github.lucenx9.Oxilift.desktop";
+const DESKTOP_IDS: [&str; 2] = [DESKTOP_ID, INTEGRATED_DESKTOP_ID];
 
 /// Makes Oxilift the default app for AppImage files, or stops being it,
 /// and checks the system took it. A failed enable puts the user's lists
 /// back as they were. Blocking (reads the installed desktop entries,
 /// writes `mimeapps.list`): call it on a worker.
 pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
-    let ours = gio::AppInfo::all()
-        .into_iter()
-        .find(|a| a.id().as_deref() == Some(DESKTOP_ID));
+    let handlers = installed_handlers();
     if !on {
-        return stop_handling(ours.as_ref());
+        return stop_handling(&handlers);
     }
-    let Some(ours) = ours else {
+    let Some(ours) = handlers.first() else {
         return Err(gettext(
             "Oxilift isn’t installed with a desktop entry, so the system can’t open AppImages with it",
         ));
@@ -40,9 +41,36 @@ pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
         .map(Snapshot::take)
         .collect::<std::io::Result<_>>()
         .map_err(|e| e.to_string())?;
-    make_default(&ours).map_err(|why| match restore(&before) {
+    make_default(ours).map_err(|why| match restore(&before) {
         Ok(()) => why,
         Err(e) => format!("{why} ({e})"),
+    })
+}
+
+fn installed_handlers() -> Vec<DesktopAppInfo> {
+    let dirs: Vec<_> = std::iter::once(glib::user_data_dir())
+        .chain(glib::system_data_dirs())
+        .collect();
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    DESKTOP_IDS
+        .iter()
+        .filter_map(|id| find_host_handler(id, &dirs, appdir.as_deref()))
+        .collect()
+}
+
+fn find_host_handler(id: &str, dirs: &[PathBuf], appdir: Option<&Path>) -> Option<DesktopAppInfo> {
+    let resolved_mount = appdir.and_then(|path| path.canonicalize().ok());
+    dirs.iter().find_map(|dir| {
+        let file = dir.join("applications").join(id);
+        let resolved = file.canonicalize().ok()?;
+        if appdir.is_some_and(|mount| file.starts_with(mount))
+            || resolved_mount
+                .as_ref()
+                .is_some_and(|mount| resolved.starts_with(mount))
+        {
+            return None;
+        }
+        DesktopAppInfo::from_filename(file)
     })
 }
 
@@ -94,24 +122,30 @@ fn restore(lists: &[Snapshot]) -> std::io::Result<()> {
 
 /// Whether Oxilift opens AppImage files now. Blocking.
 pub(super) fn is_file_handler() -> bool {
-    APPIMAGE_TYPES.iter().all(|t| is_default(t))
+    let handlers = installed_handlers();
+    APPIMAGE_TYPES.iter().all(|t| is_default(t, &handlers))
 }
 
-fn is_default(mime: &str) -> bool {
-    gio::AppInfo::default_for_type(mime, false)
-        .and_then(|a| a.id())
-        .as_deref()
-        == Some(DESKTOP_ID)
+fn is_default(mime: &str, handlers: &[DesktopAppInfo]) -> bool {
+    let Some(id) = gio::AppInfo::default_for_type(mime, false).and_then(|a| a.id()) else {
+        return false;
+    };
+    handlers
+        .iter()
+        .any(|handler| handler.id().as_ref() == Some(&id))
 }
 
-fn make_default(ours: &gio::AppInfo) -> Result<(), String> {
+fn make_default(ours: &DesktopAppInfo) -> Result<(), String> {
     APPIMAGE_TYPES
         .iter()
         .try_for_each(|t| ours.set_as_default_for_type(t))
         .map_err(|e| e.to_string())?;
     // A desktop's own list (e.g. gnome-mimeapps.list) wins over the one
     // GIO writes.
-    if is_file_handler() {
+    if APPIMAGE_TYPES
+        .iter()
+        .all(|t| is_default(t, std::slice::from_ref(ours)))
+    {
         Ok(())
     } else {
         Err(gettext(
@@ -123,18 +157,18 @@ fn make_default(ours: &gio::AppInfo) -> Result<(), String> {
 /// Takes Oxilift out of every user list's defaults and added associations
 /// for AppImages, then has GIO mark it as not handling them (its desktop
 /// entry still declares the types). Other choices are left as they are.
-fn stop_handling(ours: Option<&gio::AppInfo>) -> Result<(), String> {
+fn stop_handling(handlers: &[DesktopAppInfo]) -> Result<(), String> {
     mimeapps_lists()
         .iter()
         .try_for_each(|file| strip_list(file))
         .map_err(|e| e.to_string())?;
-    if let Some(ours) = ours {
+    for ours in handlers {
         APPIMAGE_TYPES
             .iter()
             .try_for_each(|t| ours.remove_supports_type(t))
             .map_err(|e| e.to_string())?;
     }
-    if APPIMAGE_TYPES.iter().any(|t| is_default(t)) {
+    if APPIMAGE_TYPES.iter().any(|t| is_default(t, handlers)) {
         Err(gettext(
             "A system setting still opens AppImage files with Oxilift",
         ))
@@ -206,7 +240,7 @@ fn default_without(line: &str) -> Option<String> {
     };
     let rest: Vec<&str> = apps
         .split(';')
-        .filter(|a| !a.is_empty() && a.trim() != DESKTOP_ID)
+        .filter(|a| !a.is_empty() && !DESKTOP_IDS.contains(&a.trim()))
         .collect();
     (!rest.is_empty()).then(|| format!("{}={};", key.trim(), rest.join(";")))
 }
@@ -426,7 +460,28 @@ async fn export_report(ctx: std::rc::Rc<Ctx>, path: PathBuf) {
 
 #[cfg(test)]
 mod tests {
-    use super::{redact_source, without_default, Snapshot};
+    use super::{find_host_handler, redact_source, without_default, Snapshot, DESKTOP_IDS};
+
+    #[test]
+    fn file_handler_uses_only_desktop_files_that_outlive_the_bundle() {
+        let env = tempfile::tempdir().unwrap();
+        let mount = env.path().join("appdir");
+        let bundled_data = mount.join("usr/share");
+        let host_data = env.path().join("host");
+        let dirs = [bundled_data.clone(), host_data.clone()];
+        for dir in &dirs {
+            std::fs::create_dir_all(dir.join("applications")).unwrap();
+        }
+        let desktop = b"[Desktop Entry]\nType=Application\nName=Oxilift\nExec=/bin/true %F\n";
+        for id in DESKTOP_IDS {
+            std::fs::write(bundled_data.join("applications").join(id), desktop).unwrap();
+            assert!(find_host_handler(id, &dirs, Some(&mount)).is_none());
+            let installed = host_data.join("applications").join(id);
+            std::fs::write(&installed, desktop).unwrap();
+            let handler = find_host_handler(id, &dirs, Some(&mount)).unwrap();
+            assert_eq!(handler.filename(), Some(installed));
+        }
+    }
 
     #[test]
     fn handler_rollback_preserves_the_original_link_target() {

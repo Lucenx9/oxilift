@@ -181,6 +181,9 @@ impl Library {
             return Err(LibraryError::Running(app.name.clone()));
         }
         let info = appimage::inspect(&kept.path)?;
+        if info.sha256 != kept.sha256 || info.app_id != app.id {
+            return Err(LibraryError::Changed(kept.path.display().to_string()));
+        }
         let opts = InstallOptions {
             mode: InstallMode::Move,
             settings: None,

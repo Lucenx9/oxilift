@@ -76,4 +76,4 @@ build-aux/appimage.sh           # dist/Oxilift-<version>-x86_64.AppImage (+ .zsy
 
 Strings are extracted with `build-aux/update-pot.sh` into `po/oxilift.pot`. To start a language, copy it to `po/<lang>.po` and add the code to `po/LINGUAS`; to refresh one, run `msgmerge -U po/<lang>.po po/oxilift.pot`. Italian is included. To try a translation from a build folder: `msgfmt -o target/locale/it/LC_MESSAGES/oxilift.mo po/it.po` and run with `LANGUAGE=it OXILIFT_LOCALEDIR=target/locale`.
 
-Rust stable, GTK 4 + libadwaita ≥ 1.5. `crates/oxilift-core` holds all logic (no GTK); `crates/oxilift-gtk` is the UI. Decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+Rust 1.92 or newer, GTK 4 + libadwaita ≥ 1.5. `crates/oxilift-core` holds the application logic and `crates/oxilift-gtk` provides the UI. Decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).

@@ -242,3 +242,10 @@ From an external review of the import flow (15 findings), all fixed:
 - A failed file-handler change restores the MIME symlink through a private temporary path. A test covers a link whose target matches the old temporary filename.
 - Diagnostic reports retain GitHub repository names and URL origins. Regression cases cover credentials in tags, asset patterns, and raw URLs containing a pipe.
 - The reviewer opened the Keyboard Shortcuts window under Xvfb and confirmed that Ctrl+Q quit the app while the window had focus.
+
+**Release review fixes**
+
+- Removal offers only real app-data directories outside shared roots and checks each directory's identity again before deleting it. Pruning confirms the retained image's checksum, and rollback rejects a changed retained image. A failed first install cleans up its desktop entry, icons, and launcher links.
+- Library launch and *Run once* can start non-executable downloads after setting owner execute permission. Child processes started by the packaged app receive host paths. File associations use a persistent desktop entry, including Oxilift's own integrated AppImage entry.
+- Library changes discard stale update candidates. Retry refreshes the update source before starting another job.
+- CI checks the locked workspace on Rust 1.92. Packaging verifies the pinned linuxdeploy release, GTK plugin commit, and Type 2 runtime.

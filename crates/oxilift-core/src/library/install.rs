@@ -5,6 +5,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use super::reviewed::Leftover;
 use super::{AppRecord, InstallMode, InstallOptions, KeptVersion, Library, LibraryError, Result};
 use crate::appimage::AppImageInfo;
 use crate::{fsutil, integration, launcher};
@@ -57,8 +58,11 @@ impl Library {
         if let Some(old) = &old {
             record.last_used = old.last_used;
             record.versions.clone_from(&old.versions);
-            // Rolling back takes the version out of the kept list.
-            record.versions.retain(|v| v.path != info.path);
+            // The new current image can come from or reuse a kept path.
+            let current_paths = [&info.path, &dest];
+            record
+                .versions
+                .retain(|v| !current_paths.contains(&&v.path));
         }
         if let Some(kept) = &kept {
             record.versions.insert(0, kept.clone());
@@ -66,16 +70,16 @@ impl Library {
         let pruned = versions_to_prune(&mut record, opts.keep_versions);
         let idx = existing.unwrap_or(self.apps.len());
         let mut integration_started = false;
-        if let Err(error) = self.save_install(idx, record, info, &mut integration_started) {
+        if let Err(error) = self.save_install(idx, &record, info, &mut integration_started) {
             rollback_placement(info, &dest, opts.mode);
             restore_previous(replaced, kept.as_ref());
             if integration_started {
-                self.restore_integration(old.as_ref(), &info.app_id);
+                self.restore_integration(old.as_ref(), &record);
             }
             return Err(error);
         }
         for version in pruned {
-            undo(fsutil::remove_path(&version.path), "pruning kept version");
+            Leftover::prune(version);
         }
         Ok(&self.apps[idx])
     }
@@ -83,7 +87,7 @@ impl Library {
     fn save_install(
         &mut self,
         idx: usize,
-        record: AppRecord,
+        record: &AppRecord,
         info: &AppImageInfo,
         integration_started: &mut bool,
     ) -> Result<()> {
@@ -102,10 +106,10 @@ impl Library {
             .map_err(LibraryError::io("saving app metadata"))
             .and_then(|()| {
                 *integration_started = true;
-                integration::apply(&self.paths, &record)
+                integration::apply(&self.paths, record)
                     .map_err(LibraryError::io(format!("integrating {}", record.name)))
             })
-            .and_then(|()| self.save_record_at(idx, record));
+            .and_then(|()| self.save_record_at(idx, record.clone()));
         if result.is_err() {
             metadata.restore();
         }
@@ -130,22 +134,20 @@ impl Library {
         result
     }
 
-    fn restore_integration(&self, old: Option<&AppRecord>, id: &str) {
-        let launcher = self.paths.launcher(id);
+    fn restore_integration(&self, old: Option<&AppRecord>, attempted: &AppRecord) {
         if let Some(old) = old {
             undo(
                 integration::apply(&self.paths, old),
                 "restoring previous integration",
             );
         } else {
-            undo(
-                fsutil::remove_path(&launcher),
-                "removing uncommitted launcher",
-            );
-            undo(
-                fsutil::remove_path(&self.paths.desktop_file(id)),
-                "removing uncommitted desktop entry",
-            );
+            for path in integration::desktop_artifacts(&self.paths, attempted) {
+                undo(
+                    fsutil::remove_file(&path),
+                    "removing uncommitted integration",
+                );
+            }
+            integration::refresh_caches(&self.paths);
         }
     }
 

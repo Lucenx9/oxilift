@@ -84,9 +84,18 @@ pub fn apply(paths: &Paths, app: &AppRecord) -> io::Result<()> {
 
 /// Every file integration created for `app` that exists now.
 pub fn artifacts(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
+    let mut out = desktop_artifacts(paths, app);
+    let metadata = paths.app_meta_dir(&app.id);
+    if metadata.symlink_metadata().is_ok() {
+        out.push(metadata);
+    }
+    out
+}
+
+pub(crate) fn desktop_artifacts(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
     let launcher = paths.launcher(&app.id);
     let link = paths.bin_dir.join(app.command_name());
-    let mut out: Vec<PathBuf> = [paths.desktop_file(&app.id)]
+    let mut out: Vec<PathBuf> = [paths.desktop_file(&app.id), launcher.clone()]
         .into_iter()
         .chain(icon_files(paths, &app.id))
         .filter(|p| p.symlink_metadata().is_ok())
@@ -94,11 +103,6 @@ pub fn artifacts(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
     if points_to(&link, &launcher) {
         out.push(link);
     }
-    out.extend(
-        [launcher, paths.app_meta_dir(&app.id)]
-            .into_iter()
-            .filter(|p| p.symlink_metadata().is_ok()),
-    );
     out
 }
 

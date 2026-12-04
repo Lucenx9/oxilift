@@ -367,7 +367,9 @@ impl Backend {
                     library.mark_launched(&r.id)?;
                 }
                 None => {
-                    launcher::launch(&path, &Default::default(), &[])?;
+                    if !launcher::launch_unmanaged(&path)? {
+                        return Err(anyhow!("the file is not a readable AppImage"));
+                    }
                 }
             }
             Ok(())
