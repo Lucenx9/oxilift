@@ -67,7 +67,7 @@ pub struct ImportPage {
 impl ImportPage {
     pub fn new(backend: Rc<Backend>, emit: Emit) -> Rc<Self> {
         Rc::new_cyclic(|weak: &Weak<Self>| {
-            let bar = adw::HeaderBar::new();
+            let bar = crate::widgets::header_bar();
             bar.set_show_start_title_buttons(false);
             bar.set_title_widget(Some(&hbox(0)));
             let title = hbox(10);

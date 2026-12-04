@@ -30,3 +30,27 @@ jobs:
         run: cargo test --workspace
       - name: build
         run: cargo build --workspace --release
+
+  appimage:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev gettext desktop-file-utils appstream \
+            librsvg2-dev file
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Validate desktop entry and metainfo
+        run: |
+          desktop-file-validate crates/oxilift-gtk/data/io.github.lucenx9.Oxilift.desktop
+          appstreamcli validate --no-net crates/oxilift-gtk/data/io.github.lucenx9.Oxilift.metainfo.xml
+      - name: Build the AppImage
+        run: build-aux/appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oxilift-AppImage
+          path: dist/*

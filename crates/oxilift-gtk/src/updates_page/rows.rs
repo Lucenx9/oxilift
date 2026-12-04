@@ -100,7 +100,7 @@ pub(super) fn available(
     let top = hbox(10);
     top.append(&lead(entry, &versions(pending, entry)));
     if let Some(a) = &pending.available {
-        top.append(&label(&a.source_label, &["ox-muted", "ox-label"]));
+        top.append(&ellipsized(&a.source_label, &["ox-muted", "ox-label"]));
     }
     let id = entry.id().unwrap_or_default().to_owned();
     for w in controls(&id, pending, center) {
@@ -235,6 +235,14 @@ fn note(entry: &Entry, job: Option<&JobState>) -> Option<gtk::Widget> {
 }
 
 /// An app whose check failed (network, rate limit, no matching asset…).
+/// A muted row subtitle that wraps instead of widening the page.
+fn wrapped(text: &str) -> gtk::Label {
+    let l = label(text, &["ox-muted", "ox-label"]);
+    l.set_wrap(true);
+    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    l
+}
+
 pub(super) fn check_failed(entry: &Entry, error: &str) -> gtk::Widget {
     let row = row_box();
     let sub = label(error, &["ox-label", "ox-error-text"]);
@@ -250,10 +258,7 @@ pub(super) fn check_failed(entry: &Entry, error: &str) -> gtk::Widget {
 pub(super) fn in_app(entry: &Entry) -> gtk::Widget {
     let row = row_box();
     let top = hbox(10);
-    let sub = label(
-        &gettext("Updates itself from inside the app"),
-        &["ox-muted", "ox-label"],
-    );
+    let sub = wrapped(&gettext("Updates itself from inside the app"));
     top.append(&lead(entry, &sub.upcast()));
     let chip = label(
         &gettext("Unavailable · in-app"),
@@ -275,16 +280,12 @@ pub(super) fn unknown(
     let sub = vbox(1);
     match suggestion {
         Some((owner, repo)) => {
-            sub.append(&label(
-                &gettext("No update info embedded. Found a likely match:"),
-                &["ox-muted", "ox-label"],
-            ));
+            sub.append(&wrapped(&gettext(
+                "No update info embedded. Found a likely match:",
+            )));
             sub.append(&label(&format!("{owner}/{repo}"), &["ox-mono-small"]));
         }
-        None => sub.append(&label(
-            &gettext("No update info and no known source"),
-            &["ox-muted", "ox-label"],
-        )),
+        None => sub.append(&wrapped(&gettext("No update info and no known source"))),
     }
     top.append(&lead(entry, &sub.upcast()));
     let chip = label(&gettext("Unknown"), &["ox-chip", "unknown"]);

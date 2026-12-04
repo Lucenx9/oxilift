@@ -123,13 +123,13 @@ fn build_column_view(
     let version = column(&gettext("Version"), Some(100), |e| {
         label(e.version.as_deref().unwrap_or("—"), &["ox-mono"]).upcast()
     });
-    let size = column(&gettext("Size"), Some(72), |e| {
+    let size = column(&gettext("Size"), Some(84), |e| {
         let l = label(&widgets::human_size(e.size), &["ox-mono", "ox-muted"]);
         l.set_xalign(1.0);
         l.upcast()
     });
     let source = column(&gettext("Source"), Some(88), |e| {
-        label(&widgets::source_label(e.source), &["ox-muted", "ox-label"]).upcast()
+        ellipsized(&widgets::source_label(e.source), &["ox-muted", "ox-label"]).upcast()
     });
     let status = column(&gettext("Status"), Some(120), widgets::status_chip);
     let last = column(&gettext("Last used"), Some(84), |e| {
@@ -138,7 +138,7 @@ fn build_column_view(
         } else {
             widgets::relative_time(e.last_used, widgets::now())
         };
-        label(&text, &["ox-subtle", "ox-label"]).upcast()
+        ellipsized(&text, &["ox-subtle", "ox-label"]).upcast()
     });
     let row_emit = emit.clone();
     let actions = column("", Some(68), move |e| row_actions(e, row_emit.clone()));

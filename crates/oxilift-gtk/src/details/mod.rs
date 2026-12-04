@@ -300,7 +300,7 @@ fn tab_scroller(child: &gtk::Box) -> gtk::ScrolledWindow {
 }
 
 fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Label) {
-    let bar = adw::HeaderBar::new();
+    let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
     let back = icon_button("go-previous-symbolic", &gettext("Back to Library"));

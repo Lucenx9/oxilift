@@ -161,3 +161,19 @@ From an external review of the import flow (15 findings), all fixed:
 - The installed app file's integrity isn't re-verified before replacing it.
 - A possible keyboard-focus loss when a row re-renders (reported as plausible) wasn't reproduced; left as is.
 
+
+## Milestone 8 — Polish, accessibility, translations, packaging ✅
+**Works**
+- Packaging: desktop entry and AppStream metainfo (`crates/oxilift-gtk/data/`, both pass `desktop-file-validate` and `appstreamcli validate`), `build-aux/install.sh` (binary, desktop entry, metainfo, icons, compiled translations under a prefix) and `build-aux/appimage.sh` (linuxdeploy + GTK plugin, with zsync update information, D34). Built locally: `dist/Oxilift-0.1.0-x86_64.AppImage` (29 MB) plus `.zsync`; the AppImage started with the demo home and showed the library.
+- CI: a second job validates the desktop entry and metainfo, builds the AppImage on Ubuntu 24.04 and uploads it as an artifact.
+- Translations (D35): `build-aux/update-pot.sh` extracts 381 strings (gettext, `fill`, `plural`, `n_` markers, `pgettext` contexts) into `po/oxilift.pot`; a complete Italian translation (`po/it.po`, passes `msgfmt --check`). Seen in the running app in Italian (Library, Updates). Check errors shown under *Couldn’t check* are mapped from the engine's error kinds to translatable text.
+- Layout fixes found while translating (D36): row subtitles on the Updates page wrap instead of widening the page; the Library's source and last-used cells ellipsize; the search field shrinks to 160 px (natural ≈ 260 px) so the header fits above the 900 px compact breakpoint. Before, English also overflowed between 900 and 958 px, and Italian at 1100 px.
+- Accessibility: icon-only buttons all have accessible names and tooltips (checked); filter chips and status chips use separate strings so languages can inflect them.
+- README screenshots taken from the running app (`docs/screenshots/`, dark and light).
+
+**Not verified / limits**
+- The CI AppImage job hasn't run yet (no push from this session); the same script was run locally on Debian 13. An AppImage built on Debian 13 needs its glibc (2.41); CI's Ubuntu 24.04 build needs glibc 2.39.
+- linuxdeploy and its GTK plugin are downloaded from their `continuous` releases, not pinned.
+- Update failures shown on a row (*Update failed: …*) are still the engine's English text; check errors are translated. Results saved by an earlier English run stay English until the next check.
+- The AppImage hasn't been tried on a desktop with a different icon theme; symbolic icons come from the host's theme.
+- No screen-reader pass with Orca; accessibility was checked in code (names, roles, labels) only.

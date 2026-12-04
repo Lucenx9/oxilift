@@ -246,3 +246,33 @@ it can't be installed as is (wrong architecture, the same file is already
 installed, an error). *Run once* starts the file without adding it.
 *Add AppImage* and *Adopt* are explicit imports and always show the review.
 
+
+## D34 — AppImage with linuxdeploy's GTK plugin, built on Ubuntu 24.04
+Oxilift ships as an AppImage, which it can then manage like any other.
+`build-aux/appimage.sh` installs into an AppDir with the same
+`install.sh` used for a plain install, then runs linuxdeploy with its GTK
+plugin (GTK 4 mode), which bundles GTK, libadwaita and their loaders and
+schemas. CI builds on Ubuntu 24.04, the oldest base with libadwaita 1.5, so
+the AppImage needs glibc 2.39 or newer. The embedded update information
+(`gh-releases-zsync|Lucenx9|oxilift|latest|…`) lets Oxilift, or any
+AppImage updater, update it with zsync. The build tools come from their
+`continuous` releases; pin them before the first release.
+
+## D35 — gettext without a Rust-aware xgettext
+`xgettext` before 0.24 has no Rust mode. Its C lexer reads Rust well enough
+once lifetimes (`'a`, `'static`) are blanked, which `update-pot.sh` does on
+copies that keep line numbers. Keywords: `gettext`, `fill` (format with `{}`
+filled in order, so translations keep placeholder order), `plural`/`ngettext`,
+`n_` (marks strings in tables that are translated later) and `pgettext`
+(context, where one English word needs two translations, e.g. a filter
+"Unmanaged" vs a status "Unmanaged"). Core error messages stay English
+(`thiserror`); the UI maps the error kinds people act on to translatable
+text (`widgets::error_text`, `widgets::update_error_text`).
+
+## D36 — The header's search field can shrink
+The mockup's 260 px search field, the window controls and *Add AppImage*
+needed 742 px in the Library header, so between 900 px (where the compact
+layout starts) and about 960 px the window couldn't fit its content, and
+longer languages overflowed even at 1100 px. The field now has a 160 px
+minimum and grows to its natural ≈ 260 px when there is room, which is
+what the mockup shows at its 1100 px size.

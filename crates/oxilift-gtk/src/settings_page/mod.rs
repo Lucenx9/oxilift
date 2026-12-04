@@ -305,7 +305,7 @@ fn main_area(
     gtk::SearchEntry,
     gtk::Label,
 ) {
-    let bar = adw::HeaderBar::new();
+    let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
     let back = widgets::icon_button("go-previous-symbolic", &gettext("Back"));

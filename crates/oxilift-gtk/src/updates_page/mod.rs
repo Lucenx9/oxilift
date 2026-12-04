@@ -266,7 +266,7 @@ impl UpdatesPage {
 }
 
 fn header() -> (adw::HeaderBar, gtk::Label, gtk::Button, gtk::Button) {
-    let bar = adw::HeaderBar::new();
+    let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
     let title = hbox(10);

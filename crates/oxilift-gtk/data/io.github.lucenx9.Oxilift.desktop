@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Oxilift
+GenericName=AppImage Manager
+Comment=Install, integrate, update and remove AppImages
+Exec=oxilift %F
+Icon=io.github.lucenx9.Oxilift
+Terminal=false
+Categories=System;PackageManager;GTK;
+Keywords=AppImage;apps;install;update;portable;
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;
+StartupNotify=true
+StartupWMClass=io.github.lucenx9.Oxilift

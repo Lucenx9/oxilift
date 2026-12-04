@@ -55,7 +55,9 @@ button.suggested-action { background: @ox_accent; color: #FFFFFF; font-weight: 5
 button.destructive-action { background: @ox_danger_fill; color: #FFFFFF; font-weight: 500; }
 button:active { transform: scale(0.97); transition: transform 100ms cubic-bezier(0.2, 0, 0, 1); }
 entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
-.ox-search { min-width: 260px; }
+/* Natural width ~260px (mockup, max-width-chars in chrome.rs); shrinks to
+   160px so the header fits just above the 900px compact breakpoint. */
+.ox-search { min-width: 160px; }
 .ox-kbd {
   font-family: monospace; font-size: 10px; color: @ox_text_subtle;
   border: 1px solid @ox_border_strong; border-radius: 4px; padding: 0 5px;

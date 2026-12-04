@@ -8,9 +8,20 @@
 Oxilift is a fast, lightweight, native AppImage manager for Linux, written in Rust.
 It installs, integrates, updates and removes AppImages — a modern alternative to Gear Lever and AppImageLauncher.
 
-> **Status:** in development — see [`docs/PROGRESS.md`](docs/PROGRESS.md). Milestones 1–7 (inspection, library, desktop integration, app shell, Library, Details, Import, Updates and Settings screens, notifications, shortcuts) are done; polish, accessibility, translations and packaging are next.
+> **Status:** all eight milestones are done (see [`docs/PROGRESS.md`](docs/PROGRESS.md), which also lists what wasn't verified). Not yet released.
 
-## Features (planned)
+<p align="center">
+  <img src="docs/screenshots/library-dark.png" width="49%" alt="Library, dark">
+  <img src="docs/screenshots/import-light.png" width="49%" alt="Reviewing an AppImage before installing it, light">
+</p>
+<p align="center">
+  <img src="docs/screenshots/updates-dark.png" width="49%" alt="Updates, dark">
+  <img src="docs/screenshots/details-dark.png" width="49%" alt="App details, dark">
+</p>
+
+<sub>Screenshots from the running app with a demo library.</sub>
+
+## Features
 
 - **Library** of installed AppImages with search, filters, list and grid views, and drag-and-drop install.
 - **Clear management state**: integrated, update available, or unmanaged (found but not integrated).
@@ -18,7 +29,7 @@ It installs, integrates, updates and removes AppImages — a modern alternative 
 - **Updates** from embedded update info (GitHub Releases, zsync delta updates), with batch updates, staging while the app runs, checksum verification and history.
 - **Honest sources**: apps that update themselves, or have no known source, are shown as such — with a detected match when one exists.
 - **Rollback** to kept previous versions.
-- **Import inspection**: type, arch, glibc, checksum, signature, before anything is copied.
+- **Import inspection**: type, arch, glibc, SHA-256, whether it is signed — before anything is copied, and without running it.
 - **Launch options**: arguments and environment variables per app.
 - **Clean removal** with itemized cleanup.
 
@@ -26,6 +37,10 @@ It installs, integrates, updates and removes AppImages — a modern alternative 
 
 ```
 assets/icons/        App icon (full, small sizes, symbolic) as SVG + PNG
+build-aux/           install.sh, appimage.sh, update-pot.sh
+crates/oxilift-core/ All logic: inspection, library, integration, updates (no GTK)
+crates/oxilift-gtk/  The GTK 4 / libadwaita app; data/ holds CSS, icons, desktop entry, metainfo
+po/                  Translations
 design/canvas/       Mockup source: one .dc.html per screen + canvas.json
 design/tokens/       tokens.json (source of truth), Theme.qml, oxilift.css
 docs/DESIGN.md       Screen-by-screen spec, interaction rules, toolkit mapping
@@ -38,12 +53,27 @@ Read [`docs/DESIGN.md`](docs/DESIGN.md) first.
 
 The `.dc.html` files in `design/canvas` are the mockup sources from the Claude design canvas. They use its runtime, so open them on the canvas rather than directly in a browser.
 
+## Installing
+
+Download `Oxilift-<version>-x86_64.AppImage` from the CI artifacts (or a release), make it executable and run it. It needs glibc 2.39 or newer (Ubuntu 24.04 and later).
+
+From source, into `~/.local` (binary, desktop entry, metainfo, icons, translations):
+
+```sh
+sudo apt install libgtk-4-dev libadwaita-1-dev gettext   # Debian/Ubuntu
+build-aux/install.sh            # or: build-aux/install.sh /usr/local
+```
+
 ## Building
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev   # Debian/Ubuntu
 cargo test --workspace
 cargo run -p oxilift-gtk
+build-aux/appimage.sh           # dist/Oxilift-<version>-x86_64.AppImage (+ .zsync)
 ```
+
+## Translations
+
+Strings are extracted with `build-aux/update-pot.sh` into `po/oxilift.pot`. To start a language, copy it to `po/<lang>.po` and add the code to `po/LINGUAS`; to refresh one, run `msgmerge -U po/<lang>.po po/oxilift.pot`. Italian is included. To try a translation from a build folder: `msgfmt -o target/locale/it/LC_MESSAGES/oxilift.mo po/it.po` and run with `LANGUAGE=it OXILIFT_LOCALEDIR=target/locale`.
 
 Rust stable, GTK 4 + libadwaita ≥ 1.5. `crates/oxilift-core` holds all logic (no GTK); `crates/oxilift-gtk` is the UI. Decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).

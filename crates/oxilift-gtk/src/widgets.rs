@@ -18,6 +18,15 @@ pub fn icon_button(icon: &str, label: &str) -> gtk::Button {
     b
 }
 
+/// A header bar whose title sits at the start (as in the mockups). Loose
+/// centering keeps its minimum width the sum of its parts, not twice the
+/// wider side.
+pub fn header_bar() -> adw::HeaderBar {
+    let bar = adw::HeaderBar::new();
+    bar.set_centering_policy(adw::CenteringPolicy::Loose);
+    bar
+}
+
 pub fn label(text: &str, classes: &[&str]) -> gtk::Label {
     let l = gtk::Label::new(Some(text));
     l.set_xalign(0.0);
@@ -244,6 +253,36 @@ pub fn error_text(e: &anyhow::Error) -> String {
             &[name],
         ),
         _ => format!("{e:#}"),
+    }
+}
+
+/// A check error in the user's language, for the *Couldn’t check* list.
+pub fn update_error_text(e: &oxilift_core::updates::UpdateError) -> String {
+    use oxilift_core::updates::UpdateError as E;
+    let host = |r: &reqwest::Error| r.url().and_then(|u| u.host_str()).map(str::to_owned);
+    match e {
+        E::SelfUpdating => gettext("This app updates itself."),
+        E::UnknownSource => gettext("No supported update source."),
+        E::NoAsset(pattern) => fill("The latest release has no file matching {}.", &[pattern]),
+        E::NoChecksum => gettext("The publisher lists no SHA-256 checksum."),
+        E::ChecksumMismatch { .. } => {
+            gettext("The download doesn’t match the publisher’s checksum; it was discarded.")
+        }
+        E::SizeMismatch { .. } => gettext("The download has the wrong size; it was discarded."),
+        E::HttpTimeout(r) => match host(r) {
+            Some(h) => fill("{} didn’t answer in time.", &[&h]),
+            None => gettext("The server didn’t answer in time."),
+        },
+        E::Http(r) => match (r.status(), host(r)) {
+            (Some(status), Some(h)) => fill("{} answered {}.", &[&h, status.as_str()]),
+            (None, Some(h)) => fill("Couldn’t reach {}.", &[&h]),
+            _ => gettext("Couldn’t reach the server."),
+        },
+        E::AppChanged(_) | E::SourceChanged(_) => {
+            gettext("The app changed since the check; check again.")
+        }
+        E::Cancelled => gettext("Cancelled."),
+        other => other.to_string(),
     }
 }
 

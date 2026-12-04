@@ -572,7 +572,8 @@ impl Found {
             }
             Ok(CheckOutcome::UpToDate) => {}
             Err(e) => {
-                self.failures.insert(id, e.to_string());
+                self.failures
+                    .insert(id, crate::widgets::update_error_text(&e));
             }
         }
     }

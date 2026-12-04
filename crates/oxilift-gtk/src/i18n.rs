@@ -1,6 +1,6 @@
 //! gettext setup. Every user-visible string goes through `gettext`.
 
-pub use gettextrs::{gettext, ngettext};
+pub use gettextrs::{gettext, ngettext, pgettext};
 
 pub const DOMAIN: &str = "oxilift";
 
@@ -16,6 +16,12 @@ pub fn init() {
     let _ = gettextrs::bindtextdomain(DOMAIN, dir);
     let _ = gettextrs::bind_textdomain_codeset(DOMAIN, "UTF-8");
     let _ = gettextrs::textdomain(DOMAIN);
+}
+
+/// Marks a string for translation where it is defined; translate it with
+/// `gettext` where it is shown.
+pub const fn n_(s: &'static str) -> &'static str {
+    s
 }
 
 /// `ngettext` with `{n}` replaced by the count.

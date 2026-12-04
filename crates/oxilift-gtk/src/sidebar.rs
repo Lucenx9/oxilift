@@ -7,7 +7,7 @@ use adw::prelude::*;
 use gtk::glib;
 
 use crate::backend::{Snapshot, SourceKind};
-use crate::i18n::{fill, gettext, plural};
+use crate::i18n::{fill, gettext, n_, plural};
 use crate::widgets::{hbox, icon_button, label, vbox};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,9 +45,9 @@ pub struct Sidebar {
 }
 
 const NAV: [(Page, &str, &str); 3] = [
-    (Page::Library, "view-grid-symbolic", "Library"),
-    (Page::Updates, "oxilift-updates-symbolic", "Updates"),
-    (Page::Import, "oxilift-import-symbolic", "Import"),
+    (Page::Library, "view-grid-symbolic", n_("Library")),
+    (Page::Updates, "oxilift-updates-symbolic", n_("Updates")),
+    (Page::Import, "oxilift-import-symbolic", n_("Import")),
 ];
 
 impl Sidebar {
@@ -312,7 +312,7 @@ fn build_rail(
     for (page, icon, text) in
         NAV.iter()
             .copied()
-            .chain([(Page::Settings, "emblem-system-symbolic", "Settings")])
+            .chain([(Page::Settings, "emblem-system-symbolic", n_("Settings"))])
     {
         let b = icon_button(icon, &gettext(text));
         b.set_halign(gtk::Align::Center);

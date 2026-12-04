@@ -8,7 +8,7 @@ use gtk::{gio, glib};
 use oxilift_core::config::LibraryView;
 
 use super::{Action, BuildArgs, Emit, Filter, LibraryPage, Sort};
-use crate::i18n::{fill, gettext};
+use crate::i18n::{fill, gettext, pgettext};
 use crate::widgets::{hbox, icon_button, label};
 
 pub(super) struct Header {
@@ -27,7 +27,7 @@ pub(super) struct Header {
 }
 
 pub(super) fn header(emit: &Emit) -> Header {
-    let bar = adw::HeaderBar::new();
+    let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
     let count_label = label("", &["ox-subtle", "ox-label"]);
@@ -62,6 +62,7 @@ pub(super) fn header(emit: &Emit) -> Header {
     search.set_placeholder_text(Some(&gettext("Search apps")));
     search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
     search.add_css_class("ox-search");
+    search.set_max_width_chars(30);
     search.set_valign(gtk::Align::Center);
     let kbd = label("Ctrl K", &["ox-kbd"]);
     kbd.set_valign(gtk::Align::Center);
@@ -148,9 +149,10 @@ pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
     let segmented = segmented_group(&gettext("Filter"));
     let chips: Vec<_> = [
         (Filter::All, gettext("All")),
-        (Filter::Integrated, gettext("Integrated")),
+        // TRANSLATORS: a filter over apps; plural where the language agrees.
+        (Filter::Integrated, pgettext("filter", "Integrated")),
         (Filter::Updates, gettext("Updates")),
-        (Filter::Unmanaged, gettext("Unmanaged")),
+        (Filter::Unmanaged, pgettext("filter", "Unmanaged")),
     ]
     .into_iter()
     .map(|(f, text)| filter_chip(f, &text, a))

@@ -10,7 +10,7 @@ use gtk::{gio, glib};
 use oxilift_core::config::LibraryView;
 
 use crate::backend::{Entry, Snapshot, Status};
-use crate::i18n::{fill, gettext, plural};
+use crate::i18n::{fill, gettext, n_, plural};
 use crate::widgets::vbox;
 
 mod chrome;
@@ -36,10 +36,14 @@ pub enum Sort {
 
 impl Sort {
     const ALL: [(Sort, &'static str, &'static str); 4] = [
-        (Sort::RecentlyUsed, "recent", "Recently used"),
-        (Sort::Name, "name", "Name"),
-        (Sort::Size, "size", "Size"),
-        (Sort::RecentlyInstalled, "installed", "Recently installed"),
+        (Sort::RecentlyUsed, "recent", n_("Recently used")),
+        (Sort::Name, "name", n_("Name")),
+        (Sort::Size, "size", n_("Size")),
+        (
+            Sort::RecentlyInstalled,
+            "installed",
+            n_("Recently installed"),
+        ),
     ];
 
     fn from_id(id: &str) -> Self {
