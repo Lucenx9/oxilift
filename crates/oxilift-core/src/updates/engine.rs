@@ -11,7 +11,7 @@ use tokio::sync::{mpsc, watch, Notify, OwnedSemaphorePermit, Semaphore};
 use super::{
     client::InstalledIdentity,
     download::{self, Transfer},
-    Available, Checksum, Client, UpdateError,
+    Available, Checksum, Client, FailureReason, UpdateError, UpdateFailure,
 };
 use crate::appimage::{self, AppImageInfo};
 use crate::config::{Config, UpdatePolicy};
@@ -29,7 +29,7 @@ pub enum JobState {
     AwaitingApproval,
     Staged,
     Installed,
-    Failed(String),
+    Failed(UpdateFailure),
     Cancelled,
 }
 
@@ -88,6 +88,8 @@ pub struct HistoryEntry {
     pub bytes_downloaded: u64,
     pub delta: bool,
     pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureReason>,
 }
 
 #[derive(Debug, Clone)]
@@ -315,6 +317,7 @@ impl Inner {
                     bytes_downloaded: 0,
                     delta: false,
                     note: String::new(),
+                    failure: None,
                 };
                 let result = self.update(job, &available, &mut entry).await;
                 (entry, result)
@@ -337,7 +340,12 @@ impl Inner {
             Err(error) => {
                 tracing::warn!(app_id = %job.app_id, %error, "update failed");
                 entry.note = error.to_string();
-                JobState::Failed(entry.note.clone())
+                let reason = error.failure_reason();
+                entry.failure = Some(reason);
+                JobState::Failed(UpdateFailure {
+                    reason,
+                    detail: entry.note.clone(),
+                })
             }
         };
         entry.at = fsutil::now();

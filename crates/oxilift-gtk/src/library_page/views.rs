@@ -27,13 +27,14 @@ pub(super) fn states(
 ) -> States {
     let (column_view, compact_columns) = build_column_view(selection, emit.clone());
     let grid = build_grid(selection, emit.clone());
-    let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak);
+    let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak.clone());
     let (loading, loading_label) = build_loading();
     let (error, error_label) = build_error(emit.clone());
-    let (no_results_box, no_results) = build_no_results(emit.clone());
+    let (no_results_box, no_results) = build_no_results(weak);
 
     let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_hhomogeneous(false);
+    stack.set_vhomogeneous(false);
     stack.set_transition_duration(120);
     stack.add_named(&scrolled(&column_view), Some("list"));
     stack.add_named(&scrolled(&grid), Some("grid"));
@@ -60,17 +61,27 @@ fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     scroll
 }
 
-fn build_no_results(emit: Emit) -> (gtk::Box, gtk::Label) {
-    let text = label("", &["ox-muted"]);
+fn build_no_results(weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label) {
+    let text = widgets::wrapped("", &["ox-muted"]);
     text.set_halign(gtk::Align::Center);
+    text.set_justify(gtk::Justification::Center);
+    text.set_max_width_chars(55);
+    text.set_lines(2);
+    text.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let b = vbox(10);
+    b.set_margin_start(20);
+    b.set_margin_end(20);
     b.set_valign(gtk::Align::Center);
     b.append(&text);
-    let import = gtk::Button::with_label(&gettext("Import an AppImage"));
-    import.add_css_class("flat");
-    import.set_halign(gtk::Align::Center);
-    import.connect_clicked(move |_| emit(Action::Add));
-    b.append(&import);
+    let reset = gtk::Button::with_label(&gettext("Clear search and filters"));
+    reset.add_css_class("flat");
+    reset.set_halign(gtk::Align::Center);
+    reset.connect_clicked(move |_| {
+        if let Some(page) = weak.upgrade() {
+            page.reset_filters();
+        }
+    });
+    b.append(&reset);
     (b, text)
 }
 
@@ -121,7 +132,7 @@ fn build_column_view(
         row.upcast()
     });
     let version = column(&gettext("Version"), Some(100), |e| {
-        label(e.version.as_deref().unwrap_or("—"), &["ox-mono"]).upcast()
+        ellipsized(e.version.as_deref().unwrap_or("—"), &["ox-mono"]).upcast()
     });
     let size = column(&gettext("Size"), Some(84), |e| {
         let l = label(&widgets::human_size(e.size), &["ox-mono", "ox-muted"]);
@@ -193,16 +204,10 @@ fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
         item.set_child(card.as_ref());
     });
     let grid = gtk::GridView::new(Some(selection.clone()), Some(factory));
-    // Cards have their own Launch button; activating a card opens details
-    // (unmanaged files have none, so they launch).
     let sel = selection.clone();
     grid.connect_activate(move |_, pos| {
         if let Some(e) = sel.item(pos).and_then(|o| entry_of(&o)) {
-            emit(if e.record.is_some() {
-                Action::Details(e)
-            } else {
-                Action::Launch(e)
-            });
+            emit(Action::Launch(e));
         }
     });
     grid.add_css_class("ox-grid");
@@ -220,16 +225,10 @@ fn grid_card(e: &Entry, emit: Emit) -> gtk::Widget {
     let top = hbox(0);
     let tile = widgets::app_tile(&e.name, e.icon.as_deref(), 40);
     top.append(&tile);
-    let launch = icon_button(
-        "media-playback-start-symbolic",
-        &fill("Launch {}", &[&e.name]),
-    );
-    launch.set_valign(gtk::Align::Start);
-    launch.set_hexpand(true);
-    launch.set_halign(gtk::Align::End);
-    let entry = e.clone();
-    launch.connect_clicked(move |_| emit(Action::Launch(entry.clone())));
-    top.append(&launch);
+    let actions = row_actions(e, emit);
+    actions.set_valign(gtk::Align::Start);
+    actions.set_hexpand(true);
+    top.append(&actions);
     card.append(&top);
     let text = vbox(2);
     text.add_css_class("ox-card-text");

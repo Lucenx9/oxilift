@@ -44,6 +44,13 @@ pub fn ellipsized(text: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
+pub fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
+    let l = label(text, classes);
+    l.set_wrap(true);
+    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    l
+}
+
 pub fn hbox(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Horizontal, spacing)
 }
@@ -134,7 +141,7 @@ fn tint_index(name: &str) -> usize {
 /// Status chip; never color-only (always text, plus a dot or an arrow).
 pub fn status_chip(entry: &Entry) -> gtk::Widget {
     if let Some(next) = &entry.update {
-        let chip = label(
+        let chip = ellipsized(
             &format!("↑ {next}"),
             &["ox-chip", "update", "ox-mono-small"],
         );
@@ -283,6 +290,25 @@ pub fn update_error_text(e: &oxilift_core::updates::UpdateError) -> String {
         }
         E::Cancelled => gettext("Cancelled."),
         other => other.to_string(),
+    }
+}
+
+pub fn update_failure_text(reason: oxilift_core::updates::FailureReason) -> String {
+    use oxilift_core::updates::FailureReason as F;
+    match reason {
+        F::NoChecksum => gettext("The publisher lists no SHA-256 checksum."),
+        F::ChecksumMismatch => {
+            gettext("The download doesn’t match the publisher’s checksum; it was discarded.")
+        }
+        F::SizeMismatch => gettext("The download has the wrong size; it was discarded."),
+        F::ImageTooLarge => gettext("The AppImage is too large to download."),
+        F::WrongApp => gettext("The download is for a different app."),
+        F::WrongArchitecture => gettext("The download is for a different architecture."),
+        F::AppChanged => gettext("The app changed since the check; check again."),
+        F::Network => gettext("Couldn’t reach the server."),
+        F::Timeout => gettext("The server didn’t answer in time."),
+        F::InvalidDownload => gettext("The publisher’s update file could not be read."),
+        F::Other => gettext("See the log for details."),
     }
 }
 

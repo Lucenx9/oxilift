@@ -30,8 +30,7 @@ pub struct Ui {
     /// The main split, or Settings with its own sidebar.
     shell: gtk::Stack,
     stack: gtk::Stack,
-    /// The page Settings goes back to.
-    last_page: std::cell::Cell<Page>,
+    settings_return_focus: glib::WeakRef<gtk::Widget>,
     /// Timers and monitors are set up once, on the first `present`.
     started: std::cell::Cell<bool>,
     settings: Rc<SettingsPage>,
@@ -62,24 +61,23 @@ impl Ui {
             let settings =
                 SettingsPage::new(backend.clone(), forward(weak, |ui, a| ui.on_settings(a)));
             let stack = gtk::Stack::new();
+            stack.set_hhomogeneous(false);
+            stack.set_vhomogeneous(false);
             stack.set_hexpand(true);
             stack.add_named(&library.widget(), Some("library"));
             stack.add_named(&details.widget(), Some("details"));
             stack.add_named(&import.widget(), Some("import"));
             stack.add_named(&updates.widget(), Some("updates"));
 
-            let window = adw::ApplicationWindow::new(app);
-            window.add_css_class("oxilift");
-            window.set_title(Some("Oxilift"));
-            window.set_icon_name(Some(crate::APP_ID));
-            window.set_default_size(1100, 750);
-            window.set_size_request(640, 480);
+            let window = build_window(app);
 
             let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             split.append(&sidebar.root);
             split.append(&sidebar.rail);
             split.append(&stack);
             let shell = gtk::Stack::new();
+            shell.set_hhomogeneous(false);
+            shell.set_vhomogeneous(false);
             shell.add_named(&split, Some("main"));
             shell.add_named(&settings.widget(), Some("settings"));
             let overlay = gtk::Overlay::new();
@@ -95,7 +93,7 @@ impl Ui {
                 toasts,
                 shell,
                 stack,
-                last_page: std::cell::Cell::new(Page::Library),
+                settings_return_focus: glib::WeakRef::new(),
                 started: std::cell::Cell::new(false),
                 settings,
                 sidebar,
@@ -175,12 +173,16 @@ impl Ui {
             Page::Updates => "updates",
             Page::Import => "import",
             Page::Settings => {
+                if self.shell.visible_child_name().as_deref() != Some("settings") {
+                    self.settings_return_focus
+                        .set(gtk::prelude::RootExt::focus(&self.window).as_ref());
+                }
                 self.shell.set_visible_child_name("settings");
                 self.settings.focus();
                 return;
             }
         };
-        self.last_page.set(page);
+        self.settings_return_focus.set(None);
         self.shell.set_visible_child_name("main");
         self.stack.set_visible_child_name(name);
         self.details.forget();
@@ -237,6 +239,7 @@ impl Ui {
             self.library.add_compact_setters(bp);
         }
         self.details.add_narrow_setters(&narrow);
+        self.settings.add_narrow_setters(&narrow);
         self.updates.add_narrow_setters(&narrow);
         self.window.add_breakpoint(compact);
         self.window.add_breakpoint(narrow);
@@ -244,7 +247,17 @@ impl Ui {
 
     fn on_settings(self: &Rc<Self>, action: SettingsAction) {
         match action {
-            SettingsAction::Back => self.navigate(self.last_page.get()),
+            SettingsAction::Back => {
+                self.shell.set_visible_child_name("main");
+                if let Some(focus) = self
+                    .settings_return_focus
+                    .upgrade()
+                    .filter(|w| w.is_mapped())
+                {
+                    focus.grab_focus();
+                }
+                self.settings_return_focus.set(None);
+            }
             SettingsAction::Saved => {}
             SettingsAction::Reload => {
                 self.reload();
@@ -293,7 +306,9 @@ impl Ui {
                 self.details.show(entry);
             }
             None if self.stack.visible_child_name().as_deref() == Some("details") => {
-                self.navigate(Page::Library);
+                self.details.forget();
+                self.stack.set_visible_child_name("library");
+                self.sidebar.select(Page::Library);
             }
             None => {}
         }
@@ -722,6 +737,16 @@ impl Ui {
         });
         self.window.add_controller(target);
     }
+}
+
+fn build_window(app: &adw::Application) -> adw::ApplicationWindow {
+    let window = adw::ApplicationWindow::new(app);
+    window.add_css_class("oxilift");
+    window.set_title(Some("Oxilift"));
+    window.set_icon_name(Some(crate::APP_ID));
+    window.set_default_size(1100, 750);
+    window.set_size_request(640, 480);
+    window
 }
 
 /// A screen's action callback that reaches the window without keeping it

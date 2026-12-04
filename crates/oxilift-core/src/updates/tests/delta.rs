@@ -62,7 +62,7 @@ async fn full_retry_verifies_sha1_learned_from_control() {
     });
     updater.enqueue(update);
     assert!(
-        matches!(terminal(&mut events).await, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.detail.starts_with("checksum mismatch:"))
     );
     assert_eq!(sample.harness.app(), sample.old);
 }
@@ -84,7 +84,7 @@ async fn oversized_zsync_image_is_rejected_before_fetching_payload() {
     let (updater, mut events) = sample.updater();
     updater.enqueue(update);
     assert!(
-        matches!(terminal(&mut events).await, JobState::Failed(message) if message.contains("update limit"))
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.detail.contains("update limit"))
     );
     assert_eq!(sample.server.requests(), ["/update.zsync"]);
     assert_eq!(sample.harness.app(), sample.old);
@@ -115,7 +115,7 @@ async fn verifies_published_checksum_even_when_reconstructed_sha1_matches() {
     updater.enqueue(update);
     let outcome = terminal(&mut events).await;
     assert!(
-        matches!(outcome, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+        matches!(outcome, JobState::Failed(message) if message.detail.starts_with("checksum mismatch:"))
     );
     assert!(!updater.history()[0].ok);
     assert_eq!(
@@ -212,7 +212,7 @@ async fn delta_progress(events: &mut mpsc::UnboundedReceiver<UpdateEvent>) -> u6
             UpdateEvent::State {
                 state: JobState::Failed(error),
                 ..
-            } => panic!("{error}"),
+            } => panic!("{}", error.detail),
             _ => {}
         }
     }

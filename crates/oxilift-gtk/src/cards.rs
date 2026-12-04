@@ -4,7 +4,7 @@
 use adw::prelude::*;
 
 use crate::i18n::{fill, gettext, plural};
-use crate::widgets::{hbox, label, vbox};
+use crate::widgets::{hbox, label, vbox, wrapped};
 
 /// A card. `divided` puts a rule under the header (list-style cards).
 /// Returns the card and the body to fill.
@@ -16,7 +16,7 @@ pub fn panel(title: &str, trailing: Option<&gtk::Widget>, divided: bool) -> (gtk
     if divided {
         header.add_css_class("divided");
     }
-    let t = label(title, &["ox-section-title"]);
+    let t = wrapped(title, &["ox-section-title"]);
     t.set_hexpand(true);
     header.append(&t);
     if let Some(w) = trailing {
@@ -34,7 +34,7 @@ pub fn panel(title: &str, trailing: Option<&gtk::Widget>, divided: bool) -> (gtk
 
 /// Header caption on the right of a card title.
 pub fn caption(text: &str) -> gtk::Widget {
-    label(text, &["ox-mono-small", "ox-subtle"]).upcast()
+    wrapped(text, &["ox-mono-small", "ox-subtle"]).upcast()
 }
 
 /// Preference row: title (+ optional mono subtitle) on the left, control right.
@@ -48,6 +48,10 @@ pub fn pref_row(
     let text = vbox(1);
     text.set_valign(gtk::Align::Center);
     text.set_hexpand(true);
+    if let Some(title) = title.downcast_ref::<gtk::Label>() {
+        title.set_wrap(true);
+        title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    }
     text.append(title);
     if let Some(s) = subtitle {
         text.append(&crate::widgets::ellipsized(
@@ -71,6 +75,8 @@ pub fn kv_grid(rows: Vec<(String, gtk::Widget)>) -> gtk::Grid {
         let row = i32::try_from(i).unwrap_or(i32::MAX);
         let k = label(&key, &["ox-subtle"]);
         k.set_size_request(92, -1);
+        k.set_wrap(true);
+        k.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         k.set_valign(gtk::Align::Start);
         grid.attach(&k, 0, row, 1, 1);
         value.set_hexpand(true);
@@ -101,7 +107,7 @@ pub fn status_line(icon: &str, text: &str, class: &str) -> gtk::Widget {
     let image = gtk::Image::from_icon_name(icon);
     image.set_accessible_role(gtk::AccessibleRole::Presentation);
     b.append(&image);
-    b.append(&gtk::Label::new(Some(text)));
+    b.append(&wrapped(text, &[]));
     b.upcast()
 }
 

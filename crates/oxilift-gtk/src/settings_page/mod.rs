@@ -173,6 +173,10 @@ impl SettingsPage {
         bp.add_setter(&self.back, "visible", Some(&true.to_value()));
     }
 
+    pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
+        bp.add_setter(&self.flow, "max-children-per-line", Some(&1u32.to_value()));
+    }
+
     fn connect(self: &Rc<Self>, search: &gtk::SearchEntry) {
         let weak = Rc::downgrade(self);
         self.nav.connect_row_activated(move |_, row| {
@@ -321,13 +325,14 @@ fn main_area(
     search.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Search settings",
     ))]);
-    search.set_width_request(220);
+    search.set_width_chars(10);
+    search.set_max_width_chars(25);
     search.set_valign(gtk::Align::Center);
     bar.pack_end(&search);
 
     let content = vbox(0);
     content.add_css_class("ox-settings-main");
-    let no_match = label("", &["ox-muted"]);
+    let no_match = widgets::wrapped("", &["ox-muted"]);
     no_match.set_visible(false);
     no_match.set_halign(gtk::Align::Center);
     no_match.set_margin_top(40);

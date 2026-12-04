@@ -8,7 +8,7 @@ use gtk::glib;
 
 use crate::backend::{Snapshot, SourceKind};
 use crate::i18n::{fill, gettext, n_, plural};
-use crate::widgets::{hbox, icon_button, label, vbox};
+use crate::widgets::{self, hbox, icon_button, label, vbox};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -178,6 +178,7 @@ impl Sidebar {
             let name = label(&display(dir), &["ox-mono"]);
             name.set_hexpand(true);
             name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            name.set_max_width_chars(17);
             b.append(&name);
             b.append(&label(&n.to_string(), &["ox-mono-small", "ox-subtle"]));
             row.set_child(Some(&b));
@@ -215,7 +216,7 @@ impl Sidebar {
             d.add_css_class(dot);
             d.set_valign(gtk::Align::Center);
             row.append(&d);
-            let l = label(&text, &["ox-label", "ox-muted"]);
+            let l = widgets::wrapped(&text, &["ox-label", "ox-muted"]);
             l.set_hexpand(true);
             row.append(&l);
             row.append(&label(&n.to_string(), &["ox-mono-small", "ox-subtle"]));
@@ -392,7 +393,8 @@ struct QueueCard {
     root: gtk::Box,
     count: gtk::Label,
     bar: gtk::ProgressBar,
-    detail: gtk::Label,
+    amount: gtk::Label,
+    speed: gtk::Label,
     has_jobs: std::cell::Cell<bool>,
 }
 
@@ -415,16 +417,18 @@ impl QueueCard {
         let bar = gtk::ProgressBar::new();
         bar.add_css_class("ox-progress");
         root.append(&bar);
-        let detail = label("", &["ox-mono-small", "ox-subtle"]);
-        detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        // Fills the card without widening the 216 px sidebar.
-        detail.set_max_width_chars(1);
+        let amount = widgets::wrapped("", &["ox-mono-small", "ox-subtle"]);
+        let speed = widgets::wrapped("", &["ox-mono-small", "ox-subtle"]);
+        let detail = vbox(2);
+        detail.append(&amount);
+        detail.append(&speed);
         root.append(&detail);
         Self {
             root,
             count,
             bar,
-            detail,
+            amount,
+            speed,
             has_jobs: std::cell::Cell::new(false),
         }
     }
@@ -445,12 +449,10 @@ impl QueueCard {
         };
         self.bar.set_fraction(fraction.clamp(0.0, 1.0));
         let human = crate::widgets::human_size;
-        self.detail.set_text(&format!(
-            "{} / {} · {}/s",
-            human(q.downloaded),
-            human(q.size),
-            human(q.bytes_per_sec)
-        ));
+        self.amount
+            .set_text(&format!("{} / {}", human(q.downloaded), human(q.size)));
+        self.speed
+            .set_text(&fill("{}/s", &[&human(q.bytes_per_sec)]));
     }
 }
 

@@ -76,7 +76,7 @@ fn versions(pending: &Pending, entry: &Entry) -> gtk::Widget {
         .unwrap_or_else(|| "—".into());
     let line = hbox(0);
     line.add_css_class("ox-version-change");
-    let part = |text: &str, classes: &[&str]| line.append(&label(text, classes));
+    let part = |text: &str, classes: &[&str]| line.append(&ellipsized(text, classes));
     part(&from, &["ox-mono-small", "ox-muted"]);
     if let Some(to) = a.and_then(|a| a.new_version.as_deref()) {
         part(" → ", &["ox-mono-small", "ox-subtle"]);
@@ -111,7 +111,7 @@ pub(super) fn available(
 
     let bar = gtk::ProgressBar::new();
     bar.add_css_class("ox-progress");
-    let amount = label("", &["ox-mono-small", "ox-subtle"]);
+    let amount = widgets::wrapped("", &["ox-mono-small", "ox-subtle"]);
     amount.set_hexpand(true);
     let eta = label("", &["ox-mono-small", "ox-subtle"]);
     let live = Live { bar, amount, eta };
@@ -229,11 +229,10 @@ fn note(entry: &Entry, pending: &Pending) -> Option<gtk::Widget> {
             gettext("Downloaded and verified. Install when you’re ready.")
         }
         JobState::AwaitingApproval => gettext("Downloaded. Install when you’re ready."),
-        JobState::Failed(why) => fill("Update failed: {}", &[why]),
+        JobState::Failed(failure) => fill("Update failed: {}", &[&widgets::update_failure_text(failure.reason)]),
         _ => return None,
     };
-    let l = label(&text, &["ox-muted", "ox-label", "ox-update-note"]);
-    l.set_wrap(true);
+    let l = widgets::wrapped(&text, &["ox-muted", "ox-label", "ox-update-note"]);
     Some(l.upcast())
 }
 

@@ -1,7 +1,7 @@
 //! Right pane: what was updated, newest first.
 
 use adw::prelude::*;
-use oxilift_core::updates::HistoryEntry;
+use oxilift_core::updates::{FailureReason, HistoryEntry};
 
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, label, vbox};
@@ -51,6 +51,8 @@ fn item(h: &HistoryEntry, name: &str, now: u64) -> gtk::Widget {
     row.add_css_class("ox-history-item");
     let (icon, class, outcome) = if h.ok {
         ("object-select-symbolic", "ox-ok", gettext("Updated"))
+    } else if h.note == "cancelled" {
+        ("window-close-symbolic", "ox-muted", gettext("Cancelled."))
     } else {
         ("window-close-symbolic", "ox-error-text", gettext("Failed"))
     };
@@ -71,11 +73,9 @@ fn item(h: &HistoryEntry, name: &str, now: u64) -> gtk::Widget {
             &[&widgets::human_size(h.bytes_downloaded)],
         ));
     }
-    text.append(&label(&change, &["ox-mono-small", "ox-muted"]));
-    if !h.note.is_empty() {
-        let note = label(&h.note, &["ox-label", "ox-subtle"]);
-        note.set_wrap(true);
-        text.append(&note);
+    text.append(&widgets::wrapped(&change, &["ox-mono-small", "ox-muted"]));
+    if let Some(note) = history_note(h) {
+        text.append(&widgets::wrapped(&note, &["ox-label", "ox-subtle"]));
     }
     row.append(&text);
     let when = label(
@@ -85,4 +85,18 @@ fn item(h: &HistoryEntry, name: &str, now: u64) -> gtk::Widget {
     when.set_valign(gtk::Align::Start);
     row.append(&when);
     row.upcast()
+}
+
+fn history_note(entry: &HistoryEntry) -> Option<String> {
+    if let Some(reason) = entry.failure {
+        return Some(widgets::update_failure_text(reason));
+    }
+    match entry.note.as_str() {
+        "" | "cancelled" => None,
+        "unverified" => Some(gettext("Not verified")),
+        "no published SHA-256 checksum" => {
+            Some(widgets::update_failure_text(FailureReason::NoChecksum))
+        }
+        _ => Some(entry.note.clone()),
+    }
 }

@@ -92,7 +92,21 @@ pub(super) fn view(
     });
     let usage = (info.size, subject.inspected.free);
     page.append(&footer(usage, &primary, handlers));
-    (page.upcast(), primary)
+    let adaptive = adw::BreakpointBin::new();
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        720.0,
+        adw::LengthUnit::Sp,
+    ));
+    narrow.add_setter(
+        &columns,
+        "orientation",
+        Some(&gtk::Orientation::Vertical.to_value()),
+    );
+    narrow.add_setter(&columns, "homogeneous", Some(&false.to_value()));
+    adaptive.set_child(Some(&page));
+    adaptive.add_breakpoint(narrow);
+    (adaptive.upcast(), primary)
 }
 
 fn file_card(
@@ -370,7 +384,7 @@ fn install_mode(backend: &Backend, subject: &Subject) -> ModeChoice {
     if subject.path.parent() == Some(backend.apps_dir().as_path()) {
         return ModeChoice::InPlace;
     }
-    let move_button = gtk::CheckButton::with_label(&gettext("Move file"));
+    let move_button = mode_button(&gettext("Move file"));
     move_button.set_active(backend.config.borrow().storage.move_on_import);
     ModeChoice::MoveOrCopy(move_button)
 }
@@ -410,7 +424,7 @@ fn location_card(
             body.append(&note);
         }
         ModeChoice::MoveOrCopy(move_button) => {
-            let copy = gtk::CheckButton::with_label(&gettext("Copy, keep original"));
+            let copy = mode_button(&gettext("Copy, keep original"));
             copy.set_group(Some(move_button));
             copy.set_active(!move_button.is_active());
             let radios = hbox(16);
@@ -427,6 +441,13 @@ fn location_card(
     card.upcast()
 }
 
+fn mode_button(text: &str) -> gtk::CheckButton {
+    let button = gtk::CheckButton::new();
+    button.set_child(Some(&widgets::wrapped(text, &[])));
+    button.update_property(&[gtk::accessible::Property::Label(text)]);
+    button
+}
+
 /// `usage`: (bytes the app takes, bytes free where it goes).
 fn footer(usage: (u64, Option<u64>), primary: &gtk::Button, handlers: &Handlers) -> gtk::Widget {
     let (size, free) = usage;
@@ -436,7 +457,7 @@ fn footer(usage: (u64, Option<u64>), primary: &gtk::Button, handlers: &Handlers)
     if let Some(free) = free {
         text.push_str(&fill(" · {} free", &[&widgets::human_size(free)]));
     }
-    let usage = label(&text, &["ox-muted"]);
+    let usage = widgets::wrapped(&text, &["ox-muted"]);
     usage.set_hexpand(true);
     bar.append(&usage);
     let cancel = gtk::Button::with_label(&gettext("Cancel"));

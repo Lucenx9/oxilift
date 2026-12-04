@@ -329,7 +329,9 @@ async fn stalled_payload_read_releases_the_queue_slot() {
     updater.enqueue(update.clone());
     server.wait_requests(1).await;
     let outcome = tokio::time::timeout(Duration::from_millis(650), terminal(&mut events)).await;
-    assert!(matches!(outcome, Ok(JobState::Failed(message)) if message.contains("timed out")));
+    assert!(
+        matches!(outcome, Ok(JobState::Failed(message)) if message.detail.contains("timed out"))
+    );
     server.body(&format!("/{ID}.AppImage"), fixture(ID, "2.0").bytes());
     updater.enqueue(update);
     assert_eq!(terminal(&mut events).await, JobState::Installed);
@@ -446,7 +448,7 @@ async fn checksum_mismatch_removes_temp_and_preserves_installed_bytes() {
     updater.enqueue(update);
     let state = terminal(&mut events).await;
     assert!(
-        matches!(state, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+        matches!(state, JobState::Failed(message) if message.detail.starts_with("checksum mismatch:"))
     );
     assert_eq!(h.app(), old);
     assert_eq!(std::fs::read(&old.path).unwrap(), original);
@@ -464,7 +466,10 @@ async fn checksum_policy_can_refuse_or_record_unverified_installs() {
     updater.enqueue(update.clone());
     assert_eq!(
         terminal(&mut events).await,
-        JobState::Failed("no published SHA-256 checksum".into())
+        JobState::Failed(UpdateFailure {
+            reason: FailureReason::NoChecksum,
+            detail: "no published SHA-256 checksum".into()
+        })
     );
     assert!(server.requests().is_empty());
     assert_eq!(h.app().version.as_deref(), Some("1.0"));
@@ -599,7 +604,7 @@ async fn restart_staged(tamper: bool, policy: crate::config::UpdatePolicy) {
     let outcome = terminal(&mut events).await;
     if tamper {
         assert!(
-            matches!(outcome, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+            matches!(outcome, JobState::Failed(message) if message.detail.starts_with("checksum mismatch:"))
         );
         assert_eq!(h.app(), old);
     } else {
@@ -640,7 +645,7 @@ async fn refuses_changed_staged_bytes_and_uses_private_directories() {
     process.wait().unwrap();
     updater.apply_staged();
     assert!(
-        matches!(terminal(&mut events).await, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.detail.starts_with("checksum mismatch:"))
     );
     assert_eq!(temp_mode, 0o700);
     assert_eq!(staged_mode, 0o700);
@@ -680,8 +685,8 @@ async fn rejects_discovery_after_source_or_installed_bytes_change() {
         assert!(
             matches!(
                 terminal(&mut events).await,
-                JobState::Failed(message) if message.contains("changed while the update was pending")
-                    || message == "this app updates itself"
+                JobState::Failed(message) if message.detail.contains("changed while the update was pending")
+                    || message.detail == "this app updates itself"
             ),
             "{changed}"
         );
@@ -709,7 +714,7 @@ async fn refuses_staged_update_after_effective_source_changes() {
     process.wait().unwrap();
     updater.apply_staged();
     assert!(
-        matches!(terminal(&mut events).await, JobState::Failed(message) if message.starts_with("effective update source"))
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.detail.starts_with("effective update source"))
     );
     assert_eq!(h.app().sha256, old.sha256);
 }
@@ -741,7 +746,7 @@ async fn rejects_a_download_with_the_wrong_elf_architecture() {
     let (updater, mut events) = h.updater();
     updater.enqueue(server.update(&h.app(), &bytes));
     assert!(
-        matches!(terminal(&mut events).await, JobState::Failed(message) if message.contains("architecture"))
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.detail.contains("architecture"))
     );
     assert_eq!(h.app(), old);
 }
@@ -768,12 +773,18 @@ async fn live_sha256_policy_rejects_staged_sha1_only() {
     updater.apply_staged();
     assert_eq!(
         terminal(&mut events).await,
-        JobState::Failed("no published SHA-256 checksum".into())
+        JobState::Failed(UpdateFailure {
+            reason: FailureReason::NoChecksum,
+            detail: "no published SHA-256 checksum".into()
+        })
     );
     updater.enqueue(update);
     assert_eq!(
         terminal(&mut events).await,
-        JobState::Failed("no published SHA-256 checksum".into())
+        JobState::Failed(UpdateFailure {
+            reason: FailureReason::NoChecksum,
+            detail: "no published SHA-256 checksum".into()
+        })
     );
     assert_eq!(h.app(), old);
 }

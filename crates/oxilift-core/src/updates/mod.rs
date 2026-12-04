@@ -12,6 +12,28 @@ pub use source::{classify, Source, Support, Tag};
 
 use crate::{appimage::InspectError, library::LibraryError};
 
+/// Stable reasons a client can present without exposing a diagnostic string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FailureReason {
+    NoChecksum,
+    ChecksumMismatch,
+    SizeMismatch,
+    ImageTooLarge,
+    WrongApp,
+    WrongArchitecture,
+    AppChanged,
+    Network,
+    Timeout,
+    InvalidDownload,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateFailure {
+    pub reason: FailureReason,
+    pub detail: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
     #[error("invalid update source: {0}")]
@@ -73,6 +95,26 @@ impl From<reqwest::Error> for UpdateError {
             Self::HttpTimeout(error)
         } else {
             Self::Http(error)
+        }
+    }
+}
+
+impl UpdateError {
+    fn failure_reason(&self) -> FailureReason {
+        match self {
+            Self::NoChecksum => FailureReason::NoChecksum,
+            Self::ChecksumMismatch { .. } => FailureReason::ChecksumMismatch,
+            Self::SizeMismatch { .. } => FailureReason::SizeMismatch,
+            Self::ImageTooLarge { .. } => FailureReason::ImageTooLarge,
+            Self::WrongApp { .. } => FailureReason::WrongApp,
+            Self::WrongArchitecture { .. } => FailureReason::WrongArchitecture,
+            Self::AppChanged(_) | Self::SourceChanged(_) => FailureReason::AppChanged,
+            Self::Http(_) => FailureReason::Network,
+            Self::HttpTimeout(_) => FailureReason::Timeout,
+            Self::Inspect(_) | Self::Zsync(_) | Self::InvalidRange(_) => {
+                FailureReason::InvalidDownload
+            }
+            _ => FailureReason::Other,
         }
     }
 }

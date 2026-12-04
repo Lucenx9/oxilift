@@ -315,3 +315,10 @@ Keeping the original path preserves support for portable data stored
 next to the AppImage. When Oxilift runs from an AppImage, child processes
 inherit the host paths and any environment overrides configured for the
 child. Oxilift filters its own bundle paths from the inherited environment.
+
+## D42 — GTK font scaling and compact review layouts
+
+GTK text sizes use rem units calibrated to the design tokens at 10 pt.
+The visible page determines the window's size requirements. The Import
+review uses a single column when its content area is 720 px wide or less
+and keeps its actions below the scroll area.

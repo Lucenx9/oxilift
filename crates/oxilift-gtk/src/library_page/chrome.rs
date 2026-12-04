@@ -9,7 +9,7 @@ use oxilift_core::config::LibraryView;
 
 use super::{Action, BuildArgs, Emit, Filter, LibraryPage, Sort};
 use crate::i18n::{fill, gettext, pgettext};
-use crate::widgets::{hbox, icon_button, label};
+use crate::widgets::{ellipsized, hbox, icon_button, label};
 
 pub(super) struct Header {
     pub bar: adw::HeaderBar,
@@ -62,6 +62,7 @@ pub(super) fn header(emit: &Emit) -> Header {
     search.set_placeholder_text(Some(&gettext("Search apps")));
     search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
     search.add_css_class("ox-search");
+    search.set_width_chars(10);
     search.set_max_width_chars(30);
     search.set_valign(gtk::Align::Center);
     let kbd = label("Ctrl K", &["ox-kbd"]);
@@ -205,7 +206,7 @@ fn segmented_group(name: &str) -> gtk::Box {
 fn filter_chip(f: Filter, text: &str, a: &BuildArgs) -> (Filter, gtk::ToggleButton, gtk::Label) {
     let b = gtk::ToggleButton::new();
     let inner = hbox(0);
-    inner.append(&gtk::Label::new(Some(text)));
+    inner.append(&ellipsized(text, &[]));
     let count = label("0", &["ox-count"]);
     inner.append(&count);
     b.set_child(Some(&inner));
@@ -307,9 +308,9 @@ pub(super) struct Footer {
 pub(super) fn footer() -> Footer {
     let bar = hbox(14);
     bar.add_css_class("ox-statusbar");
-    let check = label("", &[]);
-    let updates = label("", &[]);
-    let dir = label("", &["ox-mono-small"]);
+    let check = crate::widgets::ellipsized("", &[]);
+    let updates = crate::widgets::ellipsized("", &[]);
+    let dir = crate::widgets::ellipsized("", &["ox-mono-small"]);
     dir.set_hexpand(true);
     dir.set_xalign(1.0);
     bar.append(&check);

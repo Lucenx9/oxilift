@@ -11,7 +11,7 @@ use super::parts::{caption, kv_grid, mono, panel, pref_row, small_button, status
 use super::{launch, DetailsAction};
 use crate::cards::handler_title;
 use crate::i18n::{fill, gettext};
-use crate::widgets::{hbox, label, vbox};
+use crate::widgets::{hbox, label, vbox, wrapped};
 
 pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
     let (card, body) = panel(
@@ -126,7 +126,7 @@ pub(super) fn launch_summary(ctx: &Ctx) -> gtk::Widget {
     body.set_spacing(10);
     let opts = &ctx.record.settings.launch;
     if opts.args.is_empty() && opts.env.is_empty() {
-        body.append(&label(
+        body.append(&wrapped(
             &gettext("Runs with no extra arguments or environment."),
             &["ox-subtle"],
         ));
@@ -144,8 +144,8 @@ pub(super) fn launch_summary(ctx: &Ctx) -> gtk::Widget {
         grid.set_row_spacing(6);
         for (i, (k, v)) in opts.env.iter().enumerate() {
             let row = i32::try_from(i).unwrap_or(i32::MAX);
-            grid.attach(&label(k, &["ox-mono", "ox-env-key"]), 0, row, 1, 1);
-            grid.attach(&label(v, &["ox-mono"]), 1, row, 1, 1);
+            grid.attach(&wrapped(k, &["ox-mono", "ox-env-key"]), 0, row, 1, 1);
+            grid.attach(&wrapped(v, &["ox-mono"]), 1, row, 1, 1);
         }
         body.append(&grid);
     }
@@ -190,7 +190,7 @@ pub(super) fn update_source(ctx: &Ctx) -> gtk::Widget {
 }
 
 fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
-    let text = |t: &str| -> gtk::Widget { label(t, &[]).upcast() };
+    let text = |t: &str| -> gtk::Widget { wrapped(t, &[]).upcast() };
     match support {
         Support::Supported(Source::GithubReleases {
             owner,
@@ -225,7 +225,7 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
 
 fn github_rows(owner: &str, repo: &str, tag: &Tag, pattern: &str) -> Vec<(String, gtk::Widget)> {
     let provider = hbox(4);
-    provider.append(&gtk::Label::new(Some("GitHub Releases ·")));
+    provider.append(&wrapped("GitHub Releases ·", &[]));
     provider.append(&mono(&format!("{owner}/{repo}")));
     let channel = match tag {
         Tag::Latest => gettext("Stable"),
@@ -234,7 +234,7 @@ fn github_rows(owner: &str, repo: &str, tag: &Tag, pattern: &str) -> Vec<(String
     };
     vec![
         (gettext("Provider"), provider.upcast()),
-        (gettext("Channel"), label(&channel, &[]).upcast()),
+        (gettext("Channel"), wrapped(&channel, &[]).upcast()),
         (gettext("Asset"), mono(pattern)),
     ]
 }

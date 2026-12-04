@@ -546,7 +546,10 @@ impl UpdateCenter {
             self.requested.borrow_mut().remove(&app_id);
         }
         let failed = match &state {
-            JobState::Failed(why) => Some(Change::Failed(app_id.clone(), why.clone())),
+            JobState::Failed(failure) => Some(Change::Failed(
+                app_id.clone(),
+                crate::widgets::update_failure_text(failure.reason),
+            )),
             _ => None,
         };
         {
@@ -794,6 +797,14 @@ pub fn github_source(owner: &str, repo: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use updates::{FailureReason, UpdateFailure};
+
+    fn failed(detail: &str) -> JobState {
+        JobState::Failed(UpdateFailure {
+            reason: FailureReason::Other,
+            detail: detail.into(),
+        })
+    }
 
     fn example_update() -> Available {
         serde_json::from_value(serde_json::json!({
@@ -812,7 +823,7 @@ mod tests {
             ..Pending::default()
         };
         assert!(pending.can_start_without_check());
-        pending.job = Some(JobState::Failed("the source changed".into()));
+        pending.job = Some(failed("the source changed"));
         assert!(!pending.can_start_without_check());
         assert!(pending.available.is_none());
     }
@@ -871,7 +882,7 @@ mod tests {
                         id.into(),
                         Pending {
                             available: Some(example_update()),
-                            job: Some(JobState::Failed("download failed".into())),
+                            job: Some(failed("download failed")),
                             ..Pending::default()
                         },
                     );
@@ -955,7 +966,7 @@ mod tests {
         };
         pending.insert("busy".to_owned(), job(JobState::Downloading));
         pending.insert("stale".to_owned(), Pending::default());
-        pending.insert("failed".to_owned(), job(JobState::Failed("x".into())));
+        pending.insert("failed".to_owned(), job(failed("x")));
         merge(&mut pending, BTreeMap::new());
         assert_eq!(pending.keys().collect::<Vec<_>>(), ["busy"]);
     }

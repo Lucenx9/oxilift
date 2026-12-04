@@ -10,7 +10,7 @@ use adw::prelude::*;
 use oxilift_core::library::{RemovalKind, RemovalPlan};
 
 use crate::i18n::{fill, gettext, plural};
-use crate::widgets::{self, ellipsized, hbox, label, vbox};
+use crate::widgets::{self, hbox, label, vbox, wrapped};
 
 const REMOVE: &str = "remove";
 
@@ -46,16 +46,20 @@ pub async fn choose(
     for group in groups(&plan.borrow()) {
         body.append(&group_row(&group, &plan, update_label.clone()));
     }
-    let note = label(
+    let note = wrapped(
         &fill(
             "Files you made with {} outside these folders are never touched.",
             &[name],
         ),
         &["ox-muted"],
     );
-    note.set_wrap(true);
     body.append(&note);
-    dialog.set_extra_child(Some(&body));
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_max_content_height(300);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_child(Some(&body));
+    dialog.set_extra_child(Some(&scroll));
 
     let response = dialog.choose_future(Some(parent)).await;
     (response == REMOVE).then(|| plan.borrow().clone())
@@ -116,16 +120,52 @@ fn group_row(
     on_change: impl Fn() + 'static,
 ) -> gtk::Widget {
     let row = vbox(4);
-    let check = gtk::CheckButton::new();
     let title = hbox(8);
-    title.append(&gtk::Label::new(Some(&group.title)));
-    title.append(&label(
+    let name = wrapped(&group.title, &[]);
+    name.set_hexpand(true);
+    title.append(&name);
+    let amount = label(
         &widgets::human_size(group.size),
         &["ox-mono-small", "ox-subtle"],
-    ));
-    check.set_child(Some(&title));
+    );
+    if group.required {
+        let included = vbox(2);
+        included.append(&label(&gettext("Included"), &["ox-subtle"]));
+        included.append(&amount);
+        title.append(&included);
+        row.append(&title);
+    } else {
+        title.append(&amount);
+        row.append(&group_toggle(group, plan, on_change, &title));
+    }
+
+    let disclosure = gtk::Expander::new(Some(&gettext("File paths")));
+    disclosure.update_property(&[gtk::accessible::Property::Label(&fill(
+        "File paths for {}",
+        &[&group.title],
+    ))]);
+    disclosure.set_margin_start(10);
+    let list = vbox(4);
+    list.set_margin_top(5);
+    for path in &group.paths {
+        let text = wrapped(path, &["ox-mono-small", "ox-subtle"]);
+        text.set_selectable(true);
+        list.append(&text);
+    }
+    disclosure.set_child(Some(&list));
+    row.append(&disclosure);
+    row.upcast()
+}
+
+fn group_toggle(
+    group: &Group,
+    plan: &Rc<RefCell<RemovalPlan>>,
+    on_change: impl Fn() + 'static,
+    title: &gtk::Box,
+) -> gtk::CheckButton {
+    let check = gtk::CheckButton::new();
+    check.set_child(Some(title));
     check.set_active(group.selected);
-    check.set_sensitive(!group.required);
     check.update_property(&[gtk::accessible::Property::Label(&group.title)]);
     let kinds = group.kinds;
     let plan = plan.clone();
@@ -143,12 +183,5 @@ fn group_row(
         drop(plan);
         on_change();
     });
-    row.append(&check);
-    let list = vbox(2);
-    list.set_margin_start(28);
-    for p in &group.paths {
-        list.append(&ellipsized(p, &["ox-mono-small", "ox-subtle"]));
-    }
-    row.append(&list);
-    row.upcast()
+    check
 }

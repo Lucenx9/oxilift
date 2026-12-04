@@ -251,3 +251,11 @@ From an external review of the import flow (15 findings), all fixed:
 - CI checks the locked workspace on Rust 1.92. Packaging verifies the pinned linuxdeploy release, GTK plugin commit, and Type 2 runtime.
 - The follow-up review covered directory replacement during cleanup, in-place imports through aliases, and pre-existing icons after a failed first install. Retries requested during an active check now wait for a new check, and removed apps' late errors are discarded. The AppImage preserves both standard XDG data directories when the host supplies neither.
 - User-data cleanup stays anchored to the verified directory even if its staging name changes on disk. A failed install restores the desktop files, launcher links, and icons that integration changed. A regression test checks that an untouched icon keeps its hard link. *Update all* groups failed jobs into a single fresh check.
+
+**Visual review fixes**
+
+- Compact pages reserve space for actions. The Import review switches to a single column and keeps its Install button visible during scrolling. Library search bounds long queries and offers a way to clear its filters.
+- GTK honors the desktop font size. Library headings use the muted foreground at full opacity, and completed import steps use verdigris glyphs on a tinted surface.
+- Settings returns to the previous screen and focus when available. Enter launches the selected app in List and Grid. Grid cards offer explicit Details actions. The removal dialog exposes full paths through keyboard-accessible disclosures.
+- The sidebar queue shows total bytes and speed on separate lines. Update failures carry a reason for localization and retain diagnostic details in history. Existing history entries still load.
+- Xvfb checks covered 640, 920, and 1100 px, light and dark themes, a 16 pt font, long search and reset, return to Versions, Grid launch, Import review and scrolling, removal disclosure, and an Italian checksum failure. The Library heading reached 7.51:1 in dark and 6.66:1 in light. Live download rendering, Wayland, and Orca still need verification.

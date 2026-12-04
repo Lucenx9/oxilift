@@ -11,7 +11,7 @@ use oxilift_core::updates::{self, Support};
 use crate::backend::Entry;
 use crate::i18n::{fill, gettext, plural};
 use crate::update_center::{Change, UpdateCenter};
-use crate::widgets::{self, hbox, label, vbox};
+use crate::widgets::{self, ellipsized, hbox, label, vbox};
 
 mod history;
 mod rows;
@@ -272,7 +272,8 @@ fn header() -> (adw::HeaderBar, gtk::Label, gtk::Button, gtk::Button) {
     let title = hbox(10);
     title.set_margin_start(8);
     title.append(&label(&gettext("Updates"), &["ox-title"]));
-    let checked = label("", &["ox-subtle", "ox-label"]);
+    let checked = ellipsized("", &["ox-subtle", "ox-label"]);
+    checked.set_max_width_chars(24);
     title.append(&checked);
     bar.pack_start(&title);
 

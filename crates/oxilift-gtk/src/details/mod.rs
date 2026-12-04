@@ -12,7 +12,7 @@ use gtk::{gdk, gio, glib};
 
 use crate::backend::{Backend, Entry, Status};
 use crate::i18n::{fill, gettext};
-use crate::widgets::{hbox, icon_button, label, vbox};
+use crate::widgets::{ellipsized, hbox, icon_button, label, vbox};
 
 mod files;
 mod hero;
@@ -67,6 +67,7 @@ impl DetailsPage {
             let (versions, launch, files) = (vbox(14), vbox(14), vbox(14));
 
             let tabs = gtk::Stack::new();
+            tabs.set_hhomogeneous(false);
             tabs.set_vexpand(true);
             tabs.set_transition_type(gtk::StackTransitionType::None);
             for (child, name) in [
@@ -207,6 +208,12 @@ impl DetailsPage {
     /// One column below 820 px (`DESIGN.md`, Window & layout).
     pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
         bp.add_setter(
+            &self.hero,
+            "orientation",
+            Some(&gtk::Orientation::Vertical.to_value()),
+        );
+        bp.add_setter(&self.hero, "spacing", Some(&8i32.to_value()));
+        bp.add_setter(
             &self.columns,
             "orientation",
             Some(&gtk::Orientation::Vertical.to_value()),
@@ -310,7 +317,7 @@ fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Label) {
     crumbs.append(&back);
     crumbs.append(&label(&gettext("Library"), &["ox-subtle"]));
     crumbs.append(&label("/", &["ox-subtle"]));
-    let crumb = label("", &["ox-label"]);
+    let crumb = ellipsized("", &["ox-label"]);
     crumbs.append(&crumb);
     bar.pack_start(&crumbs);
     (bar, crumb)

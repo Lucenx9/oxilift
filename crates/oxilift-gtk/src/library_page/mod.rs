@@ -210,6 +210,14 @@ impl LibraryPage {
         self.refresh_visible_state();
     }
 
+    fn reset_filters(&self) {
+        self.header.search.set_text("");
+        self.query.text.borrow_mut().clear();
+        self.set_filter(Filter::All);
+        self.set_location(None);
+        self.focus_search();
+    }
+
     /// Newer versions found by the update checker, by app id.
     pub fn set_updates(&self, updates: HashMap<String, String>) {
         *self.updates.borrow_mut() = updates;
@@ -221,6 +229,7 @@ impl LibraryPage {
     }
 
     pub fn set_footer(&self, checked: &str, updates: &str, apps_dir: &str) {
+        self.footer.dir.set_tooltip_text(Some(apps_dir));
         self.footer.check.set_text(checked);
         self.footer.updates.set_text(updates);
         self.footer.updates.set_visible(!updates.is_empty());
@@ -366,10 +375,10 @@ impl LibraryPage {
             "empty"
         } else if shown == 0 {
             let text = self.query.text.borrow().clone();
-            self.states.no_results.set_markup(&if text.is_empty() {
-                glib::markup_escape_text(&gettext("Nothing here.")).to_string()
+            self.states.no_results.set_text(&if text.is_empty() {
+                gettext("Nothing here.")
             } else {
-                glib::markup_escape_text(&fill("No apps match “{}”.", &[&text])).to_string()
+                fill("No apps match “{}”.", &[&text])
             });
             "noresults"
         } else if self.view.get() == LibraryView::Grid {
@@ -378,6 +387,13 @@ impl LibraryPage {
             "list"
         };
         self.toolbar.bar.set_visible(total > 0);
+        self.states.stack.set_transition_type(
+            if self.states.stack.visible_child_name().as_deref() == Some("loading") {
+                gtk::StackTransitionType::Crossfade
+            } else {
+                gtk::StackTransitionType::None
+            },
+        );
         self.states.stack.set_visible_child_name(page);
     }
 

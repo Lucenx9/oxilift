@@ -11,7 +11,9 @@ use crate::widgets::{self, hbox, label, vbox};
 
 pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
     let r = &ctx.record;
-    let tile = widgets::app_tile(&r.name, ctx.entry.icon.as_deref(), 56);
+    let identity = hbox(16);
+    identity.set_hexpand(true);
+    identity.append(&widgets::app_tile(&r.name, ctx.entry.icon.as_deref(), 56));
     let info = vbox(7);
     info.set_hexpand(true);
     info.set_valign(gtk::Align::Center);
@@ -20,8 +22,11 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
     name.set_accessible_role(gtk::AccessibleRole::Heading);
     info.append(&name);
     info.append(&meta_chips(ctx));
+    identity.append(&info);
 
-    let mut out = vec![tile, info.upcast(), launch_button(ctx)];
+    let actions = hbox(8);
+    actions.set_halign(gtk::Align::End);
+    actions.append(&launch_button(ctx));
     if let Some(next) = &ctx.entry.update {
         let update = gtk::Button::with_label(&fill("Update to {}", &[next]));
         update.add_css_class("suggested-action");
@@ -29,15 +34,20 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
         let emit = ctx.emit.clone();
         let id = ctx.record.id.clone();
         update.connect_clicked(move |_| emit(DetailsAction::Update(id.clone())));
-        out.push(update.upcast());
+        actions.append(&update);
     }
-    out.push(more_menu(ctx));
-    out
+    actions.append(&more_menu(ctx));
+    vec![identity.upcast(), actions.upcast()]
 }
 
-fn meta_chips(ctx: &Ctx) -> gtk::Box {
+fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
     let r = &ctx.record;
-    let chips = hbox(6);
+    let chips = gtk::FlowBox::new();
+    chips.add_css_class("ox-meta-flow");
+    chips.set_selection_mode(gtk::SelectionMode::None);
+    chips.set_column_spacing(6);
+    chips.set_row_spacing(5);
+    chips.set_min_children_per_line(1);
     let mut texts: Vec<String> = Vec::new();
     texts.extend(r.version.as_ref().map(|v| format!("v{v}")));
     texts.push(r.arch.to_string());
@@ -47,7 +57,7 @@ fn meta_chips(ctx: &Ctx) -> gtk::Box {
         None => r.kind.to_string(),
     });
     for t in texts {
-        chips.append(&label(&t, &["ox-meta"]));
+        chips.append(&widgets::ellipsized(&t, &["ox-meta"]));
     }
     let integrated = ctx.entry.status == Status::Integrated;
     let state = hbox(5);
@@ -66,6 +76,11 @@ fn meta_chips(ctx: &Ctx) -> gtk::Box {
         gettext("Not integrated")
     })));
     chips.append(&state);
+    let mut child = chips.first_child();
+    while let Some(item) = child {
+        item.set_focusable(false);
+        child = item.next_sibling();
+    }
     chips
 }
 

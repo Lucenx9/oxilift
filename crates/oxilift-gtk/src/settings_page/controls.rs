@@ -38,8 +38,7 @@ impl Row<'_> {
         let text = vbox(2);
         text.set_hexpand(true);
         text.set_valign(gtk::Align::Center);
-        let title = label(self.title, &[]);
-        title.set_wrap(true);
+        let title = crate::widgets::wrapped(self.title, &[]);
         text.append(&title);
         let description = self.description.map(|d| {
             let classes: &[&str] = if self.mono {
@@ -47,9 +46,7 @@ impl Row<'_> {
             } else {
                 &["ox-set-desc"]
             };
-            let l = label(d, classes);
-            l.set_wrap(true);
-            l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            let l = crate::widgets::wrapped(d, classes);
             text.append(&l);
             l
         });

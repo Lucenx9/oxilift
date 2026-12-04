@@ -75,10 +75,10 @@ fn row(version: &str, note: &str, trailing: &gtk::Widget, class: &str) -> gtk::B
     let row = hbox(10);
     row.add_css_class("ox-version-row");
     row.add_css_class(class);
-    let v = label(version, &["ox-mono", "ox-version"]);
+    let v = widgets::ellipsized(version, &["ox-mono", "ox-version"]);
     v.set_size_request(64, -1);
     row.append(&v);
-    let n = label(note, &["ox-muted", "ox-label"]);
+    let n = widgets::wrapped(note, &["ox-muted", "ox-label"]);
     n.set_hexpand(true);
     row.append(&n);
     trailing.set_valign(gtk::Align::Center);
