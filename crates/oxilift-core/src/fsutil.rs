@@ -90,6 +90,29 @@ pub fn remove_path(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Removes a folder that should hold only files: its files and links go,
+/// anything else in it (a folder put there) stays, and so does the folder
+/// then. Never deletes recursively. A missing folder is fine.
+pub fn remove_flat_dir(path: &Path) -> io::Result<()> {
+    let entries = match std::fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            tracing::warn!("left {} alone: it is a folder", entry.path().display());
+        } else {
+            remove_file(&entry.path())?;
+        }
+    }
+    if let Err(e) = std::fs::remove_dir(path) {
+        tracing::warn!("kept {}: {e}", path.display());
+    }
+    Ok(())
+}
+
 /// Removes a file (never a directory); a missing one is fine.
 pub fn remove_file(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(path) {

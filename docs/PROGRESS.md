@@ -221,3 +221,9 @@ From an external review of the import flow (15 findings), all fixed:
 - A failed enable puts the user's `mimeapps.list` and desktop lists back byte for byte, so a previous default isn't lost and Oxilift isn't left handling one type (checked against GIO in an isolated profile).
 - In the report, everything after a hidden field is dropped, since a credential may contain `|` (test).
 - The file-handler switch re-checks the system each time Settings is shown, not just when the page is built.
+
+**Fifth review** (5 findings; all addressed)
+- Oxilift's own folders (the versions folder and the app's metadata folder, which only ever hold files) are removed shallowly: their files and links go, any folder found inside stays, and the folder itself goes only if that leaves it empty. Nothing but ticked user data is ever deleted recursively, so no replacement can be swept away, whatever is ticked or whenever it appears (test covers a version unticked on its own).
+- A failed enable restores only the lists that changed, so untouched lists (symlinks included) stay as they are; if a list can't be read beforehand, nothing is changed.
+- The report takes everything from the first URL-like field to the end as one URL, so a credential containing `|` can't leave part of itself in a separate field (test).
+- At shutdown the windows are hidden (and the display synced) before the config write, so quitting never waits with a window on screen, even with a dialog open; Ctrl+Q is a plain quit again.

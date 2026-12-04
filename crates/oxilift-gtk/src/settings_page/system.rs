@@ -33,25 +33,40 @@ pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
             "Oxilift isn’t installed with a desktop entry, so the system can’t open AppImages with it",
         ));
     };
+    // A list that can't be read can't be put back: change nothing.
     let before: Vec<(PathBuf, Option<Vec<u8>>)> = mimeapps_lists()
         .into_iter()
-        .map(|f| {
-            let text = std::fs::read(&f).ok();
-            (f, text)
-        })
-        .collect();
+        .map(|f| read_list(&f).map(|text| (f, text)))
+        .collect::<std::io::Result<_>>()
+        .map_err(|e| e.to_string())?;
     make_default(&ours).map_err(|why| match restore(&before) {
         Ok(()) => why,
         Err(e) => format!("{why} ({e})"),
     })
 }
 
-/// Writes the lists back as they were (removing ones that didn't exist).
+/// A list's bytes; `None` if it doesn't exist.
+fn read_list(file: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(file) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Puts back the lists that changed (removing ones that didn't exist).
+/// Untouched lists, symlinks included, are left as they are.
 fn restore(lists: &[(PathBuf, Option<Vec<u8>>)]) -> std::io::Result<()> {
-    lists.iter().try_for_each(|(file, text)| match text {
-        Some(text) => oxilift_core::fsutil::write_atomic(file, text),
-        None => oxilift_core::fsutil::remove_file(file),
-    })
+    for (file, before) in lists {
+        if read_list(file)? == *before {
+            continue;
+        }
+        match before {
+            Some(text) => oxilift_core::fsutil::write_atomic(file, text)?,
+            None => oxilift_core::fsutil::remove_file(file)?,
+        }
+    }
+    Ok(())
 }
 
 /// Whether Oxilift opens AppImage files now. Blocking.
@@ -317,35 +332,29 @@ pub(super) fn check_row(ctx: &std::rc::Rc<Ctx>) -> (String, gtk::Box) {
     (title, row)
 }
 
-/// An update source with what may be a credential left out: the query,
-/// fragment and user info of each URL in it. Once something is hidden,
-/// the fields after it are dropped too: a credential may contain `|`.
+/// An update source with what may be a credential left out. From the
+/// first field that looks like a URL, the rest of the source is taken as
+/// one URL (it may itself contain `|`): its query, fragment and user info
+/// are hidden, or all of it if it doesn't parse.
 fn redact_source(source: &str) -> String {
-    let mut shown = Vec::new();
-    for part in source.split('|') {
-        let (text, hid) = redact_part(part);
-        shown.push(text);
-        if hid {
-            break;
-        }
-    }
+    let fields: Vec<&str> = source.split('|').collect();
+    let url_like = |f: &&str| f.contains("://") || f.contains(['?', '#', '@']);
+    let Some(start) = fields.iter().position(url_like) else {
+        return source.to_owned();
+    };
+    let mut shown: Vec<String> = fields[..start].iter().map(|f| (*f).to_owned()).collect();
+    shown.push(redact_url(&fields[start..].join("|")));
     shown.join("|")
 }
 
-/// The field as shown, and whether anything was hidden.
-fn redact_part(part: &str) -> (String, bool) {
-    match reqwest::Url::parse(part) {
-        Ok(url) if url.has_host() => redact_url(url),
-        // Anything else that could carry a credential (a URL that doesn't
-        // parse, with or without a scheme) is hidden whole.
-        _ if part.contains("://") || part.contains(['?', '#', '@']) => {
-            ("(unreadable URL, hidden)".to_owned(), true)
-        }
-        _ => (part.to_owned(), false),
+fn redact_url(text: &str) -> String {
+    match reqwest::Url::parse(text) {
+        Ok(url) if url.has_host() => without_secrets(url),
+        _ => "(unreadable URL, hidden)".to_owned(),
     }
 }
 
-fn redact_url(mut url: reqwest::Url) -> (String, bool) {
+fn without_secrets(mut url: reqwest::Url) -> String {
     let hidden = url.query().is_some()
         || url.fragment().is_some()
         || !url.username().is_empty()
@@ -355,9 +364,9 @@ fn redact_url(mut url: reqwest::Url) -> (String, bool) {
     let _ = url.set_username("");
     let _ = url.set_password(None);
     if hidden {
-        (format!("{url} (parts hidden)"), true)
+        format!("{url} (parts hidden)")
     } else {
-        (url.to_string(), false)
+        url.to_string()
     }
 }
 
@@ -440,6 +449,10 @@ mod tests {
         assert_eq!(
             redact_source("zsync|https://example.com/a?token=id|secret"),
             "zsync|https://example.com/a (parts hidden)"
+        );
+        assert_eq!(
+            redact_source("zsync|https://tokenprefix|rest@example.org/a"),
+            "zsync|https://example.org/a (parts hidden)"
         );
         let plain = "gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync";
         assert_eq!(redact_source(plain), plain);

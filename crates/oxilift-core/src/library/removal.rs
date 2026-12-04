@@ -24,8 +24,10 @@ pub struct RemovalItem {
     pub selected: bool,
     /// Always removed (cannot be unticked).
     pub required: bool,
-    /// A folder Oxilift removes with its contents. Anything else is
-    /// removed only as a file: a folder found at its path is left alone.
+    /// A folder. Ticked user data goes with everything in it; Oxilift's
+    /// own folders lose only their files (they hold nothing else). Any
+    /// other item is removed only as a file: a folder found at its path is
+    /// left alone.
     pub folder: bool,
 }
 
@@ -34,8 +36,10 @@ impl RemovalItem {
     /// file was isn't ours: it is left alone (and if one appears after
     /// this look, removing the file just fails).
     pub(super) fn remove(&self) -> std::io::Result<u64> {
-        if self.folder {
+        if self.folder && self.kind == RemovalKind::UserData {
             fsutil::remove_path(&self.path)?;
+        } else if self.folder {
+            fsutil::remove_flat_dir(&self.path)?;
         } else if is_folder(&self.path) {
             tracing::warn!("left {} alone: it is a folder", self.path.display());
             return Ok(0);
@@ -114,18 +118,6 @@ impl RemovalPlan {
         }
     }
 
-    /// The selected items, as they stand now (see [`protect_folders`]).
-    pub(super) fn to_remove(&self) -> Vec<RemovalItem> {
-        let mut items: Vec<RemovalItem> = self
-            .items
-            .iter()
-            .filter(|i| i.selected || i.required)
-            .cloned()
-            .collect();
-        protect_folders(&mut items);
-        items
-    }
-
     /// Bytes freed by the currently selected items.
     pub fn total_selected(&self) -> u64 {
         self.items
@@ -175,9 +167,9 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
     dirs
 }
 
-/// A folder that holds a folder found where a file should be (e.g. a kept
-/// version replaced by a folder) isn't removed either: it is treated as a
-/// file, which removal skips, and frees nothing.
+/// A folder holding a folder found where a file should be (e.g. a kept
+/// version replaced by a folder) stays after removal: count it as freeing
+/// nothing.
 fn protect_folders(items: &mut [RemovalItem]) {
     let skipped: Vec<PathBuf> = items
         .iter()
@@ -188,7 +180,6 @@ fn protect_folders(items: &mut [RemovalItem]) {
         .iter_mut()
         .filter(|i| i.folder && skipped.iter().any(|s| s.starts_with(&i.path)))
     {
-        item.folder = false;
         item.size = 0;
     }
 }

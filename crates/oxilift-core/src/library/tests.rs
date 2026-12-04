@@ -580,8 +580,9 @@ fn removal_keeps_the_versions_folder_holding_a_folder_put_there() {
         .clone();
     let kept = rec.versions[0].path.clone();
     assert!(kept.starts_with(env.paths.versions_dir(&rec.id)));
-    let plan = lib.removal_plan(&rec.id, false).unwrap();
-    // Replaced after the dialog opened.
+    let mut plan = lib.removal_plan(&rec.id, false).unwrap();
+    // Unticked on its own, then replaced after the dialog opened.
+    plan.set_selected(&kept, false);
     std::fs::remove_file(&kept).unwrap();
     std::fs::create_dir(&kept).unwrap();
     std::fs::write(kept.join("keep"), b"x").unwrap();

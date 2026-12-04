@@ -47,9 +47,15 @@ pub fn run() -> glib::ExitCode {
         });
     }
     // A settings change saved just before quitting must not be lost with
-    // the worker thread. Quitting closes the windows first (see `quit`),
-    // so waiting on the write here freezes nothing on screen.
-    app.connect_shutdown(move |_| {
+    // the worker thread. The windows are hidden first, so waiting on the
+    // write here freezes nothing on screen.
+    app.connect_shutdown(move |app| {
+        for w in app.windows() {
+            w.set_visible(false);
+        }
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.sync();
+        }
         if let Some(ui) = ui.borrow().as_ref() {
             ui.backend.flush_config();
         }
@@ -107,13 +113,7 @@ fn set_accels(app: &adw::Application) {
     }
     let quit = gio::SimpleAction::new("quit", None);
     let a = app.clone();
-    // Closing the windows ends the app once they're gone, so the config
-    // write at shutdown never holds a visible window.
-    quit.connect_activate(move |_, _| {
-        for w in a.windows() {
-            w.close();
-        }
-    });
+    quit.connect_activate(move |_, _| a.quit());
     app.add_action(&quit);
 }
 
