@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Oxilift — Design system</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+button,input{font:inherit;color:inherit}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.lab{font-size:11px;font-weight:500;letter-spacing:.06em;color:#5d5954;margin-bottom:12px}
+.dl{font-size:11px;font-weight:500;letter-spacing:.06em;color:#8a8e96;margin-bottom:10px}
+.b{height:30px;padding:0 14px;border-radius:7px;font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.chip{height:22px;padding:0 8px;border-radius:11px;font-size:11px;display:inline-flex;align-items:center;gap:5px}
+.sw{width:30px;height:18px;border-radius:9px;border:0;padding:2px;display:inline-flex}
+.sw i{width:14px;height:14px;border-radius:7px;background:#fff;display:block}
+</style>
+</helmet>
+<div style="width:1480px;height:1120px;background:#fbfaf9;color:#1b1a19;font-family:Inter,system-ui,sans-serif;font-size:13px;padding:44px 48px;display:flex;flex-direction:column;gap:28px">
+  <header style="display:flex;align-items:flex-end;gap:16px">
+    <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1d1f23"></rect><path d="M32 12 50 22 32 32 14 22Z" fill="#f0a46c"></path><path d="M14 27 32 37v17L14 44Z" fill="#9a4a1e"></path><path d="M50 27 32 37v17l18-10Z" fill="#c8692f"></path></svg>
+    <div><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-0.02em">Oxilift design system</h1><div style="font-size:13px;color:#5d5954;margin-top:4px">Tokens map 1:1 to a QML <span class="mono">Theme</span> singleton and to GTK4 CSS named colors.</div></div>
+  </header>
+
+  <div style="flex:1;min-height:0;display:flex;gap:40px">
+    <div style="width:560px;flex-shrink:0;display:flex;flex-direction:column;gap:28px">
+      <section>
+        <div class="lab">COLOR TOKENS</div>
+        <div style="display:grid;grid-template-columns:1fr 120px 120px;font-size:11px;color:#6f6a64;padding:0 0 6px"><span>Token</span><span>Dark</span><span>Light</span></div>
+        <sc-for list="{{colors}}" as="c" hint-placeholder-count="14">
+          <div style="display:grid;grid-template-columns:1fr 120px 120px;align-items:center;height:28px;border-top:1px solid #efebe6">
+            <span class="mono" style="font-size:12px">{{c.t}}</span>
+            <span style="display:flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border-radius:4px;background:{{c.d}};box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)"></span><span class="mono" style="font-size:11px;color:#5d5954">{{c.d}}</span></span>
+            <span style="display:flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border-radius:4px;background:{{c.l}};box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)"></span><span class="mono" style="font-size:11px;color:#5d5954">{{c.l}}</span></span>
+          </div>
+        </sc-for>
+      </section>
+      <section>
+        <div class="lab">TYPE · SYSTEM UI FONT, INTER FALLBACK</div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:baseline;gap:16px"><span class="mono" style="width:120px;font-size:11px;color:#6f6a64">display 20/600</span><span style="font-size:20px;font-weight:600;letter-spacing:-0.015em">Obsidian</span></div>
+          <div style="display:flex;align-items:baseline;gap:16px"><span class="mono" style="width:120px;font-size:11px;color:#6f6a64">title 15/600</span><span style="font-size:15px;font-weight:600">Library</span></div>
+          <div style="display:flex;align-items:baseline;gap:16px"><span class="mono" style="width:120px;font-size:11px;color:#6f6a64">body 13/400</span><span style="font-size:13px">Runs with FUSE 3 via the static runtime</span></div>
+          <div style="display:flex;align-items:baseline;gap:16px"><span class="mono" style="width:120px;font-size:11px;color:#6f6a64">label 12/500</span><span style="font-size:12px;font-weight:500">Desktop integration</span></div>
+          <div style="display:flex;align-items:baseline;gap:16px"><span class="mono" style="width:120px;font-size:11px;color:#6f6a64">caption 11/500</span><span style="font-size:11px;font-weight:500;letter-spacing:.04em;color:#5d5954">UPDATE SOURCES</span></div>
+          <div style="display:flex;align-items:baseline;gap:16px"><span class="mono" style="width:120px;font-size:11px;color:#6f6a64">mono 12/400</span><span class="mono" style="font-size:12px">~/Applications/Obsidian-1.8.4.AppImage</span></div>
+        </div>
+      </section>
+      <section style="display:flex;gap:40px">
+        <div>
+          <div class="lab">SPACING · 4 PX BASE</div>
+          <div style="display:flex;align-items:flex-end;gap:10px">
+            <sc-for list="{{space}}" as="s" hint-placeholder-count="7"><div style="display:flex;flex-direction:column;align-items:center;gap:6px"><span style="width:{{s.px}};height:{{s.px}};background:#f0a46c;border-radius:2px"></span><span class="mono" style="font-size:10px;color:#5d5954">{{s.n}}</span></div></sc-for>
+          </div>
+        </div>
+        <div>
+          <div class="lab">RADIUS</div>
+          <div style="display:flex;align-items:flex-end;gap:12px">
+            <sc-for list="{{radii}}" as="r" hint-placeholder-count="4"><div style="display:flex;flex-direction:column;align-items:center;gap:6px"><span style="width:36px;height:36px;border:1.5px solid #b35a24;border-radius:{{r.px}}"></span><span class="mono" style="font-size:10px;color:#5d5954">{{r.n}}</span></div></sc-for>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:20px">
+      <section style="background:#111214;color:#ececee;border-radius:12px;padding:24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 32px">
+        <div>
+          <div class="dl">BUTTONS</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button class="b" style="border:0;background:#b35a24;color:#fff;font-weight:500">Primary</button>
+            <button class="b" style="border:1px solid #33363c;background:#1d1f23">Secondary</button>
+            <button class="b" style="border:0;background:transparent;color:#a1a4ab">Ghost</button>
+            <button class="b" style="border:0;background:#c4413a;color:#fff;font-weight:500">Remove</button>
+            <button class="b" disabled style="border:0;background:#1d1f23;color:#5f636b">Disabled</button>
+            <button class="b" style="border:0;background:#b35a24;color:#fff;font-weight:500;box-shadow:0 0 0 2px #111214,0 0 0 4px #e8955c">Focused</button>
+          </div>
+        </div>
+        <div>
+          <div class="dl">INPUTS</div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <label style="height:30px;display:flex;align-items:center;gap:8px;padding:0 8px 0 10px;background:#17181b;border:1px solid #26282d;border-radius:7px;color:#8a8e96"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input aria-label="Search" placeholder="Search apps" style="flex:1;border:0;outline:0;background:transparent;font-size:13px"><span class="mono" style="font-size:10px;border:1px solid #2e3035;border-radius:4px;padding:1px 5px">Ctrl K</span></label>
+            <label style="height:30px;display:flex;align-items:center;padding:0 10px;background:#17181b;border:1px solid #e8955c;box-shadow:0 0 0 3px rgba(232,149,92,.18);border-radius:7px"><input aria-label="Launch arguments" value="--ozone-platform-hint=auto" class="mono" style="flex:1;border:0;outline:0;background:transparent;font-size:12px"></label>
+          </div>
+        </div>
+        <div>
+          <div class="dl">SELECTION CONTROLS</div>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:16px">
+            <button class="sw" role="switch" aria-checked="true" aria-label="On" style="background:#b35a24;justify-content:flex-end"><i></i></button>
+            <button class="sw" role="switch" aria-checked="false" aria-label="Off" style="background:#33363c"><i></i></button>
+            <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" checked style="margin:0;accent-color:#b35a24">Check</label>
+            <label style="display:flex;align-items:center;gap:6px"><input type="radio" checked style="margin:0;accent-color:#b35a24">Radio</label>
+            <div style="display:flex;gap:2px;padding:2px;background:#16171a;border:1px solid #24262b;border-radius:8px;font-size:12px"><span style="padding:3px 10px;border-radius:6px;background:#26282d">All</span><span style="padding:3px 10px;color:#a1a4ab">Updates</span></div>
+          </div>
+        </div>
+        <div>
+          <div class="dl">STATUS · UPDATE SOURCE</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <span class="chip" style="background:#10221e;color:#6cc8b3"><span style="width:6px;height:6px;border-radius:3px;background:#4fb5a0"></span>Integrated</span>
+            <span class="chip mono" style="background:#2a1a10;color:#f0a46c">↑ 1.8.4</span>
+            <span class="chip" style="border:1px dashed #4a4d54;color:#a1a4ab">Unmanaged</span>
+            <span class="chip" style="background:#10221e;color:#6cc8b3">Supported · zsync</span>
+            <span class="chip" style="background:#2a2312;color:#e3b65a">Unavailable · in-app</span>
+            <span class="chip" style="border:1px dashed #4a4d54;color:#a1a4ab">Unknown source</span>
+            <span class="chip" style="background:#2c1513;color:#f08a80">Failed</span>
+          </div>
+        </div>
+        <div>
+          <div class="dl">PROGRESS</div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div role="progressbar" aria-label="Download" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100" style="height:5px;border-radius:3px;background:#26282d;overflow:hidden"><div style="width:64%;height:100%;background:#e8955c"></div></div>
+            <div class="mono" style="display:flex;font-size:11px;color:#8a8e96"><span>77.4 / 121 MB · 8.2 MB/s</span><span style="margin-left:auto">Downloading</span></div>
+            <div style="height:5px;border-radius:3px;background:#26282d;overflow:hidden;margin-top:6px"><div style="width:30%;height:100%;margin-left:40%;background:#4fb5a0"></div></div>
+            <div class="mono" style="font-size:11px;color:#8a8e96">Verifying SHA-256 · indeterminate</div>
+          </div>
+        </div>
+        <div>
+          <div class="dl">LIST ROW · SELECTED</div>
+          <div style="display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:7px;background:#18191d">
+            <span style="width:28px;height:28px;border-radius:7px;background:#6d4fc2;font-size:11px;font-weight:600;color:#fff;display:flex;align-items:center;justify-content:center">Ob</span>
+            <div style="flex:1"><div style="font-weight:500">Obsidian</div><div class="mono" style="font-size:11px;color:#8a8e96">1.7.7 · 118 MB</div></div>
+            <span class="chip mono" style="background:#2a1a10;color:#f0a46c">↑ 1.8.4</span>
+          </div>
+        </div>
+        <div style="grid-column:1 / -1">
+          <div class="dl">TOAST · DESKTOP NOTIFICATION</div>
+          <div style="display:flex;gap:16px">
+            <div style="flex:1;display:flex;align-items:center;gap:12px;padding:10px 12px;background:#1d1f23;border:1px solid #2e3035;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.4)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4fb5a0" stroke-width="2.4" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>
+              <span style="flex:1">Obsidian updated to <span class="mono">1.8.4</span></span>
+              <button style="height:26px;padding:0 10px;border:1px solid #33363c;background:#26282d;border-radius:6px;font-size:12px">Launch</button>
+              <button style="height:26px;padding:0 8px;border:0;background:none;color:#e8955c;font-size:12px">Undo</button>
+            </div>
+            <div style="flex:1;display:flex;align-items:center;gap:12px;padding:10px 12px;background:#1d1f23;border:1px solid #2e3035;border-radius:10px">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e5675c" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5h.01"></path></svg>
+              <span style="flex:1">OrcaSlicer: checksum mismatch</span>
+              <button style="height:26px;padding:0 10px;border:1px solid #33363c;background:#26282d;border-radius:6px;font-size:12px">Details</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section style="border:1px solid #e4e0da;border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:10px">
+        <div class="lab" style="margin:0">LIGHT THEME · SAME COMPONENTS</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+          <button class="b" style="border:0;background:#b35a24;color:#fff;font-weight:500">Primary</button>
+          <button class="b" style="border:1px solid #d9d4cd;background:#fff">Secondary</button>
+          <button class="b" style="border:0;background:#c4413a;color:#fff;font-weight:500">Remove</button>
+          <button class="sw" role="switch" aria-checked="true" aria-label="On" style="background:#b35a24;justify-content:flex-end"><i></i></button>
+          <span class="chip" style="background:#e3f1ed;color:#185a4c"><span style="width:6px;height:6px;border-radius:3px;background:#217a68"></span>Integrated</span>
+          <span class="chip mono" style="background:#f6e6da;color:#8f4419">↑ 1.8.4</span>
+          <span class="chip" style="background:#f8edd6;color:#7a5410">Unavailable</span>
+          <span class="chip" style="border:1px dashed #a8a39c;color:#5d5954">Unknown</span>
+          <span class="chip" style="background:#fbe6e3;color:#a2322a">Failed</span>
+        </div>
+      </section>
+
+      <section style="border:1px solid #e4e0da;border-radius:12px;overflow:hidden;font-size:12px">
+        <div style="display:grid;grid-template-columns:150px 1fr 1fr;padding:9px 16px;background:#f3f1ee;font-weight:500"><span>Component</span><span>Qt 6 / QML</span><span>GTK4 / libadwaita</span></div>
+        <sc-for list="{{impl}}" as="m" hint-placeholder-count="6">
+          <div style="display:grid;grid-template-columns:150px 1fr 1fr;padding:7px 16px;border-top:1px solid #efebe6"><span style="font-weight:500">{{m.c}}</span><span class="mono" style="font-size:11px;color:#5d5954">{{m.q}}</span><span class="mono" style="font-size:11px;color:#5d5954">{{m.g}}</span></div>
+        </sc-for>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1480,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const C = [
+      ['bg.window', '#111214', '#FBFAF9'], ['bg.sidebar', '#0D0E10', '#F3F1EE'], ['surface', '#16171A', '#FFFFFF'],
+      ['surface.raised', '#1D1F23', '#F1EEE9'], ['border', '#24262B', '#E4E0DA'], ['border.strong', '#33363C', '#D9D4CD'],
+      ['text', '#ECECEE', '#1B1A19'], ['text.muted', '#A1A4AB', '#5D5954'], ['text.subtle', '#8A8E96', '#6F6A64'],
+      ['accent', '#B35A24', '#B35A24'], ['accent.text', '#E8955C', '#8F4419'], ['accent.subtle', '#2A1A10', '#F6E6DA'],
+      ['success · verdigris', '#4FB5A0', '#217A68'], ['warning', '#D9A441', '#9A6B12'], ['danger', '#E5675C', '#B3362D']
+    ];
+    return {
+      colors: C.map(([t, d, l]) => ({ t, d, l })),
+      space: [4, 8, 12, 16, 20, 24, 32].map(n => ({ n, px: n + 'px' })),
+      radii: [[6, 'control'], [7, 'button'], [10, 'card'], [12, 'dialog']].map(([px, n]) => ({ px: px + 'px', n: px + ' ' + n })),
+      impl: [
+        ['Sidebar + content', 'SplitView · ListView sections', 'AdwNavigationSplitView'],
+        ['Library list', 'ListView + DelegateChooser', 'GtkColumnView'],
+        ['Grid view', 'GridView', 'GtkGridView'],
+        ['Preference row', 'RowLayout in Pane', 'AdwSwitchRow · AdwComboRow'],
+        ['Toast', 'Popup (bottom)', 'AdwToastOverlay'],
+        ['Drop zone', 'DropArea', 'GtkDropTarget']
+      ].map(([c, q, g]) => ({ c, q, g }))
+    };
+  }
+}
+</script>
+</body>
+</html>

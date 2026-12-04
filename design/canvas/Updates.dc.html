@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Oxilift — Updates</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0a0a0b}
+*{box-sizing:border-box}
+button,input{font:inherit;color:inherit}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;border-radius:6px;color:#a1a4ab;padding:0}
+.nav{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:6px;color:#a1a4ab;text-decoration:none}
+.wc{width:22px;height:22px;border-radius:11px;border:0;background:#1d1f23;color:#a1a4ab;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.tile{width:32px;height:32px;flex-shrink:0;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+.btn2{height:26px;padding:0 10px;border:1px solid #33363c;background:#1d1f23;border-radius:6px;font-size:12px}
+a{color:#e8955c}
+</style>
+</helmet>
+<div style="width:1100px;height:750px;display:flex;background:#111214;color:#ececee;font-family:Inter,system-ui,sans-serif;font-size:13px;border:1px solid #2a2c31;border-radius:10px;overflow:hidden">
+  <aside style="width:216px;flex-shrink:0;background:#0d0e10;border-right:1px solid #222428;display:flex;flex-direction:column">
+    <div style="height:52px;display:flex;align-items:center;gap:10px;padding:0 16px">
+      <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1d1f23"></rect><path d="M32 12 50 22 32 32 14 22Z" fill="#f0a46c"></path><path d="M14 27 32 37v17L14 44Z" fill="#9a4a1e"></path><path d="M50 27 32 37v17l18-10Z" fill="#c8692f"></path></svg>
+      <span style="font-weight:600;font-size:14px">Oxilift</span>
+    </div>
+    <nav aria-label="Main" style="padding:4px 8px;display:flex;flex-direction:column;gap:2px">
+      <a class="nav" href="Main.dc.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>Library<span class="mono" style="margin-left:auto;font-size:11px;color:#8a8e96">14</span></a>
+      <a class="nav" href="Updates.dc.html" aria-current="page" style="background:#1b1c20;color:#ececee"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>Updates<span class="mono" style="margin-left:auto;font-size:11px;font-weight:500;color:#1a0f08;background:#e8955c;border-radius:9px;padding:1px 7px">3</span></a>
+      <a class="nav" href="Import.dc.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"></path></svg>Import</a>
+    </nav>
+    <div style="margin:18px 12px 0;padding:12px;border:1px solid #222428;border-radius:8px;font-size:12px;color:#a1a4ab;display:flex;flex-direction:column;gap:8px">
+      <div style="color:#ececee;font-weight:500">Download queue</div>
+      <div style="display:flex;justify-content:space-between"><span>Active</span><span class="mono">1 of 2</span></div>
+      <div style="height:4px;border-radius:2px;background:#26282d;overflow:hidden"><div style="width:22%;height:100%;background:#e8955c"></div></div>
+      <div class="mono" style="font-size:11px;color:#8a8e96">77 / 739 MB · 8.2 MB/s</div>
+    </div>
+    <div style="margin-top:auto;padding:12px 8px;border-top:1px solid #1d1f23">
+      <a class="nav" href="Settings.dc.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg>Settings</a>
+    </div>
+  </aside>
+
+  <main style="flex:1;min-width:0;display:flex;flex-direction:column">
+    <header style="height:52px;display:flex;align-items:center;gap:10px;padding:0 12px 0 20px;border-bottom:1px solid #1f2125">
+      <h1 style="margin:0;font-size:15px;font-weight:600">Updates</h1>
+      <span style="color:#8a8e96;font-size:12px">Checked 12 min ago</span>
+      <button class="btn2" style="margin-left:auto;height:30px;display:inline-flex;align-items:center;gap:6px;border-radius:7px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"></path></svg>Check now</button>
+      <button style="height:30px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;border:0;border-radius:7px;background:#b35a24;color:#fff;font-weight:500">Update all <span class="mono">3</span></button>
+      <div style="display:flex;gap:8px;margin-left:10px">
+        <button class="wc" aria-label="Minimize"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6" stroke="currentColor" stroke-width="1.4"></path></svg></button>
+        <button class="wc" aria-label="Maximize"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="2" y="2" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.3"></rect></svg></button>
+        <button class="wc" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="m2.5 2.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="1.4"></path></svg></button>
+      </div>
+    </header>
+
+    <div style="flex:1;min-height:0;display:flex">
+      <div style="flex:1;min-width:0;padding:18px 20px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+        <div style="display:flex;align-items:baseline;gap:8px"><h2 style="margin:0;font-size:13px;font-weight:600">Available</h2><span style="font-size:12px;color:#8a8e96">3 apps · 739 MB, 82 MB saved by delta updates</span></div>
+        <div style="border:1px solid #24262b;border-radius:10px;background:#16171a">
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;align-items:center;gap:12px">
+              <div class="tile" style="background:#6d4fc2">Ob</div>
+              <div style="flex:1;min-width:0"><div style="font-weight:500">Obsidian</div><div class="mono" style="font-size:11.5px;color:#a1a4ab">1.7.7 <span style="color:#6b6f77">→</span> <span style="color:#f0a46c">1.8.4</span></div></div>
+              <span style="font-size:12px;color:#a1a4ab">GitHub</span>
+              <span style="font-size:12px;color:#ececee;width:84px;text-align:right">Downloading</span>
+              <button class="ib" aria-label="Pause Obsidian download"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg></button>
+            </div>
+            <div style="padding-left:44px;display:flex;flex-direction:column;gap:6px">
+              <div role="progressbar" aria-label="Obsidian download" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100" style="height:5px;border-radius:3px;background:#26282d;overflow:hidden"><div style="width:64%;height:100%;background:#e8955c"></div></div>
+              <div class="mono" style="display:flex;font-size:11px;color:#8a8e96"><span>77.4 / 121 MB · 8.2 MB/s</span><span style="margin-left:auto">5 s left</span></div>
+            </div>
+          </div>
+          <div style="padding:12px 14px;display:flex;align-items:center;gap:12px;border-top:1px solid #1f2125">
+            <div class="tile" style="background:#b8443a">FC</div>
+            <div style="flex:1;min-width:0"><div style="font-weight:500">FreeCAD</div><div class="mono" style="font-size:11.5px;color:#a1a4ab">1.0.0 <span style="color:#6b6f77">→</span> <span style="color:#f0a46c">1.0.1</span> <span style="color:#8a8e96">· 618 MB</span></div></div>
+            <span style="font-size:12px;color:#a1a4ab">GitHub</span>
+            <span style="font-size:12px;color:#8a8e96;width:84px;text-align:right">Queued</span>
+            <button class="ib" aria-label="Remove FreeCAD from queue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
+          </div>
+          <div style="padding:12px 14px;display:flex;align-items:center;gap:12px;border-top:1px solid #1f2125">
+            <div class="tile" style="background:#2f3136">Cu</div>
+            <div style="flex:1;min-width:0"><div style="font-weight:500">Cursor</div><div class="mono" style="font-size:11.5px;color:#a1a4ab">0.45.11 <span style="color:#6b6f77">→</span> <span style="color:#f0a46c">0.46.3</span> <span style="color:#8a8e96">· delta 38 of 216 MB</span></div></div>
+            <span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#6cc8b3"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Verified</span>
+            <button class="btn2">Restart Cursor</button>
+          </div>
+          <div style="padding:8px 14px 10px 58px;font-size:11.5px;color:#a1a4ab;border-top:1px dashed #24262b">Cursor is running. The new version is staged and will replace the old one when you quit.</div>
+        </div>
+
+        <div style="display:flex;align-items:baseline;gap:8px;margin-top:6px"><h2 style="margin:0;font-size:13px;font-weight:600">Not checked automatically</h2><span style="font-size:12px;color:#8a8e96">4 apps</span></div>
+        <div style="border:1px solid #24262b;border-radius:10px">
+          <div style="display:flex;align-items:center;gap:12px;padding:10px 14px">
+            <div class="tile" style="background:#3b5bd9">LM</div>
+            <div style="flex:1;min-width:0"><div style="font-weight:500">LM Studio</div><div style="font-size:11.5px;color:#a1a4ab">Updates itself from inside the app</div></div>
+            <span style="display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;background:#2a2312;color:#e3b65a;font-size:11px">Unavailable · in-app</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #1f2125">
+            <div class="tile" style="background:#4b4e55">Up</div>
+            <div style="flex:1;min-width:0"><div style="font-weight:500">Upscayl</div><div style="font-size:11.5px;color:#a1a4ab">No update info embedded. Found a likely match: <span class="mono">upscayl/upscayl</span></div></div>
+            <span style="display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:11px;border:1px dashed #4a4d54;color:#a1a4ab;font-size:11px">Unknown</span>
+            <button class="btn2">Use GitHub</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #1f2125">
+            <div class="tile" style="background:#4b4e55">Et</div>
+            <div style="flex:1;min-width:0"><div style="font-weight:500">balenaEtcher <span style="font-weight:400;color:#8a8e96">+ Neovim</span></div><div style="font-size:11.5px;color:#a1a4ab">No update info and no known source</div></div>
+            <span style="display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:11px;border:1px dashed #4a4d54;color:#a1a4ab;font-size:11px">Unknown</span>
+            <button class="btn2">Set source…</button>
+          </div>
+        </div>
+      </div>
+
+      <aside aria-label="Update history" style="width:292px;flex-shrink:0;border-left:1px solid #1f2125;padding:18px 18px;display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;align-items:baseline"><h2 style="margin:0;font-size:13px;font-weight:600">History</h2><a href="#" style="margin-left:auto;font-size:12px;text-decoration:none">View all</a></div>
+        <sc-for list="{{hist}}" as="h" hint-placeholder-count="6">
+          <div style="display:flex;gap:10px;padding-bottom:12px;border-bottom:1px solid #1d1f23">
+            <sc-if value="{{h.ok}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4fb5a0" stroke-width="2.4" aria-label="Succeeded" role="img" style="flex-shrink:0;margin-top:1px"><path d="m5 12 5 5 9-10"></path></svg></sc-if>
+            <sc-if value="{{h.bad}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e5675c" stroke-width="2.4" aria-label="Failed" role="img" style="flex-shrink:0;margin-top:1px"><path d="m6 6 12 12M18 6 6 18"></path></svg></sc-if>
+            <div style="flex:1;min-width:0">
+              <div style="display:flex"><span style="font-weight:500">{{h.name}}</span><span style="margin-left:auto;font-size:11px;color:#8a8e96">{{h.when}}</span></div>
+              <div class="mono" style="font-size:11px;color:#a1a4ab;margin-top:2px">{{h.v}}</div>
+              <div style="font-size:11.5px;color:#8a8e96;margin-top:2px">{{h.note}}</div>
+            </div>
+          </div>
+        </sc-for>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1100,"height":750}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const H = [
+      ['Krita', '2 days ago', '5.2.5 → 5.2.6', 'zsync delta · 14 MB', true],
+      ['OrcaSlicer', '3 days ago', '2.1.1 → 2.2.0', 'Checksum mismatch · kept 2.1.1', false],
+      ['OrcaSlicer', '3 days ago', '2.1.1 → 2.2.0', 'Retried · SHA-256 verified', true],
+      ['Joplin', '6 days ago', '3.2.11 → 3.2.12', 'GitHub · 172 MB', true],
+      ['Bitwarden', '9 Nov', '2024.12.1 → 2025.1.0', 'GitHub · 98 MB', true],
+      ['Kdenlive', '2 Nov', '24.12.0 → 24.12.1', 'zsync delta · 11 MB', true]
+    ];
+    return { hist: H.map(([name, when, v, note, ok]) => ({ name, when, v, note, ok, bad: !ok })) };
+  }
+}
+</script>
+</body>
+</html>

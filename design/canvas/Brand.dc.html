@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Oxilift — Icon and identity</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.lab{font-size:11px;font-weight:500;letter-spacing:.06em;color:#5d5954}
+</style>
+</helmet>
+<div style="width:1200px;height:760px;display:flex;background:#fbfaf9;color:#1b1a19;font-family:Inter,system-ui,sans-serif">
+  <section style="width:520px;flex-shrink:0;background:#111214;color:#ececee;padding:48px;display:flex;flex-direction:column">
+    <div class="lab" style="color:#8a8e96">APPLICATION ICON</div>
+    <div style="flex:1;display:flex;align-items:center;justify-content:center">
+      <svg width="240" height="240" viewBox="0 0 64 64" role="img" aria-label="Oxilift icon: a copper package with its lid lifted">
+        <rect width="64" height="64" rx="14" fill="#1d1f23"></rect>
+        <rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity=".08"></rect>
+        <path d="M32 12 50 22 32 32 14 22Z" fill="#f0a46c"></path>
+        <path d="M14 27 32 37v17L14 44Z" fill="#9a4a1e"></path>
+        <path d="M14 39v5l9 5Z" fill="#4fb5a0" fill-opacity=".75"></path>
+        <path d="M50 27 32 37v17l18-10Z" fill="#c8692f"></path>
+        <path d="M32 12 50 22" stroke="#ffd9bb" stroke-width=".6" stroke-linecap="round"></path>
+      </svg>
+    </div>
+    <div style="display:flex;align-items:center;gap:14px">
+      <svg width="40" height="40" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1d1f23"></rect><path d="M32 12 50 22 32 32 14 22Z" fill="#f0a46c"></path><path d="M14 27 32 37v17L14 44Z" fill="#9a4a1e"></path><path d="M50 27 32 37v17l18-10Z" fill="#c8692f"></path></svg>
+      <div>
+        <div style="font-size:30px;font-weight:600;letter-spacing:-0.03em;line-height:1">Oxilift</div>
+        <div style="font-size:14px;color:#a1a4ab;margin-top:6px">Portable apps. Native experience.</div>
+      </div>
+    </div>
+  </section>
+
+  <section style="flex:1;min-width:0;padding:40px 48px;display:flex;flex-direction:column;gap:26px">
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="lab">CONSTRUCTION</div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px">
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <svg width="56" height="56" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 12 50 22v22L32 54 14 44V22Z" fill="none" stroke="#1b1a19" stroke-width="1.6" stroke-linejoin="round"></path><path d="M14 22l18 10 18-10M32 32v22" fill="none" stroke="#1b1a19" stroke-width="1.6" stroke-linejoin="round"></path></svg>
+          <div style="font-weight:600;font-size:13px">Package</div>
+          <div style="font-size:12px;line-height:1.5;color:#5d5954">One self-contained box: the AppImage as a single portable unit.</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <svg width="56" height="56" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 12 50 22 32 32 14 22Z" fill="#c8692f"></path><path d="M14 27 32 37v17L14 44ZM50 27 32 37v17l18-10Z" fill="none" stroke="#1b1a19" stroke-width="1.6" stroke-linejoin="round"></path><path d="M56 30V14m-4 4 4-4 4 4" fill="none" stroke="#b35a24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          <div style="font-weight:600;font-size:13px">Lift</div>
+          <div style="font-size:12px;line-height:1.5;color:#5d5954">The lid floats one gap above the body: unpacked, integrated, raised into the desktop.</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <svg width="56" height="56" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 12 50 22 32 32 14 22Z" fill="#f0a46c"></path><path d="M14 27 32 37v17L14 44Z" fill="#9a4a1e"></path><path d="M14 39v5l9 5Z" fill="#4fb5a0"></path><path d="M50 27 32 37v17l18-10Z" fill="#c8692f"></path></svg>
+          <div style="font-weight:600;font-size:13px">Oxidation</div>
+          <div style="font-size:12px;line-height:1.5;color:#5d5954">Three copper tones, polished to oxidized. A verdigris corner appears at 48 px and up.</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="lab">SIZES · DARK AND LIGHT DESKTOPS</div>
+      <div style="display:flex;flex-direction:column;border:1px solid #e4e0da;border-radius:10px;overflow:hidden">
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="2">
+          <div style="display:flex;align-items:flex-end;gap:26px;padding:14px 22px;background:{{r.bg}}">
+            <sc-for list="{{sizes}}" as="s" hint-placeholder-count="6">
+              <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+                <svg width="{{s.px}}" height="{{s.px}}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1d1f23"></rect><rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#ffffff" stroke-opacity=".1"></rect><path d="M32 12 50 22 32 32 14 22Z" fill="#f0a46c"></path><path d="M14 27 32 37v17L14 44Z" fill="#9a4a1e"></path><path d="M50 27 32 37v17l18-10Z" fill="#c8692f"></path></svg>
+                <span class="mono" style="font-size:10px;color:{{r.fg}}">{{s.px}}</span>
+              </div>
+            </sc-for>
+            <div style="margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:8px">
+              <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 8 52 19 32 30 12 19Z" fill="{{r.sym}}"></path><path d="M12 26l18 10v20L12 46ZM52 26 34 36v20l18-10Z" fill="{{r.sym}}"></path></svg>
+              <span class="mono" style="font-size:10px;color:{{r.fg}}">symbolic</span>
+            </div>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="lab">PALETTE</div>
+      <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px">
+        <sc-for list="{{pal}}" as="p" hint-placeholder-count="7">
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div style="height:52px;border-radius:8px;background:{{p.hex}};box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)"></div>
+            <div style="font-size:12px;font-weight:500">{{p.name}}</div>
+            <div class="mono" style="font-size:10.5px;color:#5d5954">{{p.hex}}</div>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      rows: [{ bg: '#111214', fg: '#8a8e96', sym: '#ececee' }, { bg: '#f3f1ee', fg: '#5d5954', sym: '#1b1a19' }],
+      sizes: [96, 64, 48, 32, 24, 16].map(px => ({ px })),
+      pal: [['Polished', '#F0A46C'], ['Copper', '#C8692F'], ['Rust', '#B35A24'], ['Oxide', '#9A4A1E'], ['Verdigris', '#4FB5A0'], ['Graphite', '#111214'], ['Bone', '#FBFAF9']].map(([name, hex]) => ({ name, hex }))
+    };
+  }
+}
+</script>
+</body>
+</html>
