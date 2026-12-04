@@ -165,7 +165,7 @@ From an external review of the import flow (15 findings), all fixed:
 ## Milestone 8 — Polish, accessibility, translations, packaging ✅
 **Works**
 - Packaging: desktop entry and AppStream metainfo (`crates/oxilift-gtk/data/`, both pass `desktop-file-validate` and `appstreamcli validate`), `build-aux/install.sh` (binary, desktop entry, metainfo, icons, compiled translations under a prefix) and `build-aux/appimage.sh` (linuxdeploy + GTK plugin, with zsync update information, D34). Built locally: `dist/Oxilift-0.1.0-x86_64.AppImage` (29 MB) plus `.zsync`; the AppImage started with the demo home and showed the library.
-- CI: a second job validates the desktop entry and metainfo, builds the AppImage on Ubuntu 24.04 and uploads it as an artifact.
+- CI validates desktop metadata and smoke-tests the native install on Ubuntu 24.04. A manually dispatched job builds and uploads the development AppImage artifact.
 - Translations (D35): `build-aux/update-pot.sh` extracts 381 strings (gettext, `fill`, `plural`, `n_` markers, `pgettext` contexts) into `po/oxilift.pot`; a complete Italian translation (`po/it.po`, passes `msgfmt --check`). Seen in the running app in Italian (Library, Updates). Check errors shown under *Couldn’t check* are mapped from the engine's error kinds to translatable text.
 - Layout fixes found while translating (D36): row subtitles on the Updates page wrap instead of widening the page; the Library's source and last-used cells ellipsize; the search field shrinks to 160 px (natural ≈ 260 px) so the header fits above the 900 px compact breakpoint. Before, English also overflowed between 900 and 958 px, and Italian at 1100 px.
 - Accessibility: icon-only buttons all have accessible names and tooltips (checked); filter chips and status chips use separate strings so languages can inflect them.
@@ -173,7 +173,7 @@ From an external review of the import flow (15 findings), all fixed:
 
 **Not verified / limits**
 - The CI AppImage job hasn't run yet (no push from this session); the same script was run locally on Debian 13. An AppImage built on Debian 13 needs its glibc (2.41); CI's Ubuntu 24.04 build needs glibc 2.39.
-- linuxdeploy and its GTK plugin are downloaded from their `continuous` releases, not pinned.
+- AppImage packaging uses pinned, checksum-verified linuxdeploy and GTK plugin downloads.
 - Update failures shown on a row (*Update failed: …*) are still the engine's English text; check errors are translated. Results saved by an earlier English run stay English until the next check.
 - The AppImage hasn't been tried on a desktop with a different icon theme; symbolic icons come from the host's theme.
 - No screen-reader pass with Orca; accessibility was checked in code (names, roles, labels) only.
@@ -272,3 +272,9 @@ From an external review of the import flow (15 findings), all fixed:
 - Removal preserves a replaced retained version and leaves files intact if the library cannot save. Regression tests cover replacements before and after the removal review and a failed library write.
 - Updates remove an obsolete PATH link after a successful app rename when it still points to Oxilift's launcher. Desktop entries preserve leading `env` assignments. Native installs write an absolute executable path, and the AppDir entry stays relocatable.
 - Uninstall leaves unrecorded files in the versions directory and reports errors removing still-selected versions. The library records pending removals so a restart can recover an installation when its AppImage survives. Desktop entries also preserve attached `env` option values and allow install prefixes containing a literal percent sign.
+- Recovery verifies the installed AppImage's SHA-256 and uses the stored app ID when restoring integration. The regression test covers a filename-derived ID after a collision. Desktop entries also preserve the `env -- -` form.
+
+**Native PR validation**
+
+- The native smoke test exercises desktop launch, AppImage handler discovery, and forwarding a file path containing spaces and a percent sign under Xvfb.
+- The Rust dependency audit covers advisories, licenses, and sources. Upgrading gettext-rs makes the startup-only locale change explicit. The workflow audit checks pinned action references, read-only permissions, and checkout credential handling.

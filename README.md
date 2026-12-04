@@ -69,6 +69,11 @@ cargo test --workspace
 cargo run -p oxilift-gtk
 ```
 
+CI checks the locked Rust dependencies with `cargo-deny` and audits the
+GitHub Actions workflow with `zizmor`. The native smoke test installs to a
+temporary prefix, launches Oxilift under Xvfb, and checks its AppImage file
+association. The development AppImage build runs on manual dispatch.
+
 ## Translations
 
 Strings are extracted with `build-aux/update-pot.sh` into `po/oxilift.pot`. To start a language, copy it to `po/<lang>.po` and add the code to `po/LINGUAS`; to refresh one, run `msgmerge -U po/<lang>.po po/oxilift.pot`. Italian is included. To try a translation from a build folder: `msgfmt -o target/locale/it/LC_MESSAGES/oxilift.mo po/it.po` and run with `LANGUAGE=it OXILIFT_LOCALEDIR=target/locale`.

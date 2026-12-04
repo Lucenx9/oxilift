@@ -12,7 +12,6 @@ pub fn init() {
             Some(exe.parent()?.parent()?.join("share/locale"))
         })
         .unwrap_or_else(|| "/usr/share/locale".into());
-    let _ = gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "");
     let _ = gettextrs::bindtextdomain(DOMAIN, dir);
     let _ = gettextrs::bind_textdomain_codeset(DOMAIN, "UTF-8");
     let _ = gettextrs::textdomain(DOMAIN);

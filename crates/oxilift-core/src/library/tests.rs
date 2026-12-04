@@ -826,6 +826,35 @@ fn reopening_reconciles_an_interrupted_removal() {
 }
 
 #[test]
+fn reopening_restores_integration_for_a_renamed_image_without_metadata() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let source = env.downloads.join("Demo.AppImage");
+    Fixture::default().write_to(&source).unwrap();
+    std::fs::create_dir_all(&env.paths.apps_dir).unwrap();
+    std::fs::write(env.paths.apps_dir.join("Demo.AppImage"), b"already here").unwrap();
+    let info = appimage::inspect(&source).unwrap();
+    let record = lib
+        .install(&info, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    assert_ne!(appimage::inspect(&record.path).unwrap().app_id, record.id);
+    let desktop = env.paths.desktop_file(&record.id);
+    let launcher = env.paths.launcher(&record.id);
+    lib.apps[0].removing = true;
+    lib.save().unwrap();
+    std::fs::remove_file(&desktop).unwrap();
+    std::fs::remove_file(&launcher).unwrap();
+    drop(lib);
+
+    let reopened = Library::open(env.paths).unwrap();
+
+    assert_eq!(reopened.get(&record.id), Some(&record));
+    assert!(desktop.is_file());
+    assert_eq!(launcher.read_link().unwrap(), record.path);
+}
+
+#[test]
 fn uninstall_restores_integration_if_it_cannot_delete_the_active_image() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 

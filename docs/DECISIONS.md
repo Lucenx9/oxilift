@@ -340,3 +340,17 @@ fails, the record stays pending for the next startup. A recorded
 older version is eligible for deletion only while its SHA-256 matches.
 The versions directory is removed only when empty, so unrecorded files
 stay in place.
+
+## D44 — Validate the native install on every PR
+
+The Ubuntu CI smoke test installs Oxilift into a temporary prefix containing
+spaces and a percent sign. It starts the real GTK application through GIO,
+checks AppImage Open With registration, and verifies that the desktop entry
+forwards a complete file path. The development AppImage job is available
+through manual dispatch while the packaged release is deferred.
+
+CI uses cargo-deny for advisories, licenses, and dependency sources, and
+zizmor for workflow analysis. The GitHub Actions references are pinned to
+commits, checkout credentials are kept out of the worktree, and the token
+has read-only repository access. Oxilift sets its gettext locale on the
+main thread before starting GTK or Tokio.

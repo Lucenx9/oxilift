@@ -298,7 +298,8 @@ fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
 
 fn restore_desktop(paths: &Paths, app: &AppRecord) -> Result<()> {
     let info = appimage::inspect(&app.path)?;
-    if info.sha256 != app.sha256 || info.app_id != app.id {
+    // A collision during installation can change an ID derived from the filename.
+    if info.sha256 != app.sha256 {
         return Err(LibraryError::Changed(app.name.clone()));
     }
     integration::store_metadata(

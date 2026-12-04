@@ -36,8 +36,10 @@ fn main() -> gtk::glib::ExitCode {
             return print_desktop_entry(std::path::Path::new(executable));
         }
     }
-    logging::init();
+    // SAFETY: this runs on the only thread, before logging, GTK or Tokio starts.
+    unsafe { gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "") };
     i18n::init();
+    logging::init();
     app::run()
 }
 
