@@ -85,12 +85,19 @@ impl RemovalPlan {
             .symlink_metadata()
             .is_ok_and(|meta| meta.is_dir())
         {
+            let has_kept_versions = items
+                .iter()
+                .any(|item| item.kind == RemovalKind::OldVersion);
             items.push(RemovalItem {
-                kind: RemovalKind::OldVersion,
+                kind: if has_kept_versions {
+                    RemovalKind::OldVersion
+                } else {
+                    RemovalKind::Integration
+                },
                 path: versions_dir.clone(),
                 size: 0,
                 selected: true,
-                required: false,
+                required: !has_kept_versions,
                 folder: true,
             });
         }

@@ -83,6 +83,14 @@ fn window(app: &adw::Application, slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>)
                 adw::AlertDialog::new(Some("Oxilift can’t start"), Some(&format!("{e:#}")));
             dialog.add_response("close", "Close");
             let win = adw::ApplicationWindow::new(app);
+            dialog.connect_response(Some("close"), {
+                let window = win.downgrade();
+                move |_, _| {
+                    if let Some(window) = window.upgrade() {
+                        window.close();
+                    }
+                }
+            });
             win.present();
             dialog.present(Some(&win));
             return None;

@@ -78,7 +78,7 @@ fn groups(plan: &RemovalPlan) -> Vec<Group> {
     let kept = plan
         .items
         .iter()
-        .filter(|i| i.kind == RemovalKind::OldVersion && i.size > 0)
+        .filter(|i| i.kind == RemovalKind::OldVersion && !i.folder)
         .count();
     let specs: [(&'static [RemovalKind], String); 3] = [
         (

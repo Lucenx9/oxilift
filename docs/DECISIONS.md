@@ -118,10 +118,10 @@ any published asset checksum before installation. Errors discard the partial
 image and restart with a full download. History counts payload bytes received
 during both attempts and marks successful delta transfers.
 
-## D17 — Grid cards open details
-List rows launch on Enter/double-click as the spec says; grid cards already have
-their own Launch button, so activating a card opens its details (unmanaged files,
-which have none, launch).
+## D17 — List and grid activation launch the selected app
+
+Enter and double-click launch the selected app in both Library views.
+Managed grid cards have a separate, focusable Details button.
 
 ## D18 — Details page owns per-app changes
 The details page calls the backend directly for integration switches, launch
@@ -354,3 +354,6 @@ zizmor for workflow analysis. The GitHub Actions references are pinned to
 commits, checkout credentials are kept out of the worktree, and the token
 has read-only repository access. Oxilift sets its gettext locale on the
 main thread before starting GTK or Tokio.
+
+The Updates page displays the last check time. The Details source card
+shows the provider, channel, asset pattern and verification for that app.

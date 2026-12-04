@@ -65,6 +65,14 @@ pub struct Pending {
 }
 
 impl Pending {
+    fn is_idle(&self) -> bool {
+        self.available.is_some()
+            && matches!(
+                self.job,
+                None | Some(JobState::Cancelled | JobState::Failed(_))
+            )
+    }
+
     fn can_start_without_check(&mut self) -> bool {
         if matches!(self.job, Some(JobState::Failed(_))) {
             self.available = None;
@@ -161,15 +169,17 @@ impl State {
     pub fn idle(&self) -> Vec<String> {
         self.pending
             .iter()
-            .filter(|(_, p)| {
-                p.available.is_some()
-                    && matches!(
-                        p.job,
-                        None | Some(JobState::Cancelled | JobState::Failed(_))
-                    )
-            })
+            .filter(|(_, p)| p.is_idle())
             .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    /// Downloads to start or retry, and verified updates that can be approved.
+    pub fn actionable(&self) -> impl Iterator<Item = &str> {
+        self.pending
+            .iter()
+            .filter(|(_, p)| p.is_idle() || p.job == Some(JobState::AwaitingApproval))
+            .map(|(id, _)| id.as_str())
     }
 }
 
@@ -458,7 +468,12 @@ impl UpdateCenter {
     }
 
     pub fn update_all(&self) {
-        let ids = self.state.borrow().idle();
+        let ids: Vec<_> = self
+            .state
+            .borrow()
+            .actionable()
+            .map(str::to_owned)
+            .collect();
         for id in ids {
             self.request_update(&id);
         }
@@ -826,6 +841,41 @@ mod tests {
         pending.job = Some(failed("the source changed"));
         assert!(!pending.can_start_without_check());
         assert!(pending.available.is_none());
+    }
+
+    #[test]
+    fn update_all_includes_verified_downloads_and_recovered_jobs() {
+        let mut state = State::default();
+        for (id, available, job) in [
+            ("available", Some(example_update()), None),
+            (
+                "downloading",
+                Some(example_update()),
+                Some(JobState::Downloading),
+            ),
+            (
+                "ready",
+                Some(example_update()),
+                Some(JobState::AwaitingApproval),
+            ),
+            ("recovered", None, Some(JobState::AwaitingApproval)),
+            ("running", None, Some(JobState::Staged)),
+        ] {
+            state.pending.insert(
+                id.into(),
+                Pending {
+                    available,
+                    job,
+                    ..Pending::default()
+                },
+            );
+        }
+
+        assert_eq!(state.idle(), ["available"]);
+        assert_eq!(
+            state.actionable().collect::<Vec<_>>(),
+            ["available", "ready", "recovered"]
+        );
     }
 
     #[test]

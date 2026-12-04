@@ -260,6 +260,7 @@ impl Ui {
             }
             SettingsAction::Saved => {}
             SettingsAction::Reload => {
+                self.import.refresh_location();
                 self.reload();
                 self.refresh_update_summary();
             }

@@ -278,3 +278,10 @@ From an external review of the import flow (15 findings), all fixed:
 
 - The native smoke test exercises desktop launch, AppImage handler discovery, and forwarding a file path containing spaces and a percent sign under Xvfb.
 - The Rust dependency audit covers advisories, licenses, and sources. Upgrading gettext-rs makes the startup-only locale change explicit. The workflow audit checks pinned action references, read-only permissions, and checkout credential handling.
+
+**Gemini PR review fixes**
+
+- Update all includes verified downloads awaiting approval, including recovered jobs. Automatic checks still queue fresh downloads without approving them.
+- Import updates the destination, adoption mode and space estimate after an apps folder change in Settings. It keeps the integration choices already made on the review screen.
+- Removal includes an empty versions directory in required cleanup without showing an empty Previous versions group. Details labels retained versions by their recorded paths.
+- Runtime extent calculations reject out-of-range AppImage offsets without wrapping. The startup error dialog closes its window, the development AppImage build uses the lockfile, and the versions sort passes Clippy on Rust 1.100.

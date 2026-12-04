@@ -153,11 +153,7 @@ pub(super) fn launch_summary(ctx: &Ctx) -> gtk::Widget {
 }
 
 pub(super) fn update_source(ctx: &Ctx) -> gtk::Widget {
-    let (card, body) = panel(
-        &gettext("Update source"),
-        Some(&caption(&gettext("Not checked yet"))),
-        false,
-    );
+    let (card, body) = panel(&gettext("Update source"), None, false);
     body.set_spacing(10);
     let support = updates::classify(&ctx.record);
     let mut rows = source_rows(&support);

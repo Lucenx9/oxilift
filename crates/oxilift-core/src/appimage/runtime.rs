@@ -85,8 +85,12 @@ fn appimage_kind(ident: &[u8]) -> Result<AppImageKind, InspectError> {
 
 /// End of the section and program header tables.
 fn headers_end(hdr: &header::Header) -> u64 {
-    let sh_end = hdr.e_shoff + u64::from(hdr.e_shnum) * u64::from(hdr.e_shentsize);
-    let ph_end = hdr.e_phoff + u64::from(hdr.e_phnum) * u64::from(hdr.e_phentsize);
+    let sh_end = hdr
+        .e_shoff
+        .saturating_add(u64::from(hdr.e_shnum) * u64::from(hdr.e_shentsize));
+    let ph_end = hdr
+        .e_phoff
+        .saturating_add(u64::from(hdr.e_phnum) * u64::from(hdr.e_phentsize));
     sh_end.max(ph_end).max(EHDR_LEN as u64)
 }
 
@@ -96,11 +100,11 @@ fn data_end(elf: &Elf) -> u64 {
         .section_headers
         .iter()
         .filter(|sh| sh.sh_type != section_header::SHT_NOBITS)
-        .map(|sh| sh.sh_offset + sh.sh_size);
+        .map(|sh| sh.sh_offset.saturating_add(sh.sh_size));
     let segments = elf
         .program_headers
         .iter()
-        .map(|ph| ph.p_offset + ph.p_filesz);
+        .map(|ph| ph.p_offset.saturating_add(ph.p_filesz));
     sections.chain(segments).max().unwrap_or(0)
 }
 

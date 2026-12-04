@@ -47,7 +47,7 @@ pub(super) fn versions(ctx: &Ctx) -> gtk::Widget {
         "current",
     ));
     let mut kept: Vec<&KeptVersion> = r.versions.iter().collect();
-    kept.sort_by(|a, b| b.installed_at.cmp(&a.installed_at));
+    kept.sort_by_key(|version| std::cmp::Reverse(version.installed_at));
     for v in kept {
         body.append(&kept_row(ctx, v));
     }

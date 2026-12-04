@@ -61,7 +61,7 @@ pub struct ImportPage {
     step: Cell<usize>,
     /// The review on screen and its Install button, shown again when an
     /// install fails for a reason other than the file changing.
-    review: RefCell<Option<(gtk::Widget, gtk::Button)>>,
+    review: RefCell<Option<review::View>>,
     /// "Next file" / "Close" style button whose label depends on the queue.
     next_button: RefCell<Option<(gtk::Button, String, String)>>,
     backend: Rc<Backend>,
@@ -109,6 +109,25 @@ impl ImportPage {
     /// Current step (1–4; 5 when done), for the sidebar.
     pub fn step(&self) -> usize {
         self.step.get()
+    }
+
+    pub fn refresh_location(&self) {
+        let Some(view) = self.review.borrow().clone().filter(|_| self.step() == 3) else {
+            return;
+        };
+        let backend = self.backend.clone();
+        let folder = backend.apps_dir();
+        view.set_destination(&backend, &folder);
+        glib::spawn_future_local(async move {
+            let target = folder.clone();
+            let free = crate::backend::blocking(move || crate::backend::free_space(&target))
+                .await
+                .ok()
+                .flatten();
+            if backend.apps_dir() == folder {
+                view.set_free_space(free);
+            }
+        });
     }
 
     /// Queues `paths`. Starts on the first one unless a file is already
@@ -370,19 +389,22 @@ impl ImportPage {
             path: &path,
             inspected: &inspected,
         };
-        let (view, primary) = review::view(&self.backend, &subject, &handlers);
-        self.set_content(&view);
-        *self.review.borrow_mut() = Some((view, primary));
+        let view = review::view(&self.backend, &subject, &handlers);
+        self.set_content(&view.widget);
+        *self.review.borrow_mut() = Some(view);
         self.set_step(3);
+        if self.backend.apps_dir() != inspected.destination {
+            self.refresh_location();
+        }
     }
 
     /// Back to the review after a failed install, with the choices made.
     fn show_review_again(&self) -> bool {
-        let Some((view, primary)) = self.review.borrow().clone() else {
+        let Some(view) = self.review.borrow().clone() else {
             return false;
         };
-        primary.set_sensitive(true);
-        self.set_content(&view);
+        view.primary.set_sensitive(true);
+        self.set_content(&view.widget);
         self.set_step(3);
         true
     }

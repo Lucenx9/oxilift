@@ -271,6 +271,7 @@ impl Backend {
                 existing,
                 host: Host::current(),
                 free: free_space(&apps_dir),
+                destination: apps_dir,
             })
         })
         .await?
@@ -394,13 +395,14 @@ pub struct Inspected {
     pub host: Host,
     /// Free bytes where the app would be installed.
     pub free: Option<u64>,
+    pub destination: PathBuf,
     /// The embedded icon, decoded (PNG or SVG).
     pub icon: Option<gtk::gdk::Texture>,
 }
 
 /// Free bytes on the filesystem holding `dir` (or its nearest existing
 /// parent, for an apps folder that isn't created yet).
-fn free_space(dir: &Path) -> Option<u64> {
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
     use gtk::gio::prelude::FileExt;
     let existing = dir.ancestors().find(|p| p.exists())?;
     gtk::gio::File::for_path(existing)

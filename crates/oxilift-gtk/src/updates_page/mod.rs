@@ -155,21 +155,21 @@ impl UpdatesPage {
         };
         self.checked.set_text(&text);
         self.check_button.set_sensitive(!state.checking);
-        let idle = state.idle().len();
-        self.update_all.set_visible(idle > 0);
+        let actionable = state.actionable().count();
+        self.update_all.set_visible(actionable > 0);
         if let Some(count) = self
             .update_all
             .child()
             .and_then(|c| c.last_child())
             .and_downcast::<gtk::Label>()
         {
-            count.set_text(&idle.to_string());
+            count.set_text(&actionable.to_string());
         }
         self.update_all
             .update_property(&[gtk::accessible::Property::Label(&plural(
                 "Update all ({n})",
                 "Update all ({n})",
-                idle,
+                actionable,
             ))]);
     }
 

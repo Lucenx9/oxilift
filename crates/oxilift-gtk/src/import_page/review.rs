@@ -1,7 +1,8 @@
 //! Step 3, Review & integrate: what the file is, whether it fits this
 //! system, and how it will be integrated.
 
-use std::path::Path;
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -37,13 +38,29 @@ pub(super) struct Handlers {
     pub open_settings: Rc<dyn Fn()>,
 }
 
-/// The review screen: two columns of cards over a footer with the actions.
-/// Also returns the primary button, to enable again after a failed install.
-pub(super) fn view(
-    backend: &Backend,
-    subject: &Subject,
-    handlers: &Handlers,
-) -> (gtk::Widget, gtk::Button) {
+/// Keeps the review controls and lets Settings refresh the destination.
+#[derive(Clone)]
+pub(super) struct View {
+    pub widget: gtk::Widget,
+    pub primary: gtk::Button,
+    location: Rc<Location>,
+    usage: gtk::Label,
+    size: u64,
+}
+
+impl View {
+    pub fn set_destination(&self, backend: &Backend, dir: &Path) {
+        self.location.set_folder(backend, dir);
+        self.set_free_space(None);
+    }
+
+    pub fn set_free_space(&self, free: Option<u64>) {
+        self.usage.set_text(&space_summary(self.size, free));
+    }
+}
+
+/// Two columns of review cards over a footer with the actions.
+pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) -> View {
     let info = &subject.inspected.info;
     let existing = subject.inspected.existing.as_ref();
     let checks = checks::checks(info, &subject.inspected.host);
@@ -58,21 +75,9 @@ pub(super) fn view(
     }
     let form = Form::new(backend, info, existing);
     right.append(&form.card());
-    let mode = install_mode(backend, subject);
-    right.append(&location_card(backend, subject.path, &mode, handlers));
+    let location = Rc::new(Location::new(backend, subject.path, handlers));
+    right.append(&location.card);
 
-    let columns = hbox(14);
-    columns.set_homogeneous(true);
-    columns.add_css_class("ox-import-columns");
-    columns.append(&left);
-    columns.append(&right);
-    let scroller = gtk::ScrolledWindow::new();
-    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-    scroller.set_vexpand(true);
-    scroller.set_child(Some(&columns));
-
-    let page = vbox(0);
-    page.append(&scroller);
     let primary = gtk::Button::with_label(&if existing.is_some() {
         gettext("Install update")
     } else {
@@ -81,17 +86,42 @@ pub(super) fn view(
     primary.add_css_class("suggested-action");
     primary.set_sensitive(!checks::blocking(&checks) && !same_file);
     let install = handlers.install.clone();
+    let destination = location.clone();
     primary.connect_clicked(move |b| {
         b.set_sensitive(false);
         let (integration, menu_name) = form.chosen();
         install(Reviewed {
             integration,
             menu_name,
-            mode: mode.chosen(),
+            mode: destination.chosen(),
         });
     });
-    let usage = (info.size, subject.inspected.free);
-    page.append(&footer(usage, &primary, handlers));
+    let usage = widgets::wrapped(
+        &space_summary(info.size, subject.inspected.free),
+        &["ox-muted"],
+    );
+    View {
+        widget: adaptive_panel(&left, &right, &footer(&usage, &primary, handlers)),
+        primary,
+        location,
+        usage,
+        size: info.size,
+    }
+}
+
+fn adaptive_panel(left: &gtk::Box, right: &gtk::Box, footer: &gtk::Widget) -> gtk::Widget {
+    let columns = hbox(14);
+    columns.set_homogeneous(true);
+    columns.add_css_class("ox-import-columns");
+    columns.append(left);
+    columns.append(right);
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroller.set_vexpand(true);
+    scroller.set_child(Some(&columns));
+    let page = vbox(0);
+    page.append(&scroller);
+    page.append(footer);
     let adaptive = adw::BreakpointBin::new();
     adaptive.set_size_request(460, 120);
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
@@ -107,7 +137,7 @@ pub(super) fn view(
     narrow.add_setter(&columns, "homogeneous", Some(&false.to_value()));
     adaptive.set_child(Some(&page));
     adaptive.add_breakpoint(narrow);
-    (adaptive.upcast(), primary)
+    adaptive.upcast()
 }
 
 fn file_card(
@@ -364,82 +394,85 @@ fn set_check_label(check: &gtk::CheckButton, markup: &str) {
     check.set_child(Some(&l));
 }
 
-/// Where the file ends up: a file already in the apps folder (an adopted
-/// one, usually) stays put; anything else is moved or copied there.
-enum ModeChoice {
-    InPlace,
-    MoveOrCopy(gtk::CheckButton),
+struct Location {
+    card: gtk::Box,
+    source: PathBuf,
+    folder: gtk::Label,
+    in_place: Cell<bool>,
+    note: gtk::Label,
+    radios: gtk::Box,
+    move_button: gtk::CheckButton,
 }
 
-impl ModeChoice {
+impl Location {
+    fn new(backend: &Backend, source: &Path, handlers: &Handlers) -> Self {
+        let (card, body) = panel(&gettext("Install location"), None, false);
+        body.set_spacing(10);
+        let row = hbox(8);
+        let folder = label("", &["ox-mono", "ox-code"]);
+        folder.set_hexpand(true);
+        folder.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        folder.set_selectable(true);
+        row.append(&folder);
+        let change = gtk::Button::with_label(&gettext("Change…"));
+        change.set_tooltip_text(Some(&gettext(
+            "The apps folder is set in Settings → Storage",
+        )));
+        let open_settings = handlers.open_settings.clone();
+        change.connect_clicked(move |_| open_settings());
+        row.append(&change);
+        body.append(&row);
+
+        let note = label(
+            &gettext("Already in the apps folder; it stays where it is."),
+            &["ox-muted"],
+        );
+        note.set_wrap(true);
+        body.append(&note);
+        let move_button = mode_button(&gettext("Move file"));
+        move_button.set_active(backend.config.borrow().storage.move_on_import);
+        let copy = mode_button(&gettext("Copy, keep original"));
+        copy.set_group(Some(&move_button));
+        copy.set_active(!move_button.is_active());
+        let radios = hbox(16);
+        radios.append(&move_button);
+        radios.append(&copy);
+        let from = fill(
+            "From {}",
+            &[&backend.display(source.parent().unwrap_or(source))],
+        );
+        radios.set_tooltip_text(Some(&from));
+        body.append(&radios);
+        let location = Self {
+            card,
+            source: source.to_owned(),
+            folder,
+            in_place: Cell::new(false),
+            note,
+            radios,
+            move_button,
+        };
+        location.set_folder(backend, &backend.apps_dir());
+        location
+    }
+
+    fn set_folder(&self, backend: &Backend, dir: &Path) {
+        self.folder.set_text(&backend.display(dir));
+        let in_place = self.source.parent() == Some(dir);
+        self.in_place.set(in_place);
+        self.note.set_visible(in_place);
+        self.radios.set_visible(!in_place);
+    }
+
     fn chosen(&self) -> InstallMode {
-        match self {
-            Self::InPlace => InstallMode::InPlace,
-            Self::MoveOrCopy(move_button) if move_button.is_active() => InstallMode::Move,
-            Self::MoveOrCopy(_) => InstallMode::Copy,
+        if self.in_place.get() {
+            InstallMode::InPlace
+        } else if self.move_button.is_active() {
+            InstallMode::Move
+        } else {
+            InstallMode::Copy
         }
     }
-}
-
-fn install_mode(backend: &Backend, subject: &Subject) -> ModeChoice {
-    if subject.path.parent() == Some(backend.apps_dir().as_path()) {
-        return ModeChoice::InPlace;
-    }
-    let move_button = mode_button(&gettext("Move file"));
-    move_button.set_active(backend.config.borrow().storage.move_on_import);
-    ModeChoice::MoveOrCopy(move_button)
-}
-
-fn location_card(
-    backend: &Backend,
-    path: &Path,
-    mode: &ModeChoice,
-    handlers: &Handlers,
-) -> gtk::Widget {
-    let (card, body) = panel(&gettext("Install location"), None, false);
-    body.set_spacing(10);
-    let row = hbox(8);
-    let dir = label(
-        &backend.display(&backend.apps_dir()),
-        &["ox-mono", "ox-code"],
-    );
-    dir.set_hexpand(true);
-    dir.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    dir.set_selectable(true);
-    row.append(&dir);
-    let change = gtk::Button::with_label(&gettext("Change…"));
-    change.set_tooltip_text(Some(&gettext(
-        "The apps folder is set in Settings → Storage",
-    )));
-    let h = handlers.open_settings.clone();
-    change.connect_clicked(move |_| h());
-    row.append(&change);
-    body.append(&row);
-    match mode {
-        ModeChoice::InPlace => {
-            let note = label(
-                &gettext("Already in the apps folder; it stays where it is."),
-                &["ox-muted"],
-            );
-            note.set_wrap(true);
-            body.append(&note);
-        }
-        ModeChoice::MoveOrCopy(move_button) => {
-            let copy = mode_button(&gettext("Copy, keep original"));
-            copy.set_group(Some(move_button));
-            copy.set_active(!move_button.is_active());
-            let radios = hbox(16);
-            radios.append(move_button);
-            radios.append(&copy);
-            let from = fill(
-                "From {}",
-                &[&backend.display(path.parent().unwrap_or(path))],
-            );
-            radios.set_tooltip_text(Some(&from));
-            body.append(&radios);
-        }
-    }
-    card.upcast()
 }
 
 fn mode_button(text: &str) -> gtk::CheckButton {
@@ -449,18 +482,19 @@ fn mode_button(text: &str) -> gtk::CheckButton {
     button
 }
 
-/// `usage`: (bytes the app takes, bytes free where it goes).
-fn footer(usage: (u64, Option<u64>), primary: &gtk::Button, handlers: &Handlers) -> gtk::Widget {
-    let (size, free) = usage;
-    let bar = hbox(8);
-    bar.add_css_class("ox-import-footer");
+fn space_summary(size: u64, free: Option<u64>) -> String {
     let mut text = fill("Uses {}", &[&widgets::human_size(size)]);
     if let Some(free) = free {
         text.push_str(&fill(" · {} free", &[&widgets::human_size(free)]));
     }
-    let usage = widgets::wrapped(&text, &["ox-muted"]);
+    text
+}
+
+fn footer(usage: &gtk::Label, primary: &gtk::Button, handlers: &Handlers) -> gtk::Widget {
+    let bar = hbox(8);
+    bar.add_css_class("ox-import-footer");
     usage.set_hexpand(true);
-    bar.append(&usage);
+    bar.append(usage);
     let cancel = gtk::Button::with_label(&gettext("Cancel"));
     let h = handlers.cancel.clone();
     cancel.connect_clicked(move |_| h());

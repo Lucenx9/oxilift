@@ -126,7 +126,12 @@ fn kind_of(ctx: &Ctx, path: &std::path::Path) -> String {
     let paths = &ctx.backend.paths;
     if path == ctx.record.path {
         gettext("AppImage")
-    } else if path.starts_with(paths.versions_dir(&ctx.record.id)) {
+    } else if ctx
+        .record
+        .versions
+        .iter()
+        .any(|version| version.path == path)
+    {
         gettext("Kept version")
     } else if path.starts_with(paths.applications_dir()) {
         gettext("Menu entry")
