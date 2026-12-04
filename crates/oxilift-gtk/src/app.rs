@@ -41,7 +41,7 @@ pub fn run() -> glib::ExitCode {
             let paths: Vec<PathBuf> = files.iter().filter_map(|f| f.path()).collect();
             if let Some(w) = window(app, &ui) {
                 w.present();
-                w.import(paths, false);
+                w.import(paths);
             }
         });
     }

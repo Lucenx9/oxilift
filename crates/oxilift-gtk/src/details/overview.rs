@@ -9,7 +9,8 @@ use oxilift_core::updates::{self, Source, Support, Tag};
 
 use super::parts::{caption, kv_grid, mono, panel, pref_row, small_button, status_line, Ctx};
 use super::{launch, DetailsAction};
-use crate::i18n::{fill, gettext, plural};
+use crate::cards::handler_title;
+use crate::i18n::{fill, gettext};
 use crate::widgets::{hbox, label, vbox};
 
 pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
@@ -69,29 +70,6 @@ pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
 
 fn plain(text: &str) -> gtk::Widget {
     label(text, &[]).upcast()
-}
-
-/// "Open obsidian:// links", "Open 3 file types", or why it is off.
-fn handler_title(mime_types: &[String]) -> (String, bool) {
-    let schemes: Vec<String> = mime_types
-        .iter()
-        .filter_map(|m| m.strip_prefix("x-scheme-handler/"))
-        .map(|s| format!("{s}://"))
-        .collect();
-    let files = mime_types.len() - schemes.len();
-    let title = match (schemes.is_empty(), files) {
-        (false, 0) => fill("Open {} links", &[&schemes.join(", ")]),
-        (false, n) => fill(
-            "Open {} links and {}",
-            &[
-                &schemes.join(", "),
-                &plural("{n} file type", "{n} file types", n),
-            ],
-        ),
-        (true, 0) => gettext("Opens no file types or links"),
-        (true, n) => plural("Open {n} file type", "Open {n} file types", n),
-    };
-    (title, !mime_types.is_empty())
 }
 
 /// Switch that saves on toggle and snaps back if saving fails.
@@ -356,23 +334,4 @@ pub(super) fn remove(ctx: &Ctx) -> gtk::Widget {
     button.connect_clicked(move |_| emit(DetailsAction::Remove(entry.clone())));
     card.append(&button);
     card.upcast()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::handler_title;
-
-    #[test]
-    fn handler_titles() {
-        let m = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        assert_eq!(
-            handler_title(&m(&["x-scheme-handler/obsidian"])),
-            ("Open obsidian:// links".to_owned(), true)
-        );
-        assert_eq!(
-            handler_title(&m(&["image/png", "image/svg+xml"])),
-            ("Open 2 file types".to_owned(), true)
-        );
-        assert!(!handler_title(&[]).1);
-    }
 }

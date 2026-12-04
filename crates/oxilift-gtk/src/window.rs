@@ -8,11 +8,11 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use oxilift_core::library::InstallMode;
 
 use crate::backend::{Backend, Entry};
 use crate::details::{DetailsAction, DetailsPage};
 use crate::i18n::{fill, gettext, plural};
+use crate::import_page::{ImportAction, ImportPage};
 use crate::library_page::{self, LibraryPage};
 use crate::sidebar::{Page, Sidebar, SidebarAction};
 use crate::theme::Styler;
@@ -28,41 +28,23 @@ pub struct Ui {
     sidebar: Rc<Sidebar>,
     library: Rc<LibraryPage>,
     details: Rc<DetailsPage>,
+    import: Rc<ImportPage>,
 }
 
 impl Ui {
     pub fn new(app: &adw::Application, backend: Rc<Backend>, styler: Rc<Styler>) -> Rc<Self> {
         Rc::new_cyclic(|weak: &std::rc::Weak<Ui>| {
-            let w = weak.clone();
-            let library = LibraryPage::new(Rc::new(move |a| {
-                if let Some(ui) = w.upgrade() {
-                    ui.on_library(a);
-                }
-            }));
-            let w = weak.clone();
-            let sidebar = Sidebar::new(Rc::new(move |a| {
-                if let Some(ui) = w.upgrade() {
-                    ui.on_sidebar(a);
-                }
-            }));
-            let w = weak.clone();
-            let details = DetailsPage::new(
-                backend.clone(),
-                Rc::new(move |a| {
-                    if let Some(ui) = w.upgrade() {
-                        ui.on_details(a);
-                    }
-                }),
-            );
+            let library = LibraryPage::new(forward(weak, |ui, a| ui.on_library(a)));
+            let sidebar = Sidebar::new(forward(weak, |ui, a| ui.on_sidebar(a)));
+            let details =
+                DetailsPage::new(backend.clone(), forward(weak, |ui, a| ui.on_details(a)));
+            let import = ImportPage::new(backend.clone(), forward(weak, |ui, a| ui.on_import(a)));
             let stack = gtk::Stack::new();
             stack.set_hexpand(true);
             stack.add_named(&library.widget(), Some("library"));
             stack.add_named(&details.widget(), Some("details"));
-            for (name, title) in [
-                ("updates", "Updates"),
-                ("import", "Import"),
-                ("settings", "Settings"),
-            ] {
+            stack.add_named(&import.widget(), Some("import"));
+            for (name, title) in [("updates", "Updates"), ("settings", "Settings")] {
                 stack.add_named(&placeholder(&gettext(title)), Some(name));
             }
 
@@ -94,6 +76,7 @@ impl Ui {
                 sidebar,
                 library,
                 details,
+                import,
             };
             ui.install_drop(&overlay, weak.clone());
             ui.install_actions(weak.clone());
@@ -123,6 +106,8 @@ impl Ui {
         };
         self.stack.set_visible_child_name(name);
         self.sidebar.select(page);
+        self.sidebar
+            .set_import_step((page == Page::Import).then(|| self.import.step()));
     }
 
     /// Re-reads the library and folders and refreshes every screen.
@@ -191,6 +176,7 @@ impl Ui {
         self.details.show(entry);
         self.stack.set_visible_child_name("details");
         self.sidebar.select(Page::Library);
+        self.sidebar.set_import_step(None);
     }
 
     fn on_details(self: &Rc<Self>, action: DetailsAction) {
@@ -253,7 +239,7 @@ impl Ui {
         match action {
             Action::Launch(entry) => self.launch(entry),
             Action::Add => self.choose_files(),
-            Action::Adopt(paths) => self.import(paths, true),
+            Action::Adopt(paths) => self.import(paths),
             Action::Reload => self.reload(),
             Action::ViewChanged(view) => {
                 self.backend.config.borrow_mut().appearance.view = view;
@@ -302,54 +288,35 @@ impl Ui {
                     .filter_map(|o| o.downcast::<gio::File>().ok())
                     .filter_map(|f| f.path())
                     .collect();
-                ui.import(paths, false);
+                ui.import(paths);
             }
         });
     }
 
-    /// Installs dropped/chosen files with the configured defaults.
-    /// `adopt`: files found by a scan (managed in place when they are
-    /// already in the apps folder).
-    pub fn import(self: &Rc<Self>, paths: Vec<PathBuf>, adopt: bool) {
+    /// Every way in (Add, drop, open-with, Adopt) goes through the import
+    /// steps; several files queue up there.
+    pub fn import(&self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
-        let ui = self.clone();
-        glib::spawn_future_local(async move {
-            let mut installed = Vec::new();
-            for path in paths {
-                let mode = ui.install_mode(&path, adopt);
-                match ui.backend.install(path.clone(), mode).await {
-                    Ok(record) => installed.push(record.name),
-                    Err(e) => ui.toast(&fill(
-                        "Couldn’t install {}: {}",
-                        &[&ui.backend.display(&path), &format!("{e:#}")],
-                    )),
-                }
-            }
-            match installed.as_slice() {
-                [] => {}
-                [one] => ui.toast(&fill("{} installed", &[one])),
-                many => ui.toast(&plural(
-                    "{n} app installed",
-                    "{n} apps installed",
-                    many.len(),
-                )),
-            }
-            ui.reload();
-        });
+        self.import.start(paths);
+        self.navigate(Page::Import);
     }
 
-    /// Adopted files already in the apps folder stay put; everything else
-    /// is moved or copied there per settings.
-    fn install_mode(&self, path: &std::path::Path, adopt: bool) -> InstallMode {
-        let in_apps = path.parent() == Some(self.backend.paths.apps_dir.as_path());
-        if adopt && in_apps {
-            InstallMode::InPlace
-        } else if self.backend.config.borrow().storage.move_on_import {
-            InstallMode::Move
-        } else {
-            InstallMode::Copy
+    fn on_import(self: &Rc<Self>, action: ImportAction) {
+        match action {
+            ImportAction::Step(step) => {
+                if self.stack.visible_child_name().as_deref() == Some("import") {
+                    self.sidebar.set_import_step(Some(step));
+                }
+            }
+            ImportAction::ChooseFiles => self.choose_files(),
+            ImportAction::Close => self.navigate(Page::Library),
+            ImportAction::Installed => self.reload(),
+            ImportAction::Launch(entry) => self.launch(entry),
+            ImportAction::Details(entry) => self.show_details(entry),
+            ImportAction::OpenSettings => self.navigate(Page::Settings),
+            ImportAction::Toast(text) => self.toast(&text),
         }
     }
 
@@ -436,12 +403,23 @@ impl Ui {
                 .map(|l| l.files().iter().filter_map(|f| f.path()).collect())
                 .unwrap_or_default();
             if let Some(ui) = weak.upgrade() {
-                ui.import(paths, false);
+                ui.import(paths);
             }
             true
         });
         self.window.add_controller(target);
     }
+}
+
+/// A screen's action callback that reaches the window without keeping it
+/// alive.
+fn forward<A: 'static>(weak: &std::rc::Weak<Ui>, f: fn(&Rc<Ui>, A)) -> Rc<dyn Fn(A)> {
+    let weak = weak.clone();
+    Rc::new(move |a| {
+        if let Some(ui) = weak.upgrade() {
+            f(&ui, a);
+        }
+    })
 }
 
 fn describe_drop(value: Option<&glib::Value>) -> String {

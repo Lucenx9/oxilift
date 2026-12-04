@@ -140,16 +140,39 @@ impl Backend {
             .await
     }
 
-    /// Inspects and installs `path` with the configured defaults.
-    pub async fn install(&self, path: PathBuf, mode: InstallMode) -> Result<AppRecord> {
+    /// Reads `path` (never runs it) and finds the installed app it would update.
+    pub async fn inspect(&self, path: PathBuf) -> Result<Inspected> {
         let library = self.library.clone();
-        let cfg = self.config.borrow().clone();
-        blocking(move || -> Result<AppRecord> {
+        blocking(move || -> Result<Inspected> {
             let info = appimage::inspect(&path)?;
+            let existing = lock(&library).get(&info.app_id).cloned();
+            Ok(Inspected { info, existing })
+        })
+        .await?
+    }
+
+    /// Installs a reviewed file. Refuses if it changed since it was inspected.
+    pub async fn install_reviewed(&self, request: ReviewedInstall) -> Result<AppRecord> {
+        let library = self.library.clone();
+        let keep_versions = self.config.borrow().storage.keep_versions;
+        blocking(move || -> Result<AppRecord> {
+            let ReviewedInstall {
+                path,
+                sha256,
+                mode,
+                settings,
+            } = request;
+            let info = appimage::inspect(&path)?;
+            if info.sha256 != sha256 {
+                return Err(anyhow!(
+                    "{} changed after it was reviewed; inspect it again",
+                    path.display()
+                ));
+            }
             let opts = InstallOptions {
                 mode,
-                settings: None,
-                keep_versions: cfg.storage.keep_versions,
+                settings: Some(settings),
+                keep_versions,
             };
             Ok(lock(&library).install(&info, &opts)?.clone())
         })
@@ -226,6 +249,22 @@ impl Backend {
     }
 }
 
+/// A file the user reviewed, with the SHA-256 they saw and their choices.
+#[derive(Debug, Clone)]
+pub struct ReviewedInstall {
+    pub path: PathBuf,
+    pub sha256: String,
+    pub mode: InstallMode,
+    pub settings: AppSettings,
+}
+
+/// An inspected file and the installed app with the same id, if any.
+#[derive(Debug, Clone)]
+pub struct Inspected {
+    pub info: appimage::AppImageInfo,
+    pub existing: Option<AppRecord>,
+}
+
 /// Locks the library, recovering from a poisoned lock (a panic elsewhere
 /// does not make the data inconsistent: every write is atomic on disk).
 pub fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
@@ -244,23 +283,30 @@ pub fn source_kind(record: &AppRecord) -> SourceKind {
 }
 
 fn managed_entry(lib: &Library, r: &AppRecord) -> Entry {
-    Entry {
-        name: r.name.clone(),
-        version: r.version.clone(),
-        path: r.path.clone(),
-        size: r.size,
-        status: if r.settings.integration.is_integrated() {
-            Status::Integrated
-        } else {
-            Status::NotIntegrated
-        },
-        source: source_kind(r),
-        running: launcher::is_running(&r.path),
-        icon: integration::icon_path(lib.paths(), &r.id),
-        last_used: r.last_used,
-        installed_at: r.installed_at,
-        update: None,
-        record: Some(r.clone()),
+    Entry::managed(lib.paths(), r)
+}
+
+impl Entry {
+    /// Library row for an installed app.
+    pub fn managed(paths: &Paths, r: &AppRecord) -> Self {
+        Self {
+            name: r.name.clone(),
+            version: r.version.clone(),
+            path: r.path.clone(),
+            size: r.size,
+            status: if r.settings.integration.is_integrated() {
+                Status::Integrated
+            } else {
+                Status::NotIntegrated
+            },
+            source: source_kind(r),
+            running: launcher::is_running(&r.path),
+            icon: integration::icon_path(paths, &r.id),
+            last_used: r.last_used,
+            installed_at: r.installed_at,
+            update: None,
+            record: Some(r.clone()),
+        }
     }
 }
 

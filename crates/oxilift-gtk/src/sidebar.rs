@@ -32,6 +32,9 @@ pub struct Sidebar {
     library_count: gtk::Label,
     updates_badge: gtk::Label,
     rail_dot: gtk::Box,
+    /// Locations and update sources; swapped for `steps` while importing.
+    browse: gtk::Box,
+    steps: (gtk::Box, Vec<gtk::Box>),
     locations: gtk::ListBox,
     sources: gtk::Box,
     storage_label: gtk::Label,
@@ -53,14 +56,18 @@ impl Sidebar {
         root.append(&brand_header());
         let nav = build_nav(&on_action);
         root.append(&nav.list);
-        root.append(&caption(&gettext("Locations")));
+        let browse = vbox(0);
+        browse.append(&caption(&gettext("Locations")));
         let locations = build_locations(&on_action);
-        root.append(&locations);
-        root.append(&caption(&gettext("Update sources")));
+        browse.append(&locations);
+        browse.append(&caption(&gettext("Update sources")));
         let sources = vbox(9);
         sources.set_margin_start(18);
         sources.set_margin_end(18);
-        root.append(&sources);
+        browse.append(&sources);
+        root.append(&browse);
+        let steps = build_steps();
+        root.append(&steps.0);
         let (footer, storage_label, storage_bar) = build_footer(&on_action);
         root.append(&footer);
 
@@ -72,6 +79,8 @@ impl Sidebar {
             library_count: nav.library_count,
             updates_badge: nav.updates_badge,
             rail_dot,
+            browse,
+            steps,
             locations,
             sources,
             storage_label,
@@ -96,6 +105,19 @@ impl Sidebar {
             } else {
                 b.remove_css_class("active");
             }
+        }
+    }
+
+    /// Shows the import steps with `step` current (5: all done), or the
+    /// locations and sources for `None`.
+    pub fn set_import_step(&self, step: Option<usize>) {
+        self.browse.set_visible(step.is_none());
+        self.steps.0.set_visible(step.is_some());
+        let Some(step) = step else {
+            return;
+        };
+        for (i, row) in self.steps.1.iter().enumerate() {
+            mark_step(row, i + 1, step);
         }
     }
 
@@ -333,6 +355,59 @@ fn build_nav(on_action: &OnAction) -> Nav {
         library_count,
         updates_badge,
     }
+}
+
+/// Styles step `n` as done, current or to do, and says so to screen readers.
+fn mark_step(row: &gtk::Box, n: usize, current: usize) {
+    let (state, state_name) = match n.cmp(&current) {
+        std::cmp::Ordering::Less => ("done", gettext("done")),
+        std::cmp::Ordering::Equal => ("current", gettext("current step")),
+        std::cmp::Ordering::Greater => ("todo", gettext("not started")),
+    };
+    for class in ["done", "current", "todo"] {
+        row.remove_css_class(class);
+    }
+    row.add_css_class(state);
+    if let Some(badge) = row.first_child().and_downcast::<gtk::Stack>() {
+        badge.set_visible_child_name(if state == "done" { "check" } else { "number" });
+    }
+    let name = gettext(crate::import_page::STEPS[n - 1]);
+    row.update_property(&[gtk::accessible::Property::Label(&format!(
+        "{n}. {name}, {state_name}"
+    ))]);
+}
+
+/// The four import steps: a numbered badge (a check once done) and a name.
+fn build_steps() -> (gtk::Box, Vec<gtk::Box>) {
+    let list = vbox(4);
+    list.add_css_class("ox-steps");
+    list.set_visible(false);
+    list.update_property(&[gtk::accessible::Property::Label(&gettext("Import steps"))]);
+    let rows = crate::import_page::STEPS
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let row = hbox(10);
+            row.add_css_class("ox-step");
+            row.set_accessible_role(gtk::AccessibleRole::ListItem);
+            let badge = gtk::Stack::new();
+            badge.add_css_class("ox-step-badge");
+            badge.set_valign(gtk::Align::Center);
+            badge.set_size_request(22, 22);
+            let number = label(&(i + 1).to_string(), &[]);
+            number.set_xalign(0.5);
+            badge.add_named(&number, Some("number"));
+            badge.add_named(
+                &gtk::Image::from_icon_name("object-select-symbolic"),
+                Some("check"),
+            );
+            row.append(&badge);
+            row.append(&label(&gettext(*name), &[]));
+            list.append(&row);
+            row
+        })
+        .collect();
+    (list, rows)
 }
 
 fn build_locations(on_action: &OnAction) -> gtk::ListBox {

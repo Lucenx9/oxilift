@@ -56,3 +56,17 @@
 - "Checked … ago" shows *Not checked yet* and *Install*/*Update to* jump to the Updates page, which is still a placeholder (Milestone 6).
 - Rollback is exercised by core tests; the demo apps have no kept versions, so the button was not clicked in the running app.
 - The SHA-256 line states the policy, not a per-file result; per-download verification results come with the Updates screen.
+
+## Milestone 5 — Import flow ✅
+**Works** (checked in the running app against the demo `$HOME`, dark and light)
+- Every way in (Add/Ctrl+O, drop, open-with, Adopt from Downloads) goes through Choose file → Inspect → Review & integrate → Install (D26). Several files queue up; the header shows *Step n of 4 · File k of m* and the sidebar swaps Locations/Sources for the four steps (done / current / to do, also announced to screen readers).
+- Inspect runs in a worker with a spinner; unreadable files land on an error page (*Choose another file…*, *Skip to next file*/*Close*).
+- Review: file card (icon from inside the AppImage, name, file name, version, size + squashfs compression, architecture, App ID, categories, raw update info), security & compatibility checklist (D27), *already installed* banner (installs as an update and keeps the old version; identical file → nothing to install, button disabled), integration checkboxes and menu name (defaults from the installed app or from Settings), install location with move/copy, footer with space used and free, *Install* / *Install update*. Escape cancels the file under review.
+- Install re-inspects and refuses a file that changed since review; the done screen offers Launch, Show details and Import another / Next file. Verified on disk: Obsidian 1.8.4 imported over 1.7.7, moved into `~/Applications`, 1.7.7 kept for rollback.
+- Merged the update-engine hardening (16 review findings, D22–D25); the UI now also shows `gh-releases-direct` sources.
+
+**Stubbed / not yet wired**
+- *Change…* next to the install location opens Settings, still a placeholder (D28, Milestone 7).
+- The release checksum isn't compared at import time (D27).
+- An external review of Milestones 3–4 found 10 UI issues (stale details after a switch, reload race, compact search, Delete while searching, leaks, focus); they are fixed in the next commit, not in this one.
+

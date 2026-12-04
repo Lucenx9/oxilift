@@ -226,3 +226,28 @@ button { font-weight: 500; }
 /* 30 px controls (tokens size.control): drop libadwaita's vertical padding. */
 button.text-button { padding: 0 12px; }
 .ox-tabs > button.text-button { padding: 0 0 10px; }
+
+/* Import (Import.dc.html) */
+.ox-steps { margin: 18px 8px 0 8px; }
+.ox-step { min-height: 34px; padding: 0 10px; color: @ox_text_muted; }
+.ox-step.current { color: @ox_text; font-weight: 500; }
+.ox-step-badge { border-radius: 11px; font-size: 11px; font-weight: 600;
+  border: 1px solid @ox_border_strong; color: @ox_text_subtle; }
+.ox-step.current .ox-step-badge { background: @ox_accent; border-color: @ox_accent; color: #FFFFFF; }
+.ox-step.done .ox-step-badge { background: @ox_success; border-color: @ox_success; color: #FFFFFF; }
+.ox-step .ox-step-badge image { -gtk-icon-size: 12px; }
+.ox-import-columns { padding: 18px 20px; }
+.ox-file-head { padding: 14px; margin: 0 0 0 0; border-bottom: 1px solid @ox_border; }
+.ox-file-head .ox-large { font-size: 15px; }
+.ox-file-facts { padding: 12px 14px 14px 14px; }
+.ox-checklist { padding: 6px 14px 12px 14px; }
+.ox-checklist > box { min-height: 24px; padding: 3px 0; }
+.ox-checklist image { margin-top: 1px; }
+.ox-import-banner { background: @ox_accent_subtle; color: @ox_accent_text; border-radius: 10px; padding: 12px 14px; }
+.ox-import-footer { padding: 12px 20px; border-top: 1px solid @ox_border; background: @ox_bg_window; }
+checkbutton.ox-check { min-height: 34px; }
+check:checked, radio:checked { background: @ox_accent; color: #FFFFFF; border-color: @ox_accent; }
+.ox-import-done { padding: 24px; }
+.ox-import-status { background: transparent; }
+.ox-import-status image.icon { -gtk-icon-size: 48px; color: @ox_text_subtle; }
+.ox-import-status .title { font-size: 18px; }

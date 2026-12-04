@@ -97,7 +97,9 @@ even an empty value makes GTK load its fallback theme instead of libadwaita's.
 
 ## D16 — CodeScene: accepted "string-heavy arguments" in `widgets`
 `widgets.rs` wraps GTK label/button construction (`label(text, css_classes)`);
-string arguments are the domain, same reasoning as D6.
+string arguments are the domain, same reasoning as D6. The same applies to
+`cards.rs` (card titles, captions, status lines), shared by Details and
+Import since Milestone 5.
 
 ## D20 — Verify downloads before changing the library
 
@@ -167,3 +169,27 @@ the image and removes abandoned partial transfers. The default policy emits
 an approval state before installation. Metered connections leave new jobs
 queued when metered downloads are disabled. The caller supplies the Tokio
 handle, so the updater can be constructed on the GTK thread.
+
+## D26 — One import path, re-checked at install
+Add, drop, open-with and Adopt all go through the four import steps; several
+files queue up and are reviewed one at a time. Review reads the file in a
+worker (never runs it) together with the installed app that has the same id,
+so the GTK thread never locks the library. Install inspects the file again
+and refuses if its SHA-256 differs from the one shown on the review screen.
+A file already in the apps folder (usually an adopted one) is managed where
+it is; anything else is moved or copied there.
+
+## D27 — Import checklist: what we can know offline
+The checklist reports format, architecture and glibc against this machine
+(`host::Host`, glibc from `getconf GNU_LIBC_VERSION`), signature presence,
+self-updating and the sandbox note. An architecture mismatch blocks the
+install; a newer glibc only warns, since the byte scan (D3) can overstate it.
+The design's "SHA-256 matches the GitHub release" needs a network lookup at
+import time; we show the digest for the user to compare instead, and the
+update engine verifies published checksums for updates (D24).
+
+## D28 — Install location is the apps folder
+The core installs into one apps folder (D7), so the review screen's
+*Change…* opens Settings, where the folder is set (Milestone 7), instead of
+choosing a per-install folder.
+

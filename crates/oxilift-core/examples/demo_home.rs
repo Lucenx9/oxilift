@@ -34,39 +34,32 @@ fn main() {
         Ok(l) => l,
         Err(e) => return eprintln!("{e}"),
     };
-    for (i, (id, name, version, update, _mb)) in APPS.iter().enumerate() {
-        let file = downloads.join(format!(
-            "{}-{version}-x86_64.AppImage",
-            name.replace(' ', "-")
-        ));
-        let mut fx = Fixture::app(id, name, version).file("pad", &vec![i as u8; 4096 * (i + 1)]);
-        if update == &"electron" {
-            fx = fx.file("resources/app-update.yml", b"provider: generic\n");
-        } else if !update.is_empty() {
-            fx = fx.update_info(update);
-        }
-        write(&fx, &file);
-        let info = match appimage::inspect(&file) {
-            Ok(i) => i,
-            Err(e) => return eprintln!("{e}"),
-        };
-        let opts = InstallOptions {
-            mode: InstallMode::Move,
-            settings: None,
-            keep_versions: 2,
-        };
-        if let Err(e) = lib.install(&info, &opts) {
-            eprintln!("{e}");
+    for (i, app) in APPS.iter().enumerate() {
+        if let Err(e) = install_demo_app(&mut lib, &downloads, i, app) {
+            return eprintln!("{e}");
         }
     }
     std::fs::create_dir_all(&paths.apps_dir).ok();
-    for (name, dir) in [
-        ("balenaEtcher-1.19.25-x64", &downloads),
-        ("upscayl-2.15.0-linux", &downloads),
+    // Not managed yet: offered for adoption and used to try the import flow
+    // (Obsidian 1.8.4 imports as an update of the installed 1.7.7).
+    for (id, name, version, update) in [
+        ("io.balena.etcher", "balenaEtcher", "1.19.25", ""),
+        (
+            "org.upscayl.Upscayl",
+            "Upscayl",
+            "2.15.0",
+            "gh-releases-zsync|upscayl|upscayl|latest|upscayl-*-linux.AppImage.zsync",
+        ),
+        (
+            "md.obsidian.Obsidian",
+            "Obsidian",
+            "1.8.4",
+            "gh-releases-zsync|obsidianmd|obsidian-releases|latest|Obsidian-*.AppImage.zsync",
+        ),
     ] {
         write(
-            &Fixture::app("unmanaged", name, "1"),
-            &dir.join(format!("{name}.AppImage")),
+            &with_update_info(Fixture::app(id, name, version), update),
+            &downloads.join(format!("{name}-{version}.AppImage")),
         );
     }
     write(
@@ -74,6 +67,44 @@ fn main() {
         &paths.apps_dir.join("nvim-0.10.4.appimage"),
     );
     println!("demo home ready: HOME={}", root.display());
+}
+
+/// Builds one fixture in Downloads and installs it (moving it).
+fn install_demo_app(
+    lib: &mut Library,
+    downloads: &Path,
+    i: usize,
+    &(id, name, version, update, _mb): &(&str, &str, &str, &str, u32),
+) -> Result<(), String> {
+    let file = downloads.join(format!(
+        "{}-{version}-x86_64.AppImage",
+        name.replace(' ', "-")
+    ));
+    let mut fx = Fixture::app(id, name, version).file("pad", &vec![i as u8; 4096 * (i + 1)]);
+    if update == "electron" {
+        fx = fx.file("resources/app-update.yml", b"provider: generic\n");
+    } else {
+        fx = with_update_info(fx, update);
+    }
+    write(&fx, &file);
+    let info = appimage::inspect(&file).map_err(|e| e.to_string())?;
+    let opts = InstallOptions {
+        mode: InstallMode::Move,
+        settings: None,
+        keep_versions: 2,
+    };
+    if let Err(e) = lib.install(&info, &opts) {
+        eprintln!("{e}");
+    }
+    Ok(())
+}
+
+fn with_update_info(fx: Fixture, update: &str) -> Fixture {
+    if update.is_empty() {
+        fx
+    } else {
+        fx.update_info(update)
+    }
 }
 
 fn write(fx: &Fixture, path: &Path) {

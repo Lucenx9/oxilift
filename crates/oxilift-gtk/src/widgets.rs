@@ -45,6 +45,18 @@ pub fn vbox(spacing: i32) -> gtk::Box {
 
 /// App icon clipped to the design's rounded square, or a tinted monogram.
 pub fn app_tile(name: &str, icon: Option<&Path>, size: i32) -> gtk::Widget {
+    let texture = icon.and_then(|p| gtk::gdk::Texture::from_filename(p).ok());
+    tile(name, texture, size)
+}
+
+/// Same, from icon bytes read out of an AppImage (PNG or SVG).
+pub fn app_tile_bytes(name: &str, bytes: Option<&[u8]>, size: i32) -> gtk::Widget {
+    let texture =
+        bytes.and_then(|b| gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from(b)).ok());
+    tile(name, texture, size)
+}
+
+fn tile(name: &str, texture: Option<gtk::gdk::Texture>, size: i32) -> gtk::Widget {
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
     frame.set_size_request(size, size);
     frame.set_overflow(gtk::Overflow::Hidden);
@@ -56,8 +68,7 @@ pub fn app_tile(name: &str, icon: Option<&Path>, size: i32) -> gtk::Widget {
         s if s >= 40 => frame.add_css_class("large"),
         _ => {}
     }
-    let image = icon.and_then(|p| gtk::gdk::Texture::from_filename(p).ok());
-    match image {
+    match texture {
         Some(texture) => {
             let pic = gtk::Picture::for_paintable(&texture);
             pic.set_content_fit(gtk::ContentFit::Contain);

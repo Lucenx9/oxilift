@@ -137,17 +137,22 @@ impl AppRecord {
 
     /// Command name used for the optional PATH link.
     pub fn command_name(&self) -> String {
-        let slug: String = self
-            .name
-            .to_lowercase()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect();
-        let slug = slug.trim_matches('-').to_owned();
-        if slug.is_empty() {
-            self.id.to_lowercase()
-        } else {
-            slug
-        }
+        command_name(&self.name, &self.id)
+    }
+}
+
+/// Name of the `~/.local/bin` link for an app: its name as a lowercase
+/// slug, or its id when the name has no ASCII letters or digits.
+pub fn command_name(name: &str, id: &str) -> String {
+    let slug: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let slug = slug.trim_matches('-').to_owned();
+    if slug.is_empty() {
+        id.to_lowercase()
+    } else {
+        slug
     }
 }

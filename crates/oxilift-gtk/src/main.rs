@@ -2,8 +2,10 @@
 
 mod app;
 mod backend;
+mod cards;
 mod details;
 mod i18n;
+mod import_page;
 mod library_page;
 mod remove_dialog;
 mod sidebar;

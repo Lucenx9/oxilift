@@ -11,7 +11,7 @@ mod removal;
 
 use std::path::PathBuf;
 
-pub use record::{AppRecord, AppSettings, Integration, KeptVersion, LaunchOptions};
+pub use record::{command_name, AppRecord, AppSettings, Integration, KeptVersion, LaunchOptions};
 pub use removal::{RemovalItem, RemovalKind, RemovalPlan};
 
 use crate::appimage::{self, InspectError};
