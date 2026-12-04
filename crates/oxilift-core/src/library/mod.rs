@@ -216,19 +216,13 @@ impl Library {
         if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
             return Err(LibraryError::Changed(app.name.clone()));
         }
-        let mut freed = 0;
-        let keep: Vec<&std::path::Path> = plan
-            .items
-            .iter()
-            .filter(|i| !i.selected && !i.required)
-            .map(|i| i.path.as_path())
-            .collect();
-        for item in plan.items.iter().filter(|i| i.selected || i.required) {
-            freed += item.remove(&keep).map_err(LibraryError::io(format!(
-                "removing {}",
-                item.path.display()
-            )))?;
+        let freed = plan.remove_selected_artifacts()?;
+        if removal::FileStamp::of(&app.path) != plan.file {
+            return Err(LibraryError::Changed(app.name.clone()));
         }
+        let freed = freed
+            + fsutil::remove_file_counted(&app.path)
+                .map_err(LibraryError::io(format!("removing {}", app.path.display())))?;
         self.apps.remove(idx);
         integration::refresh_caches(&self.paths);
         self.save()?;

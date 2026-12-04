@@ -1,11 +1,13 @@
 //! Removal planning: every path that removing an app would delete, with
 //! sizes, so the dialog can list them and show the total freed.
 
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 
-use super::AppRecord;
+use super::{AppRecord, LibraryError};
+use crate::fsutil::{self, FlatDir};
+use crate::integration;
 use crate::paths::Paths;
-use crate::{fsutil, integration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemovalKind {
@@ -31,28 +33,12 @@ pub struct RemovalItem {
     pub folder: bool,
 }
 
-impl RemovalItem {
-    /// Deletes the item; returns the bytes freed. A folder found where a
-    /// file was isn't ours: it is left alone (and if one appears after
-    /// this look, removing the file just fails).
-    /// `keep`: unticked items, which a folder being removed may hold.
-    pub(super) fn remove(&self, keep: &[&std::path::Path]) -> std::io::Result<u64> {
-        if self.folder && self.kind == RemovalKind::UserData {
-            fsutil::remove_path(&self.path)?;
-        } else if self.folder {
-            fsutil::remove_flat_dir(&self.path, keep)?;
-        } else if is_folder(&self.path) {
-            tracing::warn!("left {} alone: it is a folder", self.path.display());
-            return Ok(0);
-        } else {
-            fsutil::remove_file(&self.path)?;
-        }
-        Ok(self.size)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovalPlan {
+    /// Oxilift's own folders for the app (versions, metadata). What lies
+    /// inside one is touched only while it is a real folder, never
+    /// through a link or anything else put in its place.
+    owned: [PathBuf; 2],
     pub id: String,
     /// SHA-256 of the app the plan was made for: an update since then
     /// makes the plan stale.
@@ -66,26 +52,15 @@ impl RemovalPlan {
     pub(super) fn build(paths: &Paths, app: &AppRecord, select_user_data: bool) -> Self {
         let meta_dir = paths.app_meta_dir(&app.id);
         let versions_dir = paths.versions_dir(&app.id);
-        let item = |kind, path: PathBuf, selected, required| {
-            let flat = path == meta_dir || path == versions_dir;
-            let folder = kind == RemovalKind::UserData || flat;
-            RemovalItem {
-                kind,
-                // Sized as removal treats it: Oxilift's folders lose only
-                // their files, and a folder where a file should be is
-                // skipped.
-                size: if flat {
-                    fsutil::flat_size(&path)
-                } else if folder || !is_folder(&path) {
-                    fsutil::disk_usage(&path)
-                } else {
-                    0
-                },
-                folder,
-                path,
-                selected,
-                required,
-            }
+        let owned = [versions_dir, meta_dir];
+        let versions_dir = &owned[0];
+        let item = |kind, path: PathBuf, selected, required| RemovalItem {
+            kind,
+            size: item_size(kind, &path, &owned),
+            folder: kind == RemovalKind::UserData || owned.contains(&path),
+            path,
+            selected,
+            required,
         };
         let mut items = vec![item(RemovalKind::AppImage, app.path.clone(), true, true)];
         items.extend(
@@ -93,35 +68,72 @@ impl RemovalPlan {
                 .iter()
                 .map(|v| item(RemovalKind::OldVersion, v.path.clone(), true, false)),
         );
-        items.extend(
-            integration::artifacts(paths, app)
-                .into_iter()
-                .map(|p| item(RemovalKind::Integration, p, true, true)),
-        );
         // The folder also holds the versions listed above: count only the rest.
-        if versions_dir.exists() {
-            let listed: u64 = app
-                .versions
+        if versions_dir.symlink_metadata().is_ok() {
+            let listed: u64 = items
                 .iter()
-                .filter(|v| v.path.parent() == Some(versions_dir.as_path()))
-                .filter(|v| !is_folder(&v.path))
-                .map(|v| fsutil::disk_usage(&v.path))
+                .filter(|v| v.kind == RemovalKind::OldVersion)
+                .filter(|v| v.path.parent() == Some(versions_dir))
+                .map(|v| v.size)
                 .sum();
             let mut dir = item(RemovalKind::OldVersion, versions_dir.clone(), true, false);
             dir.size = dir.size.saturating_sub(listed);
             items.push(dir);
         }
         items.extend(
+            integration::artifacts(paths, app)
+                .into_iter()
+                .map(|p| item(RemovalKind::Integration, p, true, true)),
+        );
+        items.extend(
             user_data_dirs(paths, app)
                 .into_iter()
                 .map(|p| item(RemovalKind::UserData, p, select_user_data, false)),
         );
         Self {
+            owned,
             id: app.id.clone(),
             sha256: app.sha256.clone(),
             file: FileStamp::of(&app.path),
             items,
         }
+    }
+
+    /// Cleans up selected paths before the library removes the active AppImage.
+    pub(super) fn remove_selected_artifacts(&self) -> Result<u64, LibraryError> {
+        let keep: Vec<&Path> = self
+            .items
+            .iter()
+            .filter(|i| !i.selected && !i.required)
+            .map(|i| i.path.as_path())
+            .collect();
+        self.items
+            .iter()
+            .filter(|i| i.kind != RemovalKind::AppImage && (i.selected || i.required))
+            .try_fold(0, |freed, item| {
+                self.remove_item(item, &keep)
+                    .map(|size| freed + size)
+                    .map_err(LibraryError::io(format!(
+                        "removing {}",
+                        item.path.display()
+                    )))
+            })
+    }
+
+    fn remove_item(&self, item: &RemovalItem, keep: &[&Path]) -> io::Result<u64> {
+        let path = &item.path;
+        if self.owned.contains(path) {
+            return remove_flat_dir(path, keep);
+        }
+        if let Some(dir) = containing_dir(path, &self.owned) {
+            return with_flat_file(dir, path, FlatDir::remove_file);
+        }
+        if item.kind == RemovalKind::UserData {
+            let size = fsutil::disk_usage(path);
+            fsutil::remove_path(path)?;
+            return Ok(size);
+        }
+        fsutil::remove_file_counted(path)
     }
 
     /// Bytes freed by the currently selected items.
@@ -133,7 +145,7 @@ impl RemovalPlan {
             .sum()
     }
 
-    pub fn set_selected(&mut self, path: &std::path::Path, selected: bool) {
+    pub fn set_selected(&mut self, path: &Path, selected: bool) {
         for item in self
             .items
             .iter_mut()
@@ -142,6 +154,68 @@ impl RemovalPlan {
             item.selected = selected;
         }
     }
+}
+
+fn item_size(kind: RemovalKind, path: &Path, owned: &[PathBuf]) -> u64 {
+    if owned.iter().any(|dir| dir == path) {
+        return flat_size(path).unwrap_or(0);
+    }
+    if let Some(dir) = containing_dir(path, owned) {
+        return with_flat_file(dir, path, |dir, name| Ok(dir.size(name)?.unwrap_or(0)))
+            .unwrap_or(0);
+    }
+    if kind == RemovalKind::UserData {
+        return fsutil::disk_usage(path);
+    }
+    fsutil::file_size(path)
+}
+
+fn containing_dir<'a>(path: &Path, owned: &'a [PathBuf]) -> Option<&'a Path> {
+    owned
+        .iter()
+        .map(PathBuf::as_path)
+        .find(|dir| path != *dir && path.starts_with(dir))
+}
+
+fn with_flat_file(
+    dir: &Path,
+    path: &Path,
+    action: impl FnOnce(&FlatDir, &std::ffi::OsStr) -> io::Result<u64>,
+) -> io::Result<u64> {
+    // Recorded versions in these directories are always immediate children.
+    let Some(name) = path.file_name().filter(|_| path.parent() == Some(dir)) else {
+        return Ok(0);
+    };
+    match FlatDir::open(dir)? {
+        Some(dir) => action(&dir, name),
+        None => Ok(0),
+    }
+}
+
+fn flat_size(path: &Path) -> io::Result<u64> {
+    let Some(dir) = FlatDir::open(path)? else {
+        return Ok(fsutil::file_size(path));
+    };
+    dir.file_names()?
+        .iter()
+        .try_fold(0, |size, name| Ok(size + dir.size(name)?.unwrap_or(0)))
+}
+
+fn remove_flat_dir(path: &Path, keep: &[&Path]) -> io::Result<u64> {
+    let Some(dir) = FlatDir::open(path)? else {
+        return fsutil::remove_file_counted(path);
+    };
+    let freed = dir
+        .file_names()?
+        .iter()
+        .filter(|name| !keep.contains(&path.join(name).as_path()))
+        .try_fold(0, |freed, name| {
+            dir.remove_file(name).map(|size| freed + size)
+        })?;
+    if let Err(e) = std::fs::remove_dir(path) {
+        tracing::debug!("kept {}: {e}", path.display());
+    }
+    Ok(freed)
 }
 
 /// Existing per-app folders in the usual XDG places, matched by app name
@@ -173,17 +247,12 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
     dirs
 }
 
-/// A real folder (not a link to one: links are removed as files).
-fn is_folder(path: &std::path::Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
-}
-
 /// Identity of a file on disk: device, inode, size, modification time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FileStamp(u64, u64, u64, i64, i64);
 
 impl FileStamp {
-    pub(super) fn of(path: &std::path::Path) -> Option<Self> {
+    pub(super) fn of(path: &Path) -> Option<Self> {
         use std::os::unix::fs::MetadataExt;
         let m = std::fs::symlink_metadata(path).ok()?;
         Some(Self(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()))

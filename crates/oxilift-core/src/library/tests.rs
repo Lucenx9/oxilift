@@ -621,6 +621,60 @@ fn removal_keeps_unticked_versions_and_never_follows_a_linked_folder() {
 }
 
 #[test]
+fn removal_handles_a_replaced_versions_directory() {
+    for link in [false, true] {
+        let env = env();
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+        lib.install(&old, &InstallOptions::default()).unwrap();
+        let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+        let rec = lib
+            .install(&new, &InstallOptions::default())
+            .unwrap()
+            .clone();
+        let versions = env.paths.versions_dir(&rec.id);
+        let elsewhere = env.downloads.join("elsewhere");
+        std::fs::rename(&versions, &elsewhere).unwrap();
+        let old_name = rec.versions[0].path.file_name().unwrap();
+        if link {
+            std::os::unix::fs::symlink(&elsewhere, &versions).unwrap();
+        } else {
+            std::fs::write(&versions, b"replacement").unwrap();
+        }
+
+        let plan = lib.removal_plan(&rec.id, false).unwrap();
+        let old_item = |path| plan.items.iter().find(|i| &i.path == path).unwrap().size;
+        assert_eq!(
+            [old_item(&rec.versions[0].path), old_item(&versions)],
+            [0, versions.symlink_metadata().unwrap().len()]
+        );
+        assert_eq!(lib.remove(&plan).unwrap(), plan.total_selected());
+        assert!(elsewhere.join(old_name).exists());
+    }
+}
+
+#[test]
+fn failed_removal_keeps_the_appimage_and_its_library_record() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let app = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let rec = lib
+        .install(&app, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let plan = lib.removal_plan(&rec.id, false).unwrap();
+    let applications = env.paths.applications_dir();
+    std::fs::rename(&applications, env.downloads.join("applications")).unwrap();
+    std::fs::write(&applications, b"replacement").unwrap();
+
+    assert!(matches!(lib.remove(&plan), Err(LibraryError::Io { .. })));
+    assert!(rec.path.is_file());
+    assert!(lib.get(&rec.id).is_some());
+    let reopened = Library::open(env.paths.clone()).unwrap();
+    assert!(reopened.get(&rec.id).is_some());
+}
+
+#[test]
 fn a_removal_plan_is_stale_after_an_update() {
     let env = env();
     let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");

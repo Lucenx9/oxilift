@@ -235,3 +235,10 @@ From an external review of the import flow (15 findings), all fixed:
 - A failed handler enable puts a symlinked MIME list back as the same link (GIO replaces a link it writes through with a file).
 - The report shows GitHub sources (owner, repo, tag, pattern) as they are and treats everything after the type of any other source as one URL, so no fragment of a credential is shown whatever it contains (tests, including a scheme-relative URL).
 - Ctrl+Q also works from the Keyboard Shortcuts window, which isn't one of the app's windows. Not verified in the running app: the window didn't open under Xvfb.
+
+**Seventh review**
+
+- Removal stays with the open versions or metadata directory even if its path is replaced with a symlink. A file or link already in place of a directory counts toward the space freed when removed. Tests cover both replacements, the directory swap, and keeping the active AppImage and library entry when cleanup fails.
+- A failed file-handler change restores the MIME symlink through a private temporary path. A test covers a link whose target matches the old temporary filename.
+- Diagnostic reports retain GitHub repository names and URL origins. Regression cases cover credentials in tags, asset patterns, and raw URLs containing a pipe.
+- The reviewer opened the Keyboard Shortcuts window under Xvfb and confirmed that Ctrl+Q quit the app while the window had focus.

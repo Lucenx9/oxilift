@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use oxilift_core::host::Host;
+use oxilift_core::updates::Source;
 
 use super::controls::Row;
 use super::sections::Ctx;
@@ -79,19 +80,11 @@ impl Snapshot {
             return Ok(());
         }
         match (&self.link, &self.text) {
-            (Some(target), _) => relink(target, &self.file),
+            (Some(target), _) => oxilift_core::fsutil::symlink_atomic(target, &self.file),
             (None, Some(text)) => oxilift_core::fsutil::write_atomic(&self.file, text),
             (None, None) => oxilift_core::fsutil::remove_file(&self.file),
         }
     }
-}
-
-/// Replaces `file` with a symlink to `target`, atomically.
-fn relink(target: &Path, file: &Path) -> std::io::Result<()> {
-    let temp = file.with_extension("oxilift-link");
-    oxilift_core::fsutil::remove_file(&temp)?;
-    std::os::unix::fs::symlink(target, &temp)?;
-    std::fs::rename(&temp, file)
 }
 
 /// Puts back the lists that changed; untouched ones are left as they are.
@@ -362,40 +355,31 @@ pub(super) fn check_row(ctx: &std::rc::Rc<Ctx>) -> (String, gtk::Box) {
     (title, row)
 }
 
-/// An update source with what may be a credential left out. GitHub
-/// sources (owner, repo, tag, file pattern) are shown as they are; in any
-/// other, everything after the type is taken as one URL (it may contain
-/// `|`) with its query, fragment and user info hidden, or all of it if it
-/// doesn't parse.
+/// Keep only a recognized source type and its validated repository or URL
+/// origin. Tags, asset patterns and URL paths can contain credentials.
 fn redact_source(source: &str) -> String {
-    const GITHUB: [&str; 3] = ["github", "gh-releases-zsync", "gh-releases-direct"];
-    match source.split_once('|') {
-        Some((kind, _)) if GITHUB.contains(&kind) => source.to_owned(),
-        Some((kind, rest)) => format!("{kind}|{}", redact_url(rest)),
-        None => redact_url(source),
+    if let Some(url) = source.strip_prefix("zsync|") {
+        return format!("zsync|{}", url_origin(url));
+    }
+    let kind = source.split('|').next().unwrap_or_default();
+    match Source::parse(source) {
+        Ok(Source::GithubReleases { owner, repo, .. })
+        | Ok(Source::GithubDirect { owner, repo, .. }) => {
+            format!("{kind}|{owner}|{repo} (release fields hidden)")
+        }
+        _ => url_origin(source),
     }
 }
 
-fn redact_url(text: &str) -> String {
+fn url_origin(text: &str) -> String {
     match reqwest::Url::parse(text) {
-        Ok(url) if url.has_host() => without_secrets(url),
+        Ok(url) if matches!(url.scheme(), "http" | "https") => {
+            format!(
+                "{} (URL details hidden)",
+                url.origin().ascii_serialization()
+            )
+        }
         _ => "(unreadable, hidden)".to_owned(),
-    }
-}
-
-fn without_secrets(mut url: reqwest::Url) -> String {
-    let hidden = url.query().is_some()
-        || url.fragment().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some();
-    url.set_query(None);
-    url.set_fragment(None);
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
-    if hidden {
-        format!("{url} (parts hidden)")
-    } else {
-        url.to_string()
     }
 }
 
@@ -442,7 +426,28 @@ async fn export_report(ctx: std::rc::Rc<Ctx>, path: PathBuf) {
 
 #[cfg(test)]
 mod tests {
-    use super::{redact_source, without_default};
+    use super::{redact_source, without_default, Snapshot};
+
+    #[test]
+    fn handler_rollback_preserves_the_original_link_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("mimeapps.list");
+        let target = list.with_extension("oxilift-link");
+        let relative = target.file_name().unwrap();
+        std::fs::write(&target, b"previous defaults").unwrap();
+        std::os::unix::fs::symlink(relative, &list).unwrap();
+        let snapshot = Snapshot::take(list.clone()).unwrap();
+
+        oxilift_core::fsutil::write_atomic(&list, b"new defaults").unwrap();
+        snapshot.restore().unwrap();
+
+        assert_eq!(
+            std::fs::read_link(&list).unwrap(),
+            std::path::Path::new(relative)
+        );
+        assert_eq!(std::fs::read(&list).unwrap(), b"previous defaults");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 
     #[test]
     fn turning_off_the_handler_keeps_other_choices() {
@@ -466,7 +471,7 @@ mod tests {
     fn reports_leave_out_url_credentials() {
         assert_eq!(
             redact_source("zsync|https://u:p@example.com/a.zsync?sig=secret#x"),
-            "zsync|https://example.com/a.zsync (parts hidden)"
+            "zsync|https://example.com (URL details hidden)"
         );
         for malformed in [
             "zsync|https://example.com:99999/a?token=secret",
@@ -477,18 +482,32 @@ mod tests {
         }
         assert_eq!(
             redact_source("zsync|https://example.com/a?token=id|secret"),
-            "zsync|https://example.com/a (parts hidden)"
+            "zsync|https://example.com (URL details hidden)"
         );
         assert_eq!(
             redact_source("zsync|https://tokenprefix|rest@example.org/a"),
-            "zsync|https://example.org/a (parts hidden)"
+            "zsync|https://example.org (URL details hidden)"
         );
         assert_eq!(
             redact_source("zsync|//tokenprefix|rest@example.org/a"),
             "zsync|(unreadable, hidden)"
         );
         assert_eq!(redact_source("invalid"), "(unreadable, hidden)");
-        let plain = "gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync";
-        assert_eq!(redact_source(plain), plain);
+        assert_eq!(
+            redact_source("https://example.com/path-secret?token=id|secret"),
+            "https://example.com (URL details hidden)"
+        );
+        assert_eq!(
+            redact_source("gh-releases-zsync|owner|repo|latest|https://host/file?sig=secret"),
+            "gh-releases-zsync|owner|repo (release fields hidden)"
+        );
+        assert_eq!(
+            redact_source("gh-releases-direct|owner|repo|https://host/file?sig=secret|App-*"),
+            "gh-releases-direct|owner|repo (release fields hidden)"
+        );
+        assert_eq!(
+            redact_source("github|invalid?owner|repo|https://host/path-secret"),
+            "(unreadable, hidden)"
+        );
     }
 }

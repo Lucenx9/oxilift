@@ -1246,6 +1246,7 @@ dependencies = [
  "md4",
  "reqwest",
  "roxmltree",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",

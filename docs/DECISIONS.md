@@ -289,3 +289,19 @@ GTK on Wayland) and `GTK_THEME=Adwaita:<variant>` into the launch hook. The
 first stops Oxilift opening on Wayland-only sessions; the second overrides
 libadwaita, which handles light, dark and the app's own theme setting.
 `appimage.sh` deploys with the plugin, removes both lines, then packages.
+
+## D39 — Removal holds open Oxilift's per-app folders
+
+Removal opens each versions or metadata folder with `O_NOFOLLOW` and uses
+the open directory to inspect and unlink its immediate entries. Linux
+directory descriptors keep those operations tied to the opened folder
+if its pathname changes. The implementation uses `rustix`, already
+present in the lockfile through `tempfile`. Cleanup runs before deletion
+of the current AppImage so a cleanup error leaves the executable in place.
+
+## D40 — Diagnostic reports summarize update sources
+
+Reports include the update source type and a validated GitHub repository
+or HTTP(S) origin. GitHub tags and asset patterns can contain arbitrary
+text, and URL paths can contain credentials. Reports omit those fields,
+along with URL user info, queries, and fragments.

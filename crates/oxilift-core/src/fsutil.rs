@@ -3,6 +3,9 @@
 use std::io::{self, Write};
 use std::path::Path;
 
+use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
+use rustix::io::Errno;
+
 /// Writes `bytes` to a temp file next to `path`, then renames it over `path`.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = parent(path)?;
@@ -16,18 +19,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Points `link` at `target`, replacing any existing link atomically.
 pub fn symlink_atomic(target: &Path, link: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
     let dir = parent(link)?;
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(
-        ".{}.tmp-{}",
-        link.file_name()
-            .map(|n| n.to_string_lossy())
-            .unwrap_or_default(),
-        std::process::id()
-    ));
-    let _ = std::fs::remove_file(&tmp);
+    let staging = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(dir)?;
+    let tmp = staging.path().join("link");
     std::os::unix::fs::symlink(target, &tmp)?;
-    std::fs::rename(&tmp, link)
+    std::fs::rename(tmp, link)
 }
 
 /// `rename`, falling back to copy + remove across filesystems. The copy goes
@@ -90,60 +91,73 @@ pub fn remove_path(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes a folder that should hold only files: its files and links go
-/// (except those in `keep`), anything else in it (a folder put there)
-/// stays, and so does the folder then. Never deletes recursively. A link
-/// or file found in the folder's place is removed itself, never followed.
-/// A missing folder is fine.
-pub fn remove_flat_dir(path: &Path, keep: &[&Path]) -> io::Result<()> {
-    if !is_real_dir(path)? {
-        return remove_file(path);
+/// Inspect and unlink entries relative to an open directory, so replacing
+/// its pathname cannot redirect either operation.
+pub(crate) struct FlatDir(rustix::fd::OwnedFd);
+
+impl FlatDir {
+    pub(crate) fn open(path: &Path) -> io::Result<Option<Self>> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        match fs::open(path, flags, Mode::empty()) {
+            Ok(fd) => Ok(Some(Self(fd))),
+            Err(Errno::NOTDIR | Errno::LOOP | Errno::NOENT) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
-    for entry in std::fs::read_dir(path)? {
-        remove_flat_entry(&entry?, keep)?;
+
+    pub(crate) fn size(&self, name: &std::ffi::OsStr) -> io::Result<Option<u64>> {
+        file_size_at(&self.0, name)
     }
-    if let Err(e) = std::fs::remove_dir(path) {
-        tracing::warn!("kept {}: {e}", path.display());
+
+    pub(crate) fn remove_file(&self, name: &std::ffi::OsStr) -> io::Result<u64> {
+        remove_file_at(&self.0, name)
     }
-    Ok(())
+
+    pub(crate) fn file_names(&self) -> io::Result<Vec<std::ffi::OsString>> {
+        use std::os::unix::ffi::OsStrExt;
+        Dir::read_from(&self.0)?
+            .filter_map(|entry| match entry {
+                Ok(entry) if entry.file_type() == FileType::Directory => None,
+                Ok(entry) => Some(Ok(std::ffi::OsStr::from_bytes(
+                    entry.file_name().to_bytes(),
+                )
+                .to_owned())),
+                Err(e) => Some(Err(e.into())),
+            })
+            .collect()
+    }
 }
 
-/// A folder, not a link to one; a missing path isn't.
-fn is_real_dir(path: &Path) -> io::Result<bool> {
-    match std::fs::symlink_metadata(path) {
-        Ok(m) => Ok(m.is_dir()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
-}
-
-fn remove_flat_entry(entry: &std::fs::DirEntry, keep: &[&Path]) -> io::Result<()> {
-    let file = entry.path();
-    if entry.file_type()?.is_dir() {
-        tracing::warn!("left {} alone: it is a folder", file.display());
-        Ok(())
-    } else if keep.contains(&file.as_path()) {
-        Ok(())
-    } else {
-        remove_file(&file)
-    }
-}
-
-/// What [`remove_flat_dir`] frees: the files and links directly in `path`
-/// (0 unless it is a real folder).
-pub fn flat_size(path: &Path) -> u64 {
-    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
-        return 0;
-    }
-    std::fs::read_dir(path)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
-                .map(|e| disk_usage(&e.path()))
-                .sum()
-        })
+pub(crate) fn file_size(path: &Path) -> u64 {
+    file_size_at(fs::CWD, path.as_os_str())
+        .ok()
+        .flatten()
         .unwrap_or(0)
+}
+
+pub(crate) fn remove_file_counted(path: &Path) -> io::Result<u64> {
+    remove_file_at(fs::CWD, path.as_os_str())
+}
+
+fn file_size_at(dir: impl rustix::fd::AsFd, name: &std::ffi::OsStr) -> io::Result<Option<u64>> {
+    match fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(stat) if FileType::from_raw_mode(stat.st_mode) != FileType::Directory => {
+            Ok(Some(stat.st_size as u64))
+        }
+        Ok(_) | Err(Errno::NOENT) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn remove_file_at(dir: impl rustix::fd::AsFd, name: &std::ffi::OsStr) -> io::Result<u64> {
+    let Some(size) = file_size_at(&dir, name)? else {
+        return Ok(0);
+    };
+    match fs::unlinkat(dir, name, AtFlags::empty()) {
+        Ok(()) => Ok(size),
+        Err(Errno::NOENT) => Ok(0),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Removes a file (never a directory); a missing one is fine.
@@ -169,6 +183,28 @@ fn parent(path: &Path) -> io::Result<&Path> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flat_directory_operations_stay_with_the_open_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let managed = root.path().join("managed");
+        let moved = root.path().join("moved");
+        let other = root.path().join("other");
+        std::fs::create_dir(&managed).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        let name = std::ffi::OsStr::new("version");
+        std::fs::write(managed.join(name), b"old").unwrap();
+        std::fs::write(other.join(name), b"keep").unwrap();
+        let dir = FlatDir::open(&managed).unwrap().unwrap();
+
+        std::fs::rename(&managed, &moved).unwrap();
+        std::os::unix::fs::symlink(&other, &managed).unwrap();
+        assert!(FlatDir::open(&managed).unwrap().is_none());
+        assert_eq!(dir.file_names().unwrap(), [name]);
+        assert_eq!(dir.remove_file(name).unwrap(), 3);
+        assert!(!moved.join(name).exists());
+        assert_eq!(std::fs::read(other.join(name)).unwrap(), b"keep");
+    }
 
     #[test]
     fn atomic_helpers() {
