@@ -3,13 +3,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use reqwest::{header, redirect, RequestBuilder, Response, StatusCode, Url};
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
 use super::{classify, source, zsync, Source, Support, Tag, UpdateError};
 use crate::{appimage, library::AppRecord};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Checksum {
     Sha256(String),
     Sha1(String),
@@ -28,7 +28,7 @@ pub struct Available {
     pub(super) installed: Box<InstalledIdentity>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct InstalledIdentity {
     sha256: String,
     source: Option<String>,
@@ -567,4 +567,18 @@ fn sha1_file(path: &Path) -> io::Result<String> {
     let mut digest = Sha1::new();
     io::copy(&mut std::fs::File::open(path)?, &mut digest)?;
     Ok(hex::encode(digest.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn https_redirect_cannot_downgrade_even_to_test_loopback() {
+        let origin = Url::parse("https://example.test/control.zsync").unwrap();
+        let loopback = Url::parse("http://127.0.0.1/control.zsync").unwrap();
+        assert!(source::secure_url(&loopback));
+        assert!(!secure_redirect(&loopback, std::slice::from_ref(&origin)));
+        assert!(secure_redirect(&origin, &[loopback]));
+    }
 }

@@ -139,3 +139,12 @@ record their computed SHA-256 and the published checksum they verified.
 Apply rehashes the staged bytes and requires a verified published SHA-256
 when the live policy calls for it. It also checks the inspected ELF
 architecture against the installed record.
+
+## D25 — Persist verified jobs that wait for approval or an app exit
+
+A private staging record stores the installed and downloaded identities,
+transfer totals and explicit approval. Startup recovers the job, rechecks
+the image and removes abandoned partial transfers. The default policy emits
+an approval state before installation. Metered connections leave new jobs
+queued when metered downloads are disabled. The caller supplies the Tokio
+handle, so the updater can be constructed on the GTK thread.

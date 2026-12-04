@@ -121,6 +121,9 @@ pub(super) fn transfers_dir(paths: &Paths) -> PathBuf {
     paths.state_dir().join("transfers")
 }
 
+pub(super) const TRANSFER_PREFIX: &str = ".oxilift-update-";
+pub(super) const STAGED_PREFIX: &str = "update-";
+
 pub(super) fn private_dir(path: &Path) -> io::Result<()> {
     if let Err(error) = std::fs::DirBuilder::new()
         .recursive(true)
@@ -154,13 +157,14 @@ fn private_tempdir(parent: &Path, prefix: &str) -> io::Result<tempfile::TempDir>
 pub(super) fn temporary_file(
     dir: &Path,
 ) -> io::Result<(tempfile::NamedTempFile, tempfile::TempDir)> {
-    let dir = private_tempdir(dir, ".oxilift-update-")?;
+    let prefix = format!("{TRANSFER_PREFIX}{}-", std::process::id());
+    let dir = private_tempdir(dir, &prefix)?;
     Ok((tempfile::NamedTempFile::new_in(dir.path())?, dir))
 }
 
 pub(super) struct Verified {
     path: PathBuf,
-    _dir: tempfile::TempDir,
+    dir: Option<tempfile::TempDir>,
     staged: bool,
     pub sha256: String,
     pub checksum: Option<Checksum>,
@@ -188,7 +192,7 @@ impl Verified {
         temp.persist(&path).map_err(|error| error.error)?;
         Ok(Self {
             path,
-            _dir: dir,
+            dir: Some(dir),
             staged: false,
             sha256,
             checksum,
@@ -201,6 +205,22 @@ impl Verified {
 
     pub fn staged(&self) -> bool {
         self.staged
+    }
+
+    pub fn from_stage(path: PathBuf, sha256: String, checksum: Option<Checksum>) -> Self {
+        Self {
+            path,
+            sha256,
+            checksum,
+            dir: None,
+            staged: true,
+        }
+    }
+
+    pub fn keep(&mut self) {
+        if let Some(dir) = &mut self.dir {
+            dir.disable_cleanup(true);
+        }
     }
 
     pub fn verify_digest(&self, actual: &str) -> Result<(), UpdateError> {
@@ -226,7 +246,8 @@ impl Verified {
         if self.staged {
             return Ok(());
         }
-        let dir = private_tempdir(staging, "update-")?;
+        let prefix = format!("{STAGED_PREFIX}{}-", std::process::id());
+        let dir = private_tempdir(staging, &prefix)?;
         let filename = self
             .path
             .file_name()
@@ -234,7 +255,7 @@ impl Verified {
         let target = dir.path().join(filename);
         fsutil::move_file(&self.path, &target)?;
         self.path = target;
-        self._dir = dir;
+        self.dir = Some(dir);
         self.staged = true;
         Ok(())
     }
@@ -346,5 +367,22 @@ impl Meter {
             self.speed as u64,
             self.delta_saved,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_budget_applies_without_a_declared_length() {
+        let mut meter = Meter::new(None, 0);
+        meter.downloaded = MAX_IMAGE_BYTES;
+        assert!(meter.check_length(false).is_ok());
+        meter.downloaded += 1;
+        assert!(matches!(
+            meter.check_length(false),
+            Err(UpdateError::ImageTooLarge { .. })
+        ));
     }
 }

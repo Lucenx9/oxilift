@@ -322,13 +322,17 @@ async fn stalled_payload_read_releases_the_queue_slot() {
         h.library.clone(),
         h.paths.clone(),
         CFG,
+        tokio::runtime::Handle::current(),
     );
     let update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
     let _gate = server.block(ID);
-    updater.enqueue(update);
+    updater.enqueue(update.clone());
     server.wait_requests(1).await;
     let outcome = tokio::time::timeout(Duration::from_millis(650), terminal(&mut events)).await;
     assert!(matches!(outcome, Ok(JobState::Failed(message)) if message.contains("timed out")));
+    server.body(&format!("/{ID}.AppImage"), fixture(ID, "2.0").bytes());
+    updater.enqueue(update);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
 }
 
 #[tokio::test]
@@ -535,6 +539,78 @@ async fn polls_staged_app_after_it_exits() {
     staged_update(false).await;
 }
 
+#[test]
+fn updater_can_be_constructed_outside_its_runtime() {
+    let h = Harness::new();
+    let runtime = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+    let (updater, _) = h.updater_with_runtime(runtime.handle().clone());
+    assert!(updater.history().is_empty());
+}
+
+#[tokio::test]
+async fn restart_recovers_staged_update_and_cleans_abandoned_transfers() {
+    restart_staged(false, crate::config::UpdatePolicy::Automatic).await;
+}
+
+#[tokio::test]
+async fn restart_rejects_tampered_staged_update() {
+    restart_staged(true, crate::config::UpdatePolicy::Automatic).await;
+}
+
+#[tokio::test]
+async fn restart_remembers_approval_while_waiting_for_the_app_to_exit() {
+    restart_staged(false, crate::config::UpdatePolicy::DownloadAndAsk).await;
+}
+
+async fn restart_staged(tamper: bool, policy: crate::config::UpdatePolicy) {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let mut process = running_app(&old);
+    let bytes = fixture(ID, "2.0").bytes();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(1)
+        .build()
+        .unwrap();
+    let cfg = UpdaterConfig { policy, ..CFG };
+    let (updater, mut events) = h.updater_with_config(runtime.handle().clone(), cfg);
+    updater.enqueue(server.update(&old, &bytes));
+    if policy == crate::config::UpdatePolicy::DownloadAndAsk {
+        states_until(&mut events, JobState::AwaitingApproval).await;
+        assert!(updater.approve(ID));
+    }
+    states_until(&mut events, JobState::Staged).await;
+    drop(updater);
+    tokio::task::spawn_blocking(move || drop(runtime))
+        .await
+        .unwrap();
+    let staged = only_entry(&h.paths.staging_dir(), "update-");
+    if tamper {
+        std::fs::write(staged.join(format!("{ID}.AppImage")), b"changed").unwrap();
+    }
+    let partial = super::download::transfers_dir(&h.paths).join(".oxilift-update-0-dead");
+    std::fs::create_dir_all(&partial).unwrap();
+    std::fs::write(partial.join("partial"), b"unfinished").unwrap();
+    let (updater, mut events) = h.updater_with_config(tokio::runtime::Handle::current(), cfg);
+    process.kill().unwrap();
+    process.wait().unwrap();
+    updater.apply_staged();
+    let outcome = terminal(&mut events).await;
+    if tamper {
+        assert!(
+            matches!(outcome, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+        );
+        assert_eq!(h.app(), old);
+    } else {
+        assert_eq!(outcome, JobState::Installed);
+        assert_eq!(std::fs::read(&h.app().path).unwrap(), bytes);
+    }
+    assert_eq!(server.requests().len(), 1);
+    assert!(!partial.exists());
+    assert!(!staged.exists());
+}
+
 #[tokio::test]
 async fn refuses_changed_staged_bytes_and_uses_private_directories() {
     let h = Harness::new();
@@ -611,6 +687,31 @@ async fn rejects_discovery_after_source_or_installed_bytes_change() {
         );
         assert_eq!(h.app(), current);
     }
+}
+
+#[tokio::test]
+async fn refuses_staged_update_after_effective_source_changes() {
+    let h = Harness::new();
+    let old = h.app();
+    let server = Server::start().await;
+    let mut process = running_app(&old);
+    let (updater, mut events) = h.updater();
+    updater.enqueue(server.update(&old, &fixture(ID, "2.0").bytes()));
+    states_until(&mut events, JobState::Staged).await;
+    h.library
+        .lock()
+        .unwrap()
+        .update_settings(ID, |settings| {
+            settings.update_source = Some("github|other|demo|*.AppImage".into());
+        })
+        .unwrap();
+    process.kill().unwrap();
+    process.wait().unwrap();
+    updater.apply_staged();
+    assert!(
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.starts_with("effective update source"))
+    );
+    assert_eq!(h.app().sha256, old.sha256);
 }
 
 #[tokio::test]
@@ -772,6 +873,47 @@ async fn concurrency_limits_requests_and_accepts_live_changes() {
     );
 }
 
+#[tokio::test]
+async fn metered_connection_holds_queued_download_until_unmetered() {
+    let h = Harness::new();
+    let old = h.app();
+    let server = Server::start().await;
+    let (updater, mut events) = h.updater();
+    updater.set_metered(true);
+    updater.enqueue(server.update(&old, &fixture(ID, "2.0").bytes()));
+    assert_eq!(
+        states_until(&mut events, JobState::Queued).await,
+        [JobState::Queued]
+    );
+    server.assert_no_more_requests(1).await;
+    assert_eq!(h.app(), old);
+    updater.set_metered(false);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+}
+
+#[tokio::test]
+async fn default_policy_waits_for_explicit_approval_after_verification() {
+    let h = Harness::new();
+    let old = h.app();
+    let server = Server::start().await;
+    let (updater, mut events) = h.updater();
+    updater.set_config(UpdaterConfig::from(&crate::config::Config::default()));
+    assert!(!updater.approve(ID));
+    updater.enqueue(server.update(&old, &fixture(ID, "2.0").bytes()));
+    states_until(&mut events, JobState::AwaitingApproval).await;
+    assert_eq!(h.app(), old);
+    updater.apply_staged();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), events.recv())
+            .await
+            .is_err(),
+        "retrying a staged update cannot approve it"
+    );
+    assert!(updater.approve(ID));
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert!(!updater.approve(ID));
+}
+
 fn available(outcome: CheckOutcome) -> Available {
     match outcome {
         CheckOutcome::Available(update) => update,
@@ -797,6 +939,8 @@ const CFG: UpdaterConfig = UpdaterConfig {
     delta: false,
     require_checksum: true,
     keep_versions: 2,
+    policy: crate::config::UpdatePolicy::Automatic,
+    skip_metered: true,
 };
 
 struct Harness {
@@ -857,11 +1001,27 @@ impl Harness {
     }
 
     fn updater(&self) -> (Updater, mpsc::UnboundedReceiver<UpdateEvent>) {
+        self.updater_with_runtime(tokio::runtime::Handle::current())
+    }
+
+    fn updater_with_runtime(
+        &self,
+        runtime: tokio::runtime::Handle,
+    ) -> (Updater, mpsc::UnboundedReceiver<UpdateEvent>) {
+        self.updater_with_config(runtime, CFG)
+    }
+
+    fn updater_with_config(
+        &self,
+        runtime: tokio::runtime::Handle,
+        cfg: UpdaterConfig,
+    ) -> (Updater, mpsc::UnboundedReceiver<UpdateEvent>) {
         Updater::new(
             Client::new(None).unwrap(),
             self.library.clone(),
             self.paths.clone(),
-            CFG,
+            cfg,
+            runtime,
         )
     }
 
