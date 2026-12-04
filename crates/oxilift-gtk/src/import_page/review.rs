@@ -1,13 +1,12 @@
 //! Step 3, Review & integrate: what the file is, whether it fits this
 //! system, and how it will be integrated.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::glib;
 use oxilift_core::appimage::AppImageInfo;
-use oxilift_core::host::Host;
 use oxilift_core::library::{command_name, AppRecord, AppSettings, InstallMode, Integration};
 
 use super::checks::{self, Check, Level};
@@ -16,9 +15,11 @@ use crate::cards::{handler_title, kv_grid, mono, panel};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, label, vbox};
 
-/// What the user chose on the review step.
+/// What the user chose on the review step. Only these fields change on an
+/// installed app; its other settings are kept.
 pub(super) struct Reviewed {
-    pub settings: AppSettings,
+    pub integration: Integration,
+    pub menu_name: Option<String>,
     pub mode: InstallMode,
 }
 
@@ -37,10 +38,15 @@ pub(super) struct Handlers {
 }
 
 /// The review screen: two columns of cards over a footer with the actions.
-pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) -> gtk::Widget {
+/// Also returns the primary button, to enable again after a failed install.
+pub(super) fn view(
+    backend: &Backend,
+    subject: &Subject,
+    handlers: &Handlers,
+) -> (gtk::Widget, gtk::Button) {
     let info = &subject.inspected.info;
     let existing = subject.inspected.existing.as_ref();
-    let checks = checks::checks(info, &Host::current());
+    let checks = checks::checks(info, &subject.inspected.host);
     let same_file = existing.is_some_and(|r| r.sha256 == info.sha256);
 
     let left = vbox(14);
@@ -77,13 +83,16 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     let install = handlers.install.clone();
     primary.connect_clicked(move |b| {
         b.set_sensitive(false);
+        let (integration, menu_name) = form.chosen();
         install(Reviewed {
-            settings: form.settings(),
+            integration,
+            menu_name,
             mode: mode.chosen(),
         });
     });
-    page.append(&footer(backend, info.size, &primary, handlers));
-    page.upcast()
+    let usage = (info.size, subject.inspected.free);
+    page.append(&footer(usage, &primary, handlers));
+    (page.upcast(), primary)
 }
 
 fn file_card(info: &AppImageInfo, handlers: &Handlers) -> gtk::Widget {
@@ -127,14 +136,6 @@ fn file_card(info: &AppImageInfo, handlers: &Handlers) -> gtk::Widget {
     } else {
         info.categories.join(", ")
     };
-    let update = label(info.update_info.as_deref().unwrap_or("—"), &["ox-mono"]);
-    update.set_wrap(true);
-    update.set_wrap_mode(gtk::pango::WrapMode::Char);
-    // A raw string: breaking it must not add hyphens that aren't there.
-    let attrs = gtk::pango::AttrList::new();
-    attrs.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
-    update.set_attributes(Some(&attrs));
-    update.set_selectable(true);
     let grid = kv_grid(vec![
         (
             gettext("Version"),
@@ -144,11 +145,27 @@ fn file_card(info: &AppImageInfo, handlers: &Handlers) -> gtk::Widget {
         (gettext("Architecture"), mono(&info.arch.to_string())),
         (gettext("App ID"), mono(&info.app_id)),
         (gettext("Categories"), text(&categories)),
-        (gettext("Update info"), update.upcast()),
+        (
+            gettext("Update info"),
+            raw(info.update_info.as_deref().unwrap_or("—")),
+        ),
+        (gettext("SHA-256"), raw(&info.sha256)),
     ]);
     grid.add_css_class("ox-file-facts");
     card.append(&grid);
     card.upcast()
+}
+
+/// A selectable raw string that wraps anywhere, without adding hyphens.
+fn raw(text: &str) -> gtk::Widget {
+    let l = label(text, &["ox-mono"]);
+    l.set_wrap(true);
+    l.set_wrap_mode(gtk::pango::WrapMode::Char);
+    let attrs = gtk::pango::AttrList::new();
+    attrs.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+    l.set_attributes(Some(&attrs));
+    l.set_selectable(true);
+    l.upcast()
 }
 
 fn file_name(path: &Path) -> String {
@@ -312,18 +329,16 @@ impl Form {
         card.upcast()
     }
 
-    fn settings(&self) -> AppSettings {
+    fn chosen(&self) -> (Integration, Option<String>) {
         let name = self.name.text().trim().to_owned();
-        AppSettings {
-            integration: Integration {
-                menu_entry: self.menu.is_active(),
-                icon: self.icon.is_active(),
-                mime_handlers: self.handlers.is_active(),
-                add_to_path: self.path.is_active(),
-            },
-            menu_name: (!name.is_empty() && name != self.app_name).then_some(name),
-            ..self.base.clone()
-        }
+        let integration = Integration {
+            menu_entry: self.menu.is_active(),
+            icon: self.icon.is_active(),
+            mime_handlers: self.handlers.is_active(),
+            add_to_path: self.path.is_active(),
+        };
+        let menu_name = (!name.is_empty() && name != self.app_name).then_some(name);
+        (integration, menu_name)
     }
 }
 
@@ -412,32 +427,32 @@ fn location_card(
     card.upcast()
 }
 
-fn footer(backend: &Backend, size: u64, primary: &gtk::Button, handlers: &Handlers) -> gtk::Widget {
+/// `usage`: (bytes the app takes, bytes free where it goes).
+fn footer(usage: (u64, Option<u64>), primary: &gtk::Button, handlers: &Handlers) -> gtk::Widget {
+    let (size, free) = usage;
     let bar = hbox(8);
     bar.add_css_class("ox-import-footer");
-    let usage = hbox(0);
-    usage.set_hexpand(true);
-    usage.set_valign(gtk::Align::Center);
     let mut text = fill("Uses {}", &[&widgets::human_size(size)]);
-    if let Some(free) = free_space(&backend.paths.apps_dir) {
+    if let Some(free) = free {
         text.push_str(&fill(" · {} free", &[&widgets::human_size(free)]));
     }
-    usage.append(&label(&text, &["ox-muted"]));
+    let usage = label(&text, &["ox-muted"]);
+    usage.set_hexpand(true);
     bar.append(&usage);
     let cancel = gtk::Button::with_label(&gettext("Cancel"));
     let h = handlers.cancel.clone();
     cancel.connect_clicked(move |_| h());
     bar.append(&cancel);
     bar.append(primary);
+    // Focus lands in the review (so Escape reaches it) on the button that
+    // can act: Install, or Cancel when the file can't be installed.
+    let (p, c) = (primary.downgrade(), cancel.downgrade());
+    bar.connect_map(move |_| {
+        match (p.upgrade(), c.upgrade()) {
+            (Some(p), _) if p.is_sensitive() => p.grab_focus(),
+            (_, Some(c)) => c.grab_focus(),
+            _ => false,
+        };
+    });
     bar.upcast()
-}
-
-/// Free bytes on the filesystem holding `dir` (or its nearest existing
-/// parent, for an apps folder that isn't created yet).
-fn free_space(dir: &Path) -> Option<u64> {
-    let existing: PathBuf = dir.ancestors().find(|p| p.exists())?.to_path_buf();
-    gio::File::for_path(existing)
-        .query_filesystem_info("filesystem::free", gio::Cancellable::NONE)
-        .ok()
-        .map(|i| i.attribute_uint64("filesystem::free"))
 }

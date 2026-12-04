@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use anyhow::{anyhow, Context, Result};
 use oxilift_core::appimage;
 use oxilift_core::config::Config;
+use oxilift_core::host::Host;
 use oxilift_core::library::{
-    AppRecord, AppSettings, InstallMode, InstallOptions, Library, LibraryError, RemovalPlan,
+    self, AppRecord, AppSettings, Library, LibraryError, RemovalPlan, Review,
 };
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{self, Source, Support};
@@ -93,6 +94,8 @@ pub struct Snapshot {
     pub disk: Option<u64>,
     /// AppImages in the user's Downloads folder (for the empty state).
     pub in_downloads: Vec<PathBuf>,
+    /// App icons, decoded on the worker.
+    pub icons: Vec<(PathBuf, gtk::gdk::Texture)>,
 }
 
 pub struct Backend {
@@ -121,21 +124,34 @@ impl Backend {
 
     /// Writes `config.toml` on a worker thread. Saves are numbered so a
     /// slower, older one never lands after a newer one.
+    /// Writes the config on a worker. Writes finish in call order: a slow
+    /// earlier write never overwrites a later one.
     pub fn save_config(&self) {
+        let job = self.config_write();
+        runtime().spawn_blocking(job);
+    }
+
+    /// Writes the config now, after any write in flight. For shutdown, when
+    /// a worker might not get to run.
+    pub fn flush_config(&self) {
+        self.config_write()();
+    }
+
+    fn config_write(&self) -> impl FnOnce() + Send + 'static {
         static WRITTEN: Mutex<u64> = Mutex::new(0);
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (config, file) = (self.config.borrow().clone(), self.paths.config_file());
-        runtime().spawn_blocking(move || {
+        move || {
             let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
             if seq < *written {
                 return;
             }
-            *written = seq;
-            if let Err(e) = config.save(&file) {
-                tracing::error!("{e}");
+            match config.save(&file) {
+                Ok(()) => *written = seq,
+                Err(e) => tracing::error!("{e}"),
             }
-        });
+        }
     }
 
     pub fn display(&self, path: &Path) -> String {
@@ -151,45 +167,49 @@ impl Backend {
         let library = self.library.clone();
         let watched = self.config.borrow().integration.watch_folders.clone();
         let downloads = self.downloads.clone();
-        blocking(move || build_snapshot(&lock(&library), &watched, downloads.as_deref(), progress))
-            .await
+        blocking(move || {
+            let mut snapshot =
+                build_snapshot(&lock(&library), &watched, downloads.as_deref(), progress);
+            snapshot.icons = snapshot
+                .entries
+                .iter()
+                .filter_map(|e| e.icon.clone())
+                .filter_map(|p| Some((p.clone(), gtk::gdk::Texture::from_filename(&p).ok()?)))
+                .collect();
+            snapshot
+        })
+        .await
     }
 
-    /// Reads `path` (never runs it) and finds the installed app it would update.
+    /// Reads `path` (never runs it) and finds the installed app it would
+    /// update. Also gathers what the review screen shows about this system,
+    /// so none of it is read on the GTK thread.
     pub async fn inspect(&self, path: PathBuf) -> Result<Inspected> {
         let library = self.library.clone();
+        let apps_dir = self.paths.apps_dir.clone();
         blocking(move || -> Result<Inspected> {
             let info = appimage::inspect(&path)?;
             let existing = lock(&library).get(&info.app_id).cloned();
-            Ok(Inspected { info, existing })
+            Ok(Inspected {
+                info,
+                existing,
+                host: Host::current(),
+                free: free_space(&apps_dir),
+            })
         })
         .await?
     }
 
-    /// Installs a reviewed file. Refuses if it changed since it was inspected.
-    pub async fn install_reviewed(&self, request: ReviewedInstall) -> Result<AppRecord> {
-        let library = self.library.clone();
+    /// Installs exactly the bytes the user reviewed: a private copy is
+    /// checked against the review before the library lock is taken, and the
+    /// install refuses if the installed app changed since the review.
+    pub async fn install_reviewed(&self, path: PathBuf, review: Review) -> Result<Entry> {
+        let (library, paths) = (self.library.clone(), self.paths.clone());
         let keep_versions = self.config.borrow().storage.keep_versions;
-        blocking(move || -> Result<AppRecord> {
-            let ReviewedInstall {
-                path,
-                sha256,
-                mode,
-                settings,
-            } = request;
-            let info = appimage::inspect(&path)?;
-            if info.sha256 != sha256 {
-                return Err(anyhow!(
-                    "{} changed after it was reviewed; inspect it again",
-                    path.display()
-                ));
-            }
-            let opts = InstallOptions {
-                mode,
-                settings: Some(settings),
-                keep_versions,
-            };
-            Ok(lock(&library).install(&info, &opts)?.clone())
+        blocking(move || -> Result<Entry> {
+            let staged = library::stage(&paths, &path, &review)?;
+            let record = lock(&library).install_reviewed(staged, &review, keep_versions)?;
+            Ok(Entry::managed(&paths, &record))
         })
         .await?
     }
@@ -251,8 +271,11 @@ impl Backend {
         blocking(move || -> Result<()> {
             match record {
                 Some(r) => {
+                    // Held through the spawn: the updater takes the same lock
+                    // for its final "is it running?" check before replacing.
+                    let mut library = lock(&library);
                     launcher::launch(&paths.launcher(&r.id), &r.settings.launch, &[])?;
-                    lock(&library).mark_launched(&r.id)?;
+                    library.mark_launched(&r.id)?;
                 }
                 None => {
                     launcher::launch(&path, &Default::default(), &[])?;
@@ -262,15 +285,6 @@ impl Backend {
         })
         .await?
     }
-}
-
-/// A file the user reviewed, with the SHA-256 they saw and their choices.
-#[derive(Debug, Clone)]
-pub struct ReviewedInstall {
-    pub path: PathBuf,
-    pub sha256: String,
-    pub mode: InstallMode,
-    pub settings: AppSettings,
 }
 
 fn disk_size(path: &Path) -> Option<u64> {
@@ -286,6 +300,20 @@ fn disk_size(path: &Path) -> Option<u64> {
 pub struct Inspected {
     pub info: appimage::AppImageInfo,
     pub existing: Option<AppRecord>,
+    pub host: Host,
+    /// Free bytes where the app would be installed.
+    pub free: Option<u64>,
+}
+
+/// Free bytes on the filesystem holding `dir` (or its nearest existing
+/// parent, for an apps folder that isn't created yet).
+fn free_space(dir: &Path) -> Option<u64> {
+    use gtk::gio::prelude::FileExt;
+    let existing = dir.ancestors().find(|p| p.exists())?;
+    gtk::gio::File::for_path(existing)
+        .query_filesystem_info("filesystem::free", gtk::gio::Cancellable::NONE)
+        .ok()
+        .map(|i| i.attribute_uint64("filesystem::free"))
 }
 
 /// Locks the library, recovering from a poisoned lock (a panic elsewhere
@@ -412,5 +440,6 @@ fn build_snapshot(
         storage: (current, kept),
         disk: disk_size(&lib.paths().home),
         in_downloads,
+        icons: Vec::new(),
     }
 }

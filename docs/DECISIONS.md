@@ -193,3 +193,25 @@ The core installs into one apps folder (D7), so the review screen's
 *Change…* opens Settings, where the folder is set (Milestone 7), instead of
 choosing a per-install folder.
 
+## D29 — Install the reviewed bytes, not the path
+Re-inspecting the path at install time (D26) still left a window: the file
+could change between that check and the copy, or be a symlink retargeted.
+`library::stage` copies the file (following a symlink) into a private 0700
+folder and checks the copy's SHA-256 against the review, without holding the
+library lock; `Library::install_reviewed` then installs that copy under the
+lock. It refuses when the installed app's SHA-256 differs from the one the
+review compared against, and changes only what the review shows
+(integration, menu name), so edits made in Details meanwhile survive.
+Replacing an app keeps at least one version, as the review promises. After
+a Move, the user's original is deleted only if it is still the same inode.
+
+## D30 — Updates UI: persisted finds, no restart button
+The last check's results (found updates and errors) are saved next to its
+time and reloaded at start, dropping apps whose file or source changed: a
+restart shouldn't look "up to date", and re-checking just to redraw spends
+GitHub's 60 anonymous requests an hour. Job states aren't saved beyond what
+the engine persists (D25); history records app ids and shows current names.
+The design's *Restart app* for a staged update isn't offered: Oxilift doesn't
+stop other apps, so the row says the update applies when the app quits.
+*Set source…* opens the app's Details, where the source is edited.
+

@@ -10,6 +10,8 @@ mod library_page;
 mod remove_dialog;
 mod sidebar;
 mod theme;
+mod update_center;
+mod updates_page;
 mod widgets;
 mod window;
 

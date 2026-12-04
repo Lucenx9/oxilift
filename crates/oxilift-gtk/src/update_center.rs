@@ -1,0 +1,572 @@
+//! The UI's view of updates: what was found, what each download is doing,
+//! and when we last checked. Wraps `oxilift_core::updates` (the checker
+//! `Client` and the download/verify/apply `Updater`) and turns its events
+//! into [`Change`]s on the GTK thread.
+
+use std::cell::{Ref, RefCell};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use anyhow::{anyhow, Result};
+use gtk::glib;
+use oxilift_core::config::{CheckInterval, Config};
+use oxilift_core::library::{AppRecord, Library};
+use oxilift_core::paths::Paths;
+use oxilift_core::updates::{
+    self, Available, CheckOutcome, Client, HistoryEntry, JobState, Support, UpdateEvent, Updater,
+    UpdaterConfig,
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::backend::{lock, runtime};
+
+/// What changed, so screens can refresh just enough.
+#[derive(Debug, Clone)]
+pub enum Change {
+    /// The list of updates or a job's state changed.
+    List,
+    /// Download progress for one app.
+    Progress(String),
+    /// An update was installed; the library needs reloading.
+    Installed(String),
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Progress {
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub bytes_per_sec: u64,
+    pub delta_saved: u64,
+}
+
+/// One app with an update: what was found and what its job is doing.
+#[derive(Debug, Clone, Default)]
+pub struct Pending {
+    /// `None` for a job recovered at startup (staged before a restart).
+    pub available: Option<Available>,
+    pub job: Option<JobState>,
+    pub progress: Option<Progress>,
+}
+
+#[derive(Debug, Default)]
+pub struct State {
+    /// By app id.
+    pub pending: BTreeMap<String, Pending>,
+    /// Unix seconds of the last finished check.
+    pub last_checked: Option<u64>,
+    pub checking: bool,
+    /// Check errors by app id.
+    pub failures: BTreeMap<String, String>,
+    /// Likely GitHub repos (owner, repo) for apps with no update info.
+    pub suggestions: HashMap<String, (String, String)>,
+}
+
+impl State {
+    /// New versions by app id, for the library's update chips.
+    pub fn versions(&self) -> HashMap<String, String> {
+        self.pending
+            .iter()
+            .filter_map(|(id, p)| {
+                let v = p.available.as_ref()?.new_version.clone()?;
+                Some((id.clone(), v))
+            })
+            .collect()
+    }
+
+    /// Apps with an update that isn't downloading or installed yet.
+    pub fn idle(&self) -> Vec<String> {
+        self.pending
+            .iter()
+            .filter(|(_, p)| {
+                p.available.is_some()
+                    && matches!(
+                        p.job,
+                        None | Some(JobState::Cancelled | JobState::Failed(_))
+                    )
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+}
+
+/// Downloads in flight, for the sidebar's queue card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Queue {
+    pub active: usize,
+    pub total: usize,
+    pub downloaded: u64,
+    pub size: u64,
+    pub bytes_per_sec: u64,
+}
+
+impl State {
+    pub fn queue(&self) -> Option<Queue> {
+        let jobs: Vec<&Pending> = self
+            .pending
+            .values()
+            .filter(|p| {
+                matches!(
+                    p.job,
+                    Some(
+                        JobState::Queued
+                            | JobState::Downloading
+                            | JobState::Paused
+                            | JobState::Verifying
+                    )
+                )
+            })
+            .collect();
+        if jobs.is_empty() {
+            return None;
+        }
+        let progress = |p: &&Pending| p.progress.unwrap_or_default();
+        Some(Queue {
+            active: jobs
+                .iter()
+                .filter(|p| p.job == Some(JobState::Downloading))
+                .count(),
+            total: jobs.len(),
+            downloaded: jobs.iter().map(|p| progress(p).downloaded).sum(),
+            size: jobs
+                .iter()
+                .map(|p| {
+                    progress(p)
+                        .total
+                        .or_else(|| p.available.as_ref().and_then(|a| a.size))
+                        .unwrap_or(0)
+                })
+                .sum(),
+            bytes_per_sec: jobs.iter().map(|p| progress(p).bytes_per_sec).sum(),
+        })
+    }
+}
+
+type Listener = Rc<dyn Fn(Change)>;
+
+pub struct UpdateCenter {
+    client: Client,
+    updater: Updater,
+    library: Arc<Mutex<Library>>,
+    last_check_file: std::path::PathBuf,
+    state: RefCell<State>,
+    /// Jobs the user started by hand; they don't wait for a second "yes".
+    requested: RefCell<HashSet<String>>,
+    listener: RefCell<Option<Listener>>,
+}
+
+impl UpdateCenter {
+    pub fn new(config: &Config, paths: &Paths, library: Arc<Mutex<Library>>) -> Result<Rc<Self>> {
+        let client = Client::new(config.updates.github_token.clone())
+            .map_err(|e| anyhow!("cannot start the update checker: {e}"))?;
+        let (updater, mut events) = Updater::new(
+            client.clone(),
+            library.clone(),
+            paths.clone(),
+            UpdaterConfig::from(config),
+            runtime().handle().clone(),
+        );
+        let last_check_file = paths.state_dir().join("last-check.json");
+        let last = LastCheck::load(&last_check_file, &library);
+        let mut pending = BTreeMap::new();
+        merge(&mut pending, last.available);
+        let center = Rc::new(Self {
+            client,
+            updater,
+            library,
+            last_check_file,
+            state: RefCell::new(State {
+                last_checked: last.at,
+                failures: last.failures,
+                pending,
+                ..State::default()
+            }),
+            requested: RefCell::default(),
+            listener: RefCell::default(),
+        });
+        // tokio's channel doesn't need the tokio runtime to be awaited.
+        let weak = Rc::downgrade(&center);
+        glib::spawn_future_local(async move {
+            while let Some(event) = events.recv().await {
+                match weak.upgrade() {
+                    Some(center) => center.on_event(event),
+                    None => break,
+                }
+            }
+        });
+        Ok(center)
+    }
+
+    pub fn set_listener(&self, listener: Listener) {
+        *self.listener.borrow_mut() = Some(listener);
+    }
+
+    pub fn state(&self) -> Ref<'_, State> {
+        self.state.borrow()
+    }
+
+    pub fn queue(&self) -> Option<Queue> {
+        self.state.borrow().queue()
+    }
+
+    pub fn history(&self) -> Vec<HistoryEntry> {
+        self.updater.history()
+    }
+
+    /// Settings changed (policy, delta, concurrency, …).
+    #[allow(dead_code)] // called by the Settings screen (Milestone 7)
+    pub fn set_config(&self, config: &Config) {
+        self.updater.set_config(UpdaterConfig::from(config));
+    }
+
+    pub fn set_metered(&self, metered: bool) {
+        self.updater.set_metered(metered);
+    }
+
+    fn notify(&self, change: Change) {
+        let listener = self.listener.borrow().clone();
+        if let Some(l) = listener {
+            l(change);
+        }
+    }
+
+    /// Whether a periodic check is due.
+    pub fn due(&self, interval: CheckInterval, now: u64) -> bool {
+        let state = self.state.borrow();
+        !state.checking && is_due(interval, state.last_checked, now)
+    }
+
+    /// Checks every app that has an update source; looks for a GitHub match
+    /// for apps without one. `download` queues what was found (the
+    /// *Download and ask* and *Automatic* policies).
+    pub fn check(self: &Rc<Self>, download: bool) {
+        if self.state.borrow().checking {
+            return;
+        }
+        self.state.borrow_mut().checking = true;
+        self.notify(Change::List);
+        let weak = Rc::downgrade(self);
+        let (client, library) = (self.client.clone(), self.library.clone());
+        let suggested: HashSet<String> = self.state.borrow().suggestions.keys().cloned().collect();
+        glib::spawn_future_local(async move {
+            let found = runtime()
+                .spawn(check_all(client, library, suggested))
+                .await
+                .map_err(|e| anyhow!("update check failed: {e}"));
+            if let Some(center) = weak.upgrade() {
+                center.finish_check(found, download);
+            }
+        });
+    }
+
+    fn finish_check(&self, found: Result<Found>, download: bool) {
+        let now = crate::widgets::now();
+        {
+            let mut state = self.state.borrow_mut();
+            state.checking = false;
+            match found {
+                Ok(found) => {
+                    state.last_checked = Some(now);
+                    state.failures = found.failures;
+                    state.suggestions.extend(found.suggestions);
+                    merge(&mut state.pending, found.available);
+                }
+                Err(e) => tracing::warn!("{e:#}"),
+            }
+        }
+        let last = LastCheck::from_state(&self.state.borrow());
+        let file = self.last_check_file.clone();
+        runtime().spawn_blocking(move || last.save(&file));
+        if download {
+            for id in self.state.borrow().idle() {
+                self.enqueue(&id);
+            }
+        }
+        self.notify(Change::List);
+    }
+
+    fn enqueue(&self, id: &str) {
+        let available = self
+            .state
+            .borrow()
+            .pending
+            .get(id)
+            .and_then(|p| p.available.clone());
+        if let Some(a) = available {
+            self.updater.enqueue(a);
+        }
+    }
+
+    /// Downloads and installs one update now (the user asked: no second
+    /// confirmation).
+    pub fn update(&self, id: &str) {
+        self.requested.borrow_mut().insert(id.to_owned());
+        if !self.updater.approve(id) {
+            self.enqueue(id);
+        }
+    }
+
+    pub fn update_all(&self) {
+        let ids = self.state.borrow().idle();
+        for id in ids {
+            self.update(&id);
+        }
+    }
+
+    pub fn pause(&self, id: &str) {
+        self.updater.pause(id);
+    }
+
+    pub fn resume(&self, id: &str) {
+        self.updater.resume(id);
+    }
+
+    pub fn cancel(&self, id: &str) {
+        self.requested.borrow_mut().remove(id);
+        self.updater.cancel(id);
+    }
+
+    fn on_event(&self, event: UpdateEvent) {
+        match event {
+            UpdateEvent::Progress {
+                app_id,
+                downloaded,
+                total,
+                bytes_per_sec,
+                delta_saved,
+            } => {
+                if let Some(p) = self.state.borrow_mut().pending.get_mut(&app_id) {
+                    p.progress = Some(Progress {
+                        downloaded,
+                        total,
+                        bytes_per_sec,
+                        delta_saved,
+                    });
+                }
+                self.notify(Change::Progress(app_id));
+            }
+            UpdateEvent::State { app_id, state } => self.on_state(app_id, state),
+        }
+    }
+
+    fn on_state(&self, app_id: String, state: JobState) {
+        if state == JobState::AwaitingApproval && self.requested.borrow().contains(&app_id) {
+            self.updater.approve(&app_id);
+        }
+        if state == JobState::Installed {
+            self.state.borrow_mut().pending.remove(&app_id);
+            self.requested.borrow_mut().remove(&app_id);
+            self.notify(Change::Installed(app_id));
+            return;
+        }
+        if matches!(state, JobState::Cancelled | JobState::Failed(_)) {
+            self.requested.borrow_mut().remove(&app_id);
+        }
+        self.state
+            .borrow_mut()
+            .pending
+            .entry(app_id)
+            .or_default()
+            .job = Some(state);
+        self.notify(Change::List);
+    }
+}
+
+/// What the last check found, kept across restarts: a restart shouldn't
+/// look "up to date", and re-checking just to redraw would spend GitHub's
+/// 60 anonymous requests an hour.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct LastCheck {
+    at: Option<u64>,
+    available: BTreeMap<String, Available>,
+    failures: BTreeMap<String, String>,
+}
+
+impl LastCheck {
+    fn from_state(state: &State) -> Self {
+        Self {
+            at: state.last_checked,
+            available: state
+                .pending
+                .iter()
+                .filter_map(|(id, p)| Some((id.clone(), p.available.clone()?)))
+                .collect(),
+            failures: state.failures.clone(),
+        }
+    }
+
+    /// Reads the file, dropping finds for apps that changed since.
+    fn load(file: &std::path::Path, library: &Mutex<Library>) -> Self {
+        let mut last: Self = std::fs::read(file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let library = lock(library);
+        last.available
+            .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
+        last.failures.retain(|id, _| library.get(id).is_some());
+        last
+    }
+
+    fn save(&self, file: &std::path::Path) {
+        let write = || -> std::io::Result<()> {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(file, serde_json::to_vec(self)?)
+        };
+        if let Err(e) = write() {
+            tracing::warn!("couldn't save the update check: {e}");
+        }
+    }
+}
+
+/// What one check found.
+struct Found {
+    available: BTreeMap<String, Available>,
+    failures: BTreeMap<String, String>,
+    suggestions: HashMap<String, (String, String)>,
+}
+
+impl Found {
+    fn record(&mut self, id: String, outcome: Result<CheckOutcome, updates::UpdateError>) {
+        match outcome {
+            Ok(CheckOutcome::Available(a)) => {
+                self.available.insert(id, a);
+            }
+            Ok(CheckOutcome::UpToDate) => {}
+            Err(e) => {
+                self.failures.insert(id, e.to_string());
+            }
+        }
+    }
+}
+
+/// Keeps entries with a job in flight; replaces the rest with what was found.
+fn merge(pending: &mut BTreeMap<String, Pending>, found: BTreeMap<String, Available>) {
+    pending.retain(|id, p| {
+        found.contains_key(id)
+            || matches!(
+                p.job,
+                Some(
+                    JobState::Queued
+                        | JobState::Downloading
+                        | JobState::Paused
+                        | JobState::Verifying
+                        | JobState::AwaitingApproval
+                        | JobState::Staged
+                )
+            )
+    });
+    for (id, a) in found {
+        pending.entry(id).or_default().available = Some(a);
+    }
+}
+
+/// Runs on the tokio runtime: checks every supported app concurrently and
+/// asks GitHub about apps with no update info (once per session each).
+async fn check_all(
+    client: Client,
+    library: Arc<Mutex<Library>>,
+    suggested: HashSet<String>,
+) -> Found {
+    let apps: Vec<AppRecord> = lock(&library).apps().to_vec();
+    let (mut checks, unknown) = start_checks(&client, apps, &suggested);
+    let mut found = Found {
+        available: BTreeMap::new(),
+        failures: BTreeMap::new(),
+        suggestions: HashMap::new(),
+    };
+    while let Some(joined) = checks.join_next().await {
+        match joined {
+            Ok((id, outcome)) => found.record(id, outcome),
+            Err(e) => tracing::warn!("update check task failed: {e}"),
+        }
+    }
+    found.suggestions = suggest(&client, unknown).await;
+    found
+}
+
+type Checks = tokio::task::JoinSet<(String, Result<CheckOutcome, updates::UpdateError>)>;
+
+/// Starts a check for each app with an update source; returns those and
+/// the apps with none (not yet looked up on GitHub).
+fn start_checks(
+    client: &Client,
+    apps: Vec<AppRecord>,
+    suggested: &HashSet<String>,
+) -> (Checks, Vec<AppRecord>) {
+    let mut checks = Checks::new();
+    let mut unknown = Vec::new();
+    for app in apps {
+        match updates::classify(&app) {
+            Support::Supported(_) => {
+                let client = client.clone();
+                checks.spawn(async move { (app.id.clone(), client.check(&app).await) });
+            }
+            Support::Unknown if !suggested.contains(&app.id) => unknown.push(app),
+            _ => {}
+        }
+    }
+    (checks, unknown)
+}
+
+/// Likely GitHub repos for apps with no update info.
+async fn suggest(client: &Client, apps: Vec<AppRecord>) -> HashMap<String, (String, String)> {
+    let mut suggestions = HashMap::new();
+    for app in apps {
+        if let Ok(Some(repo)) = client.suggest_github(&app.name).await {
+            suggestions.insert(app.id, repo);
+        }
+    }
+    suggestions
+}
+
+fn is_due(interval: CheckInterval, last_checked: Option<u64>, now: u64) -> bool {
+    let every = match interval {
+        CheckInterval::Never => return false,
+        CheckInterval::Hourly => 3600,
+        CheckInterval::Daily => 86_400,
+        CheckInterval::Weekly => 7 * 86_400,
+    };
+    last_checked.is_none_or(|t| now.saturating_sub(t) >= every)
+}
+
+/// Update source string for a GitHub suggestion.
+pub fn github_source(owner: &str, repo: &str) -> String {
+    format!("github|{owner}|{repo}|*.AppImage")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggested_source_parses() {
+        let s = github_source("upscayl", "upscayl");
+        assert!(updates::Source::parse(&s).is_ok());
+    }
+
+    #[test]
+    fn periodic_checks() {
+        assert!(!is_due(CheckInterval::Never, None, 10));
+        assert!(is_due(CheckInterval::Daily, None, 10));
+        assert!(!is_due(CheckInterval::Hourly, Some(1000), 1000 + 3599));
+        assert!(is_due(CheckInterval::Hourly, Some(1000), 1000 + 3600));
+    }
+
+    #[test]
+    fn merge_keeps_jobs_in_flight_and_drops_stale_finds() {
+        let mut pending = BTreeMap::new();
+        let job = |state| Pending {
+            job: Some(state),
+            ..Pending::default()
+        };
+        pending.insert("busy".to_owned(), job(JobState::Downloading));
+        pending.insert("stale".to_owned(), Pending::default());
+        pending.insert("failed".to_owned(), job(JobState::Failed("x".into())));
+        merge(&mut pending, BTreeMap::new());
+        assert_eq!(pending.keys().collect::<Vec<_>>(), ["busy"]);
+    }
+}

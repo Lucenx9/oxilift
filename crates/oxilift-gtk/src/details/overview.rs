@@ -302,7 +302,9 @@ fn source_dialog(ctx: &Ctx, parent: &gtk::Button) {
         let text = e.text();
         let problem = match text.trim() {
             "" => None,
-            t => Source::parse(t).err().map(|e| e.to_string()),
+            t => Source::parse(t).err().map(|_| {
+                gettext("Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or zsync|https://…")
+            }),
         };
         if let Some(d) = d.upgrade() {
             d.set_response_enabled("save", problem.is_none());

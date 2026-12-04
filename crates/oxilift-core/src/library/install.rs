@@ -25,7 +25,7 @@ impl Library {
         self.install_with_retention(info, &opts, true).map(|_| ())
     }
 
-    fn install_with_retention(
+    pub(super) fn install_with_retention(
         &mut self,
         info: &AppImageInfo,
         opts: &InstallOptions,

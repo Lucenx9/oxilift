@@ -12,9 +12,9 @@ use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use oxilift_core::library::AppRecord;
+use oxilift_core::library::{LibraryError, Review};
 
-use crate::backend::{Backend, Entry, Inspected, ReviewedInstall};
+use crate::backend::{Backend, Entry, Inspected};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, hbox, label, vbox};
 
@@ -28,8 +28,11 @@ pub const STEPS: [&str; 4] = ["Choose file", "Inspect", "Review & integrate", "I
 pub enum ImportAction {
     /// The step changed (1–4; 5 when the install finished).
     Step(usize),
-    /// Asks the window for the file chooser.
-    ChooseFiles,
+    /// Asks the window for the file chooser; `replace` swaps the chosen
+    /// files in for the current one (see [`ImportPage::replace`]).
+    ChooseFiles {
+        replace: bool,
+    },
     /// Nothing left to import; go back to the library.
     Close,
     /// An app was installed; the library needs reloading.
@@ -49,6 +52,11 @@ pub struct ImportPage {
     /// (files finished or skipped, files in this batch)
     progress: Cell<(usize, usize)>,
     step: Cell<usize>,
+    /// The review on screen and its Install button, shown again when an
+    /// install fails for a reason other than the file changing.
+    review: RefCell<Option<(gtk::Widget, gtk::Button)>>,
+    /// "Next file" / "Close" style button whose label depends on the queue.
+    next_button: RefCell<Option<(gtk::Button, String, String)>>,
     backend: Rc<Backend>,
     emit: Emit,
     weak: Weak<Self>,
@@ -75,6 +83,8 @@ impl ImportPage {
                 queue: RefCell::new(VecDeque::new()),
                 progress: Cell::new((0, 0)),
                 step: Cell::new(1),
+                review: RefCell::default(),
+                next_button: RefCell::default(),
                 backend,
                 emit,
                 weak: weak.clone(),
@@ -100,7 +110,8 @@ impl ImportPage {
         if paths.is_empty() {
             return;
         }
-        let busy = matches!(self.step.get(), 2..=4);
+        // Busy: reviewing, installing, or showing a result for a file.
+        let busy = matches!(self.step.get(), 2..=5);
         let (done, total) = if busy {
             self.progress.get()
         } else {
@@ -110,8 +121,42 @@ impl ImportPage {
         self.queue.borrow_mut().extend(paths);
         if busy {
             self.update_header();
+            self.refresh_next();
         } else {
             self.next();
+        }
+    }
+
+    /// Reviews `paths` instead of the current file (Change file, after the
+    /// chooser returned them).
+    pub fn replace(&self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let (done, total) = self.progress.get();
+        self.progress
+            .set((done, total.saturating_sub(1) + paths.len()));
+        let mut queue = self.queue.borrow_mut();
+        for p in paths.into_iter().rev() {
+            queue.push_front(p);
+        }
+        drop(queue);
+        self.next();
+    }
+
+    /// Keeps a button's label in step with what is left in the queue.
+    fn track_next(&self, button: &gtk::Button, more: String, last: String) {
+        *self.next_button.borrow_mut() = Some((button.clone(), more, last));
+        self.refresh_next();
+    }
+
+    fn refresh_next(&self) {
+        if let Some((b, more, last)) = self.next_button.borrow().as_ref() {
+            b.set_label(if self.queue.borrow().is_empty() {
+                last
+            } else {
+                more
+            });
         }
     }
 
@@ -134,6 +179,7 @@ impl ImportPage {
     }
 
     fn set_content(&self, child: &impl IsA<gtk::Widget>) {
+        self.next_button.borrow_mut().take();
         self.root.set_content(Some(child));
     }
 
@@ -163,10 +209,10 @@ impl ImportPage {
         }
     }
 
-    /// Drops the current file and opens the file chooser.
+    /// Opens the file chooser; the current file stays until it returns
+    /// something to review instead.
     fn change_file(&self) {
-        self.advance();
-        (self.emit)(ImportAction::ChooseFiles);
+        (self.emit)(ImportAction::ChooseFiles { replace: true });
     }
 
     fn show_choose(&self) {
@@ -175,7 +221,7 @@ impl ImportPage {
         choose.add_css_class("pill");
         choose.set_halign(gtk::Align::Center);
         let emit = self.emit.clone();
-        choose.connect_clicked(move |_| emit(ImportAction::ChooseFiles));
+        choose.connect_clicked(move |_| emit(ImportAction::ChooseFiles { replace: false }));
         let page = adw::StatusPage::new();
         page.set_icon_name(Some("oxilift-import-symbolic"));
         page.set_title(&gettext("Choose an AppImage"));
@@ -190,6 +236,7 @@ impl ImportPage {
     }
 
     fn inspect(&self, path: PathBuf) {
+        self.review.borrow_mut().take();
         self.set_content(&busy(
             &fill("Reading {}…", &[&file_name(&path)]),
             &gettext("Checking the format, architecture and contents. Nothing is run."),
@@ -217,11 +264,20 @@ impl ImportPage {
             })
         };
         let weak = self.weak.clone();
-        let (p, sha) = (path.clone(), inspected.info.sha256.clone());
+        let p = path.clone();
+        let sha256 = inspected.info.sha256.clone();
+        let installed_sha256 = inspected.existing.as_ref().map(|r| r.sha256.clone());
         let handlers = review::Handlers {
-            install: Rc::new(move |choice| {
+            install: Rc::new(move |choice: review::Reviewed| {
+                let review = Review {
+                    sha256: sha256.clone(),
+                    installed_sha256: installed_sha256.clone(),
+                    integration: choice.integration,
+                    menu_name: choice.menu_name,
+                    mode: choice.mode,
+                };
                 if let Some(page) = weak.upgrade() {
-                    page.install(p.clone(), sha.clone(), choice);
+                    page.install(p.clone(), review);
                 }
             }),
             cancel: call(Self::cancel),
@@ -235,11 +291,24 @@ impl ImportPage {
             path: &path,
             inspected: &inspected,
         };
-        self.set_content(&review::view(&self.backend, &subject, &handlers));
+        let (view, primary) = review::view(&self.backend, &subject, &handlers);
+        self.set_content(&view);
+        *self.review.borrow_mut() = Some((view, primary));
         self.set_step(3);
     }
 
-    fn install(&self, path: PathBuf, sha256: String, choice: review::Reviewed) {
+    /// Back to the review after a failed install, with the choices made.
+    fn show_review_again(&self) -> bool {
+        let Some((view, primary)) = self.review.borrow().clone() else {
+            return false;
+        };
+        primary.set_sensitive(true);
+        self.set_content(&view);
+        self.set_step(3);
+        true
+    }
+
+    fn install(&self, path: PathBuf, review: Review) {
         let name = file_name(&path);
         self.set_content(&busy(
             &fill("Installing {}…", &[&name]),
@@ -250,64 +319,65 @@ impl ImportPage {
             return;
         };
         glib::spawn_future_local(async move {
-            let result = page
-                .backend
-                .install_reviewed(ReviewedInstall {
-                    path: path.clone(),
-                    sha256,
-                    mode: choice.mode,
-                    settings: choice.settings,
-                })
-                .await;
+            let result = page.backend.install_reviewed(path.clone(), review).await;
             match result {
-                Ok(record) => {
+                Ok(entry) => {
                     (page.emit)(ImportAction::Installed);
-                    page.show_done(&record);
+                    page.show_done(entry);
                 }
                 Err(e) => {
+                    let changed = matches!(
+                        e.downcast_ref::<LibraryError>(),
+                        Some(LibraryError::Changed(_))
+                    );
+                    let why = if changed {
+                        gettext("it changed since you reviewed it. Review it again.")
+                    } else {
+                        format!("{e:#}")
+                    };
                     (page.emit)(ImportAction::Toast(fill(
                         "Couldn’t install {}: {}",
-                        &[&name, &format!("{e:#}")],
+                        &[&name, &why],
                     )));
-                    // Back to a fresh review: the file may have changed.
-                    page.inspect(path);
+                    // A changed file (or app) needs a fresh review; anything
+                    // else keeps the choices made.
+                    if changed || !page.show_review_again() {
+                        page.inspect(path);
+                    }
                 }
             }
         });
     }
 
-    fn show_done(&self, record: &AppRecord) {
-        let entry = Entry::managed(&self.backend.paths, record);
+    fn show_done(&self, entry: Entry) {
+        self.review.borrow_mut().take();
         let card = vbox(12);
         card.add_css_class("ox-import-done");
         card.set_halign(gtk::Align::Center);
         card.set_valign(gtk::Align::Center);
-        card.append(&widgets::app_tile(&record.name, entry.icon.as_deref(), 64));
-        let title = label(&fill("{} is installed", &[&record.name]), &["ox-display"]);
+        card.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 64));
+        let title = label(&fill("{} is installed", &[&entry.name]), &["ox-display"]);
         title.set_halign(gtk::Align::Center);
         card.append(&title);
         let where_ = label(
-            &self.backend.display(&record.path),
+            &self.backend.display(&entry.path),
             &["ox-mono-small", "ox-muted"],
         );
         where_.set_halign(gtk::Align::Center);
         where_.set_selectable(true);
         card.append(&where_);
-        card.append(&self.done_buttons(entry));
+        let (buttons, next) = self.done_buttons(entry);
+        card.append(&buttons);
         self.set_content(&card);
+        self.track_next(&next, gettext("Next file"), gettext("Import another"));
         self.set_step(5);
     }
 
-    fn done_buttons(&self, entry: Entry) -> gtk::Box {
+    fn done_buttons(&self, entry: Entry) -> (gtk::Box, gtk::Button) {
         let buttons = hbox(8);
         buttons.set_halign(gtk::Align::Center);
         buttons.set_margin_top(8);
-        let more = self.queue.borrow().len();
-        let next = gtk::Button::with_label(&if more > 0 {
-            gettext("Next file")
-        } else {
-            gettext("Import another")
-        });
+        let next = gtk::Button::new();
         let weak = self.weak.clone();
         next.connect_clicked(move |_| {
             if let Some(page) = weak.upgrade() {
@@ -324,7 +394,7 @@ impl ImportPage {
         buttons.append(&next);
         buttons.append(&details);
         buttons.append(&launch);
-        buttons
+        (buttons, next)
     }
 
     fn show_error(&self, path: &std::path::Path, error: &anyhow::Error) {
@@ -336,12 +406,7 @@ impl ImportPage {
         page.add_css_class("compact");
         let buttons = hbox(8);
         buttons.set_halign(gtk::Align::Center);
-        let more = !self.queue.borrow().is_empty();
-        let skip = gtk::Button::with_label(&if more {
-            gettext("Skip to next file")
-        } else {
-            gettext("Close")
-        });
+        let skip = gtk::Button::new();
         skip.add_css_class("pill");
         let weak = self.weak.clone();
         skip.connect_clicked(move |_| {
@@ -362,6 +427,7 @@ impl ImportPage {
         buttons.append(&choose);
         page.set_child(Some(&buttons));
         self.set_content(&page);
+        self.track_next(&skip, gettext("Skip to next file"), gettext("Close"));
     }
 
     /// Escape cancels the file under review.

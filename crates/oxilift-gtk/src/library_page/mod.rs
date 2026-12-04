@@ -284,6 +284,18 @@ impl LibraryPage {
         ] {
             bp.add_setter(&obj, "visible", Some(&true.to_value()));
         }
+        // An active search stays on screen when the header field goes away.
+        let (search, bar) = (
+            self.header.search.downgrade(),
+            self.header.search_bar.downgrade(),
+        );
+        bp.connect_apply(move |_| {
+            if let (Some(search), Some(bar)) = (search.upgrade(), bar.upgrade()) {
+                if !search.text().is_empty() {
+                    bar.set_search_mode(true);
+                }
+            }
+        });
     }
 
     fn replace_entries(&self, mut entries: Vec<Entry>) {

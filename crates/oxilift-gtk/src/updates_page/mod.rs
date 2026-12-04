@@ -1,0 +1,334 @@
+//! Updates center (`Updates.dc.html`): available updates with each job's
+//! state, apps that aren't checked automatically, and the history.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use oxilift_core::updates::{self, Support};
+
+use crate::backend::Entry;
+use crate::i18n::{fill, gettext, plural};
+use crate::update_center::{Change, UpdateCenter};
+use crate::widgets::{self, hbox, label, vbox};
+
+mod history;
+mod rows;
+
+#[derive(Debug, Clone)]
+pub enum UpdatesAction {
+    /// Open an app's details (to set its update source).
+    Details(Box<Entry>),
+    /// Use a found GitHub repo as an app's update source.
+    UseSource { id: String, source: String },
+}
+
+type Emit = Rc<dyn Fn(UpdatesAction)>;
+
+pub struct UpdatesPage {
+    root: adw::ToolbarView,
+    checked: gtk::Label,
+    check_button: gtk::Button,
+    update_all: gtk::Button,
+    available: Section,
+    failed: Section,
+    manual: Section,
+    history: gtk::Box,
+    history_pane: gtk::Box,
+    rows: RefCell<HashMap<String, rows::Live>>,
+    entries: RefCell<Vec<Entry>>,
+    center: Rc<UpdateCenter>,
+    emit: Emit,
+}
+
+/// A titled list ("Available", "Not checked automatically").
+struct Section {
+    root: gtk::Box,
+    meta: gtk::Label,
+    list: gtk::Box,
+}
+
+impl UpdatesPage {
+    pub fn new(center: Rc<UpdateCenter>, emit: Emit) -> Rc<Self> {
+        let (bar, checked, check_button, update_all) = header();
+        let available = section(&gettext("Available"));
+        let failed = section(&gettext("Couldn’t check"));
+        let manual = section(&gettext("Not checked automatically"));
+        let left = vbox(22);
+        left.add_css_class("ox-updates-main");
+        left.append(&available.root);
+        left.append(&failed.root);
+        left.append(&manual.root);
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+        scroller.set_hexpand(true);
+        scroller.set_child(Some(&left));
+        let (history_pane, history) = history::pane();
+        let body = hbox(0);
+        body.append(&scroller);
+        body.append(&history_pane);
+        let root = adw::ToolbarView::new();
+        root.add_css_class("ox-content");
+        root.add_top_bar(&bar);
+        root.set_content(Some(&body));
+
+        let page = Rc::new(Self {
+            root,
+            checked,
+            check_button,
+            update_all,
+            available,
+            failed,
+            manual,
+            history,
+            history_pane,
+            rows: RefCell::default(),
+            entries: RefCell::default(),
+            center,
+            emit,
+        });
+        page.connect_header();
+        page.render();
+        page
+    }
+
+    pub fn widget(&self) -> gtk::Widget {
+        self.root.clone().upcast()
+    }
+
+    /// Below 820 px the history pane goes away.
+    pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
+        bp.add_setter(&self.history_pane, "visible", Some(&false.to_value()));
+    }
+
+    fn connect_header(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.check_button.connect_clicked(move |_| {
+            if let Some(p) = weak.upgrade() {
+                p.center.check(false);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.update_all.connect_clicked(move |_| {
+            if let Some(p) = weak.upgrade() {
+                p.center.update_all();
+            }
+        });
+    }
+
+    /// New library data (names, icons, sources).
+    pub fn set_entries(&self, entries: &[Entry]) {
+        *self.entries.borrow_mut() = entries.to_vec();
+        self.render();
+    }
+
+    pub fn on_change(&self, change: &Change) {
+        match change {
+            Change::Progress(id) => {
+                let state = self.center.state();
+                if let (Some(live), Some(p)) = (self.rows.borrow().get(id), state.pending.get(id)) {
+                    live.set_progress(p);
+                }
+            }
+            Change::List | Change::Installed(_) => self.render(),
+        }
+    }
+
+    fn render(&self) {
+        self.render_header();
+        self.render_available();
+        self.render_failed();
+        self.render_manual();
+        history::show(&self.history, &self.center.history(), |id| self.name_of(id));
+    }
+
+    fn render_header(&self) {
+        let state = self.center.state();
+        let text = if state.checking {
+            gettext("Checking…")
+        } else {
+            match state.last_checked {
+                Some(t) => checked_ago(widgets::now().saturating_sub(t)),
+                None => gettext("Not checked yet"),
+            }
+        };
+        self.checked.set_text(&text);
+        self.check_button.set_sensitive(!state.checking);
+        let idle = state.idle().len();
+        self.update_all.set_visible(idle > 0);
+        if let Some(count) = self
+            .update_all
+            .child()
+            .and_then(|c| c.last_child())
+            .and_downcast::<gtk::Label>()
+        {
+            count.set_text(&idle.to_string());
+        }
+        self.update_all
+            .update_property(&[gtk::accessible::Property::Label(&plural(
+                "Update all ({n})",
+                "Update all ({n})",
+                idle,
+            ))]);
+    }
+
+    /// Display name of an installed app.
+    pub fn name_of(&self, id: &str) -> Option<String> {
+        self.entry(id).map(|e| e.name)
+    }
+
+    fn entry(&self, id: &str) -> Option<Entry> {
+        self.entries
+            .borrow()
+            .iter()
+            .find(|e| e.id() == Some(id))
+            .cloned()
+    }
+
+    fn render_available(&self) {
+        clear(&self.available.list);
+        self.rows.borrow_mut().clear();
+        let state = self.center.state();
+        let (mut size, mut saved) = (0, 0);
+        for (id, pending) in &state.pending {
+            let Some(entry) = self.entry(id) else {
+                continue;
+            };
+            size += pending.available.as_ref().and_then(|a| a.size).unwrap_or(0);
+            saved += pending.progress.map_or(0, |p| p.delta_saved);
+            let (row, live) = rows::available(&entry, pending, &self.center);
+            self.available.list.append(&row);
+            self.rows.borrow_mut().insert(id.clone(), live);
+        }
+        let n = self.rows.borrow().len();
+        let mut meta = if n == 0 {
+            gettext("Everything is up to date")
+        } else {
+            fill(
+                "{} · {}",
+                &[
+                    &plural("{n} app", "{n} apps", n),
+                    &widgets::human_size(size),
+                ],
+            )
+        };
+        if saved > 0 {
+            meta.push_str(&fill(
+                ", {} saved by delta updates",
+                &[&widgets::human_size(saved)],
+            ));
+        }
+        self.available.meta.set_text(&meta);
+        self.available.list.set_visible(n > 0);
+    }
+
+    fn render_failed(&self) {
+        clear(&self.failed.list);
+        let state = self.center.state();
+        let mut n = 0;
+        for (id, error) in &state.failures {
+            if let Some(entry) = self.entry(id) {
+                self.failed.list.append(&rows::check_failed(&entry, error));
+                n += 1;
+            }
+        }
+        self.failed.meta.set_text(&plural("{n} app", "{n} apps", n));
+        self.failed.root.set_visible(n > 0);
+    }
+
+    fn render_manual(&self) {
+        clear(&self.manual.list);
+        let state = self.center.state();
+        let mut n = 0;
+        for entry in self.entries.borrow().iter() {
+            let Some(record) = &entry.record else {
+                continue;
+            };
+            let row = match updates::classify(record) {
+                Support::Supported(_) => continue,
+                Support::Unavailable => rows::in_app(entry),
+                Support::Unknown => {
+                    rows::unknown(entry, state.suggestions.get(&record.id), &self.emit)
+                }
+            };
+            self.manual.list.append(&row);
+            n += 1;
+        }
+        self.manual.meta.set_text(&plural("{n} app", "{n} apps", n));
+        self.manual.root.set_visible(n > 0);
+    }
+}
+
+/// "Checked just now", "Checked 5 min ago"… as whole phrases, so they
+/// translate.
+fn checked_ago(secs: u64) -> String {
+    let n = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
+    match secs {
+        0..=59 => gettext("Checked just now"),
+        60..=3_599 => plural("Checked {n} min ago", "Checked {n} min ago", n(secs / 60)),
+        3_600..=86_399 => plural(
+            "Checked {n} hour ago",
+            "Checked {n} hours ago",
+            n(secs / 3_600),
+        ),
+        _ => plural(
+            "Checked {n} day ago",
+            "Checked {n} days ago",
+            n(secs / 86_400),
+        ),
+    }
+}
+
+fn header() -> (adw::HeaderBar, gtk::Label, gtk::Button, gtk::Button) {
+    let bar = adw::HeaderBar::new();
+    bar.set_show_start_title_buttons(false);
+    bar.set_title_widget(Some(&hbox(0)));
+    let title = hbox(10);
+    title.set_margin_start(8);
+    title.append(&label(&gettext("Updates"), &["ox-title"]));
+    let checked = label("", &["ox-subtle", "ox-label"]);
+    title.append(&checked);
+    bar.pack_start(&title);
+
+    let check = gtk::Button::new();
+    let content = hbox(6);
+    content.append(&gtk::Image::from_icon_name("view-refresh-symbolic"));
+    content.append(&gtk::Label::new(Some(&gettext("Check now"))));
+    check.set_child(Some(&content));
+    check.add_css_class("ox-outline");
+    check.set_valign(gtk::Align::Center);
+    check.set_tooltip_text(Some(&gettext("Check for updates (Ctrl+U)")));
+
+    let all = gtk::Button::new();
+    let content = hbox(8);
+    content.append(&gtk::Label::new(Some(&gettext("Update all"))));
+    content.append(&label("0", &["ox-count"]));
+    all.set_child(Some(&content));
+    all.add_css_class("suggested-action");
+    all.set_valign(gtk::Align::Center);
+    all.set_visible(false);
+    bar.pack_end(&all);
+    bar.pack_end(&check);
+    (bar, checked, check, all)
+}
+
+fn section(title: &str) -> Section {
+    let root = vbox(10);
+    let head = hbox(8);
+    head.append(&label(title, &["ox-section-title"]));
+    let meta = label("", &["ox-subtle", "ox-label"]);
+    head.append(&meta);
+    root.append(&head);
+    let list = vbox(0);
+    list.add_css_class("ox-panel");
+    list.add_css_class("ox-update-list");
+    root.append(&list);
+    Section { root, meta, list }
+}
+
+fn clear(b: &gtk::Box) {
+    while let Some(c) = b.first_child() {
+        b.remove(&c);
+    }
+}

@@ -24,7 +24,8 @@ pub(super) fn versions(ctx: &Ctx) -> gtk::Widget {
     if let Some(next) = &ctx.entry.update {
         let install = small_button(&gettext("Install"));
         let emit = ctx.emit.clone();
-        install.connect_clicked(move |_| emit(DetailsAction::OpenUpdates));
+        let id = ctx.record.id.clone();
+        install.connect_clicked(move |_| emit(DetailsAction::Update(id.clone())));
         body.append(&row(
             next,
             &gettext("Available"),

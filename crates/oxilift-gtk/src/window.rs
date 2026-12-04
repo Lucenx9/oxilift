@@ -16,7 +16,10 @@ use crate::import_page::{ImportAction, ImportPage};
 use crate::library_page::{self, LibraryPage};
 use crate::sidebar::{Page, Sidebar, SidebarAction};
 use crate::theme::Styler;
+use crate::update_center::{Change, UpdateCenter};
+use crate::updates_page::{UpdatesAction, UpdatesPage};
 use crate::widgets::{self, label, vbox};
+use oxilift_core::config::UpdatePolicy;
 
 pub struct Ui {
     pub window: adw::ApplicationWindow,
@@ -29,25 +32,33 @@ pub struct Ui {
     library: Rc<LibraryPage>,
     details: Rc<DetailsPage>,
     import: Rc<ImportPage>,
+    center: Rc<UpdateCenter>,
+    updates: Rc<UpdatesPage>,
     reload_generation: std::cell::Cell<u64>,
 }
 
 impl Ui {
-    pub fn new(app: &adw::Application, backend: Rc<Backend>, styler: Rc<Styler>) -> Rc<Self> {
+    pub fn new(
+        app: &adw::Application,
+        backend: Rc<Backend>,
+        styler: Rc<Styler>,
+        center: Rc<UpdateCenter>,
+    ) -> Rc<Self> {
         Rc::new_cyclic(|weak: &std::rc::Weak<Ui>| {
             let library = LibraryPage::new(forward(weak, |ui, a| ui.on_library(a)));
             let sidebar = Sidebar::new(forward(weak, |ui, a| ui.on_sidebar(a)));
             let details =
                 DetailsPage::new(backend.clone(), forward(weak, |ui, a| ui.on_details(a)));
             let import = ImportPage::new(backend.clone(), forward(weak, |ui, a| ui.on_import(a)));
+            let updates = UpdatesPage::new(center.clone(), forward(weak, |ui, a| ui.on_updates(a)));
+            center.set_listener(forward(weak, |ui, c| ui.on_update_change(c)));
             let stack = gtk::Stack::new();
             stack.set_hexpand(true);
             stack.add_named(&library.widget(), Some("library"));
             stack.add_named(&details.widget(), Some("details"));
             stack.add_named(&import.widget(), Some("import"));
-            for (name, title) in [("updates", "Updates"), ("settings", "Settings")] {
-                stack.add_named(&placeholder(&gettext(title)), Some(name));
-            }
+            stack.add_named(&updates.widget(), Some("updates"));
+            stack.add_named(&placeholder(&gettext("Settings")), Some("settings"));
 
             let window = adw::ApplicationWindow::new(app);
             window.add_css_class("oxilift");
@@ -66,8 +77,6 @@ impl Ui {
             toasts.set_child(Some(&overlay));
             window.set_content(Some(&toasts));
 
-            add_breakpoints(&window, &sidebar, &library, &details);
-
             let ui = Self {
                 window,
                 backend,
@@ -78,8 +87,11 @@ impl Ui {
                 library,
                 details,
                 import,
+                center,
+                updates,
                 reload_generation: std::cell::Cell::new(0),
             };
+            ui.add_breakpoints();
             ui.install_drop(&overlay, weak.clone());
             ui.install_actions(weak.clone());
             let view = ui.backend.config.borrow().appearance.view;
@@ -91,6 +103,46 @@ impl Ui {
     pub fn present(self: &Rc<Self>) {
         self.window.present();
         self.reload();
+        self.watch_network();
+        self.schedule_checks();
+    }
+
+    /// Downloads wait on metered connections when Settings says so.
+    fn watch_network(&self) {
+        let monitor = gio::NetworkMonitor::default();
+        self.center.set_metered(monitor.is_network_metered());
+        let center = Rc::downgrade(&self.center);
+        monitor.connect_network_metered_notify(move |m| {
+            if let Some(c) = center.upgrade() {
+                c.set_metered(m.is_network_metered());
+            }
+        });
+    }
+
+    /// Checks shortly after start and then whenever the interval in
+    /// Settings has passed (looked at once a minute).
+    fn schedule_checks(self: &Rc<Self>) {
+        let tick = {
+            let weak = Rc::downgrade(self);
+            move || {
+                let Some(ui) = weak.upgrade() else {
+                    return glib::ControlFlow::Break;
+                };
+                let (interval, policy) = {
+                    let cfg = ui.backend.config.borrow();
+                    (cfg.updates.check, cfg.updates.policy)
+                };
+                if ui.center.due(interval, widgets::now()) {
+                    ui.center.check(policy != UpdatePolicy::Notify);
+                }
+                glib::ControlFlow::Continue
+            }
+        };
+        let first = tick.clone();
+        glib::timeout_add_seconds_local_once(5, move || {
+            first();
+        });
+        glib::timeout_add_seconds_local(60, tick);
     }
 
     pub fn toast(&self, text: &str) {
@@ -147,19 +199,34 @@ impl Ui {
         });
     }
 
+    /// Below 900 px: icon rail and compact library. Below 820 px: also a
+    /// single details column and no history pane. Only one breakpoint
+    /// applies at a time (the last matching one), so the narrow one repeats
+    /// the compact setters.
+    fn add_breakpoints(&self) {
+        let compact = breakpoint(900.0);
+        let narrow = breakpoint(820.0);
+        for bp in [&compact, &narrow] {
+            bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
+            bp.add_setter(&self.sidebar.rail, "visible", Some(&true.to_value()));
+            self.library.add_compact_setters(bp);
+        }
+        self.details.add_narrow_setters(&narrow);
+        self.updates.add_narrow_setters(&narrow);
+        self.window.add_breakpoint(compact);
+        self.window.add_breakpoint(narrow);
+    }
+
     fn apply_snapshot(&self, snap: &crate::backend::Snapshot) {
-        widgets::forget_icons();
+        widgets::set_icons(snap.icons.clone());
         self.library.set_snapshot(snap);
+        self.updates.set_entries(&snap.entries);
         self.refresh_details(snap);
         let backend = self.backend.clone();
         self.sidebar.set_snapshot(snap, move |p| backend.display(p));
         self.sidebar
             .set_storage(snap.storage.0, snap.storage.1, snap.disk);
-        self.library.set_footer(
-            &gettext("Not checked yet"),
-            "",
-            &self.backend.display(&self.backend.paths.apps_dir),
-        );
+        self.refresh_update_summary();
     }
 
     /// Keeps an open details page in step with the library; leaves it if
@@ -192,7 +259,10 @@ impl Ui {
             DetailsAction::Back => self.navigate(Page::Library),
             DetailsAction::Launch(entry) => self.launch(entry),
             DetailsAction::Remove(entry) => self.confirm_remove(entry),
-            DetailsAction::OpenUpdates => self.navigate(Page::Updates),
+            DetailsAction::Update(id) => {
+                self.center.update(&id);
+                self.navigate(Page::Updates);
+            }
             DetailsAction::Changed => self.reload(),
             DetailsAction::Toast(text) => self.toast(&text),
         }
@@ -246,7 +316,7 @@ impl Ui {
         use library_page::Action;
         match action {
             Action::Launch(entry) => self.launch(entry),
-            Action::Add => self.choose_files(),
+            Action::Add => self.choose_files(false),
             Action::Adopt(paths) => self.import(paths),
             Action::Reload => self.reload(),
             Action::ViewChanged(view) => {
@@ -255,7 +325,7 @@ impl Ui {
             }
             Action::Details(entry) => self.show_details(entry),
             Action::Remove(entry) => self.confirm_remove(entry),
-            Action::CheckUpdates => self.navigate(Page::Updates),
+            Action::CheckUpdates => self.check_updates(),
         }
     }
 
@@ -273,7 +343,8 @@ impl Ui {
         });
     }
 
-    pub fn choose_files(self: &Rc<Self>) {
+    /// `replace`: the chosen files take the place of the one under review.
+    pub fn choose_files(self: &Rc<Self>, replace: bool) {
         let filter = gtk::FileFilter::new();
         filter.set_name(Some(&gettext("AppImages")));
         filter.add_mime_type("application/vnd.appimage");
@@ -296,7 +367,11 @@ impl Ui {
                     .filter_map(|o| o.downcast::<gio::File>().ok())
                     .filter_map(|f| f.path())
                     .collect();
-                ui.import(paths);
+                if replace {
+                    ui.import.replace(paths);
+                } else {
+                    ui.import(paths);
+                }
             }
         });
     }
@@ -311,6 +386,84 @@ impl Ui {
         self.navigate(Page::Import);
     }
 
+    fn check_updates(&self) {
+        self.navigate(Page::Updates);
+        self.center.check(false);
+    }
+
+    fn on_updates(self: &Rc<Self>, action: UpdatesAction) {
+        match action {
+            UpdatesAction::Details(entry) => self.show_details(*entry),
+            UpdatesAction::UseSource { id, source } => {
+                let ui = self.clone();
+                glib::spawn_future_local(async move {
+                    let result = ui
+                        .backend
+                        .update_settings(&id, move |s| s.update_source = Some(source))
+                        .await;
+                    match result {
+                        Ok(_) => {
+                            ui.reload();
+                            ui.center.check(false);
+                        }
+                        Err(e) => {
+                            ui.toast(&fill("Couldn’t set the source: {}", &[&format!("{e:#}")]))
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    fn on_update_change(self: &Rc<Self>, change: Change) {
+        self.updates.on_change(&change);
+        match &change {
+            Change::Progress(_) => self.sidebar.set_queue(self.center.queue()),
+            Change::List => self.refresh_update_summary(),
+            Change::Installed(id) => {
+                let name = self.updates.name_of(id).unwrap_or_else(|| id.clone());
+                self.toast(&fill("{} updated", &[&name]));
+                self.refresh_update_summary();
+                self.reload();
+            }
+        }
+    }
+
+    /// Badge, library chips, footer and queue card from the update state.
+    fn refresh_update_summary(&self) {
+        let (versions, checked) = {
+            let state = self.center.state();
+            let checked = if state.checking {
+                gettext("Checking for updates…")
+            } else {
+                state.last_checked.map_or_else(
+                    || gettext("Not checked yet"),
+                    |t| {
+                        fill(
+                            "Checked {}",
+                            &[&widgets::relative_time(Some(t), widgets::now())],
+                        )
+                    },
+                )
+            };
+            (state.versions(), checked)
+        };
+        let n = versions.len();
+        self.sidebar.set_updates(n);
+        self.sidebar.set_queue(self.center.queue());
+        self.library.set_updates(versions);
+        let updates = if n > 0 {
+            plural("{n} update available", "{n} updates available", n)
+        } else {
+            String::new()
+        };
+        self.library.set_footer(
+            &checked,
+            &updates,
+            &self.backend.display(&self.backend.paths.apps_dir),
+        );
+    }
+
     fn on_import(self: &Rc<Self>, action: ImportAction) {
         match action {
             ImportAction::Step(step) => {
@@ -318,7 +471,7 @@ impl Ui {
                     self.sidebar.set_import_step(Some(step));
                 }
             }
-            ImportAction::ChooseFiles => self.choose_files(),
+            ImportAction::ChooseFiles { replace } => self.choose_files(replace),
             ImportAction::Close => self.navigate(Page::Library),
             ImportAction::Installed => self.reload(),
             ImportAction::Launch(entry) => self.launch(entry),
@@ -343,8 +496,8 @@ impl Ui {
             ui.navigate(Page::Library);
             ui.library.focus_search();
         });
-        add("import", |ui| ui.choose_files());
-        add("check-updates", |ui| ui.navigate(Page::Updates));
+        add("import", |ui| ui.choose_files(false));
+        add("check-updates", |ui| ui.check_updates());
         add("settings", |ui| ui.navigate(Page::Settings));
         add("reload", |ui| ui.reload());
     }
@@ -447,27 +600,6 @@ fn describe_drop(value: Option<&glib::Value>) -> String {
         }
         many => plural("{n} file", "{n} files", many.len()),
     }
-}
-
-/// Below 900 px: icon rail and compact library. Below 820 px: also a single
-/// details column. Only one breakpoint applies at a time (the last matching
-/// one), so the narrow one repeats the compact setters.
-fn add_breakpoints(
-    window: &adw::ApplicationWindow,
-    sidebar: &Sidebar,
-    library: &LibraryPage,
-    details: &DetailsPage,
-) {
-    let compact = breakpoint(900.0);
-    let narrow = breakpoint(820.0);
-    for bp in [&compact, &narrow] {
-        bp.add_setter(&sidebar.root, "visible", Some(&false.to_value()));
-        bp.add_setter(&sidebar.rail, "visible", Some(&true.to_value()));
-        library.add_compact_setters(bp);
-    }
-    details.add_narrow_setters(&narrow);
-    window.add_breakpoint(compact);
-    window.add_breakpoint(narrow);
 }
 
 fn breakpoint(max_width: f64) -> adw::Breakpoint {

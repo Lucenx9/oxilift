@@ -8,11 +8,13 @@
 mod install;
 mod record;
 mod removal;
+mod reviewed;
 
 use std::path::PathBuf;
 
 pub use record::{command_name, AppRecord, AppSettings, Integration, KeptVersion, LaunchOptions};
 pub use removal::{RemovalItem, RemovalKind, RemovalPlan};
+pub use reviewed::{stage, Review, Staged};
 
 use crate::appimage::{self, InspectError};
 use crate::paths::Paths;
@@ -36,6 +38,8 @@ pub enum LibraryError {
     Running(String),
     #[error("no kept version {version} of {id}")]
     NoSuchVersion { id: String, version: String },
+    #[error("{0} changed since it was reviewed; review it again")]
+    Changed(String),
     #[error(transparent)]
     Inspect(#[from] InspectError),
 }

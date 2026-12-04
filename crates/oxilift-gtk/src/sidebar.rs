@@ -35,6 +35,8 @@ pub struct Sidebar {
     /// Locations and update sources; swapped for `steps` while importing.
     browse: gtk::Box,
     steps: (gtk::Box, Vec<gtk::Box>),
+    queue: QueueCard,
+    on_updates: std::cell::Cell<bool>,
     locations: gtk::ListBox,
     sources: gtk::Box,
     storage_label: gtk::Label,
@@ -68,6 +70,8 @@ impl Sidebar {
         root.append(&browse);
         let steps = build_steps();
         root.append(&steps.0);
+        let queue = QueueCard::new();
+        root.append(&queue.root);
         let (footer, storage_label, storage_bar) = build_footer(&on_action);
         root.append(&footer);
 
@@ -81,6 +85,8 @@ impl Sidebar {
             rail_dot,
             browse,
             steps,
+            queue,
+            on_updates: std::cell::Cell::new(false),
             locations,
             sources,
             storage_label,
@@ -91,7 +97,20 @@ impl Sidebar {
         sidebar
     }
 
+    /// Download queue summary; shown on the Updates page while something
+    /// is downloading.
+    pub fn set_queue(&self, queue: Option<crate::update_center::Queue>) {
+        self.queue.set(queue);
+        self.queue
+            .root
+            .set_visible(self.on_updates.get() && queue.is_some());
+    }
+
     pub fn select(&self, page: Page) {
+        self.on_updates.set(page == Page::Updates);
+        self.queue
+            .root
+            .set_visible(page == Page::Updates && self.queue.has_jobs.get());
         match NAV.iter().position(|(p, _, _)| *p == page) {
             Some(i) => {
                 let row = i32::try_from(i).ok().and_then(|i| self.nav.row_at_index(i));
@@ -366,6 +385,72 @@ fn build_nav(on_action: &OnAction) -> Nav {
         list,
         library_count,
         updates_badge,
+    }
+}
+
+struct QueueCard {
+    root: gtk::Box,
+    count: gtk::Label,
+    bar: gtk::ProgressBar,
+    detail: gtk::Label,
+    has_jobs: std::cell::Cell<bool>,
+}
+
+impl QueueCard {
+    fn new() -> Self {
+        let root = vbox(6);
+        root.add_css_class("ox-queue-card");
+        root.set_visible(false);
+        root.append(&label(
+            &gettext("Download queue"),
+            &["ox-label", "ox-row-title"],
+        ));
+        let line = hbox(0);
+        let active = label(&gettext("Active"), &["ox-label", "ox-muted"]);
+        active.set_hexpand(true);
+        line.append(&active);
+        let count = label("", &["ox-mono-small", "ox-muted"]);
+        line.append(&count);
+        root.append(&line);
+        let bar = gtk::ProgressBar::new();
+        bar.add_css_class("ox-progress");
+        root.append(&bar);
+        let detail = label("", &["ox-mono-small", "ox-subtle"]);
+        detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        // Fills the card without widening the 216 px sidebar.
+        detail.set_max_width_chars(1);
+        root.append(&detail);
+        Self {
+            root,
+            count,
+            bar,
+            detail,
+            has_jobs: std::cell::Cell::new(false),
+        }
+    }
+
+    fn set(&self, queue: Option<crate::update_center::Queue>) {
+        self.has_jobs.set(queue.is_some());
+        let Some(q) = queue else {
+            return;
+        };
+        self.count.set_text(&fill(
+            "{} of {}",
+            &[&q.active.to_string(), &q.total.to_string()],
+        ));
+        let fraction = if q.size > 0 {
+            q.downloaded as f64 / q.size as f64
+        } else {
+            0.0
+        };
+        self.bar.set_fraction(fraction.clamp(0.0, 1.0));
+        let human = crate::widgets::human_size;
+        self.detail.set_text(&format!(
+            "{} / {} · {}/s",
+            human(q.downloaded),
+            human(q.size),
+            human(q.bytes_per_sec)
+        ));
     }
 }
 

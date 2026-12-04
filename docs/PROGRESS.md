@@ -80,3 +80,34 @@ From an external review of the GTK app (Milestones 3–4), all fixed:
 
 Verified in the running app: compact search filters and Delete in the field is ignored; turning off Krita's menu entry flips the hero chip to *Not integrated* and removes the `.desktop` file.
 
+### Review fixes for Milestone 5 (import)
+From an external review of the import flow (15 findings), all fixed:
+- Install takes exactly the reviewed bytes: a private copy (following a symlink) is checked against the shown SHA-256 before the library lock is taken, then installed; the user's file is removed after a Move only if it is still the same file (D29). Core tests cover a file swapped after review, a symlink moved, and a stale review.
+- A review no longer undoes later changes: it refuses if the installed app changed since, and only writes integration and menu name, keeping launch options and update source. Replacing an app always keeps one version, so the banner's rollback promise holds with *Keep versions* at 0.
+- Launching a managed app holds the library lock through the spawn, so an update can't replace an app in the instant it starts.
+- A failed install goes back to the same review with the choices made (Copy stays Copy); a changed file gets a fresh review with a translated explanation.
+- *Change file* keeps the current review until the chooser returns files, then reviews those in its place.
+- A quiet save in Details (a switch) no longer rebuilds the launch editor and its unsaved draft.
+- Off the GTK thread: glibc detection, free space, the done screen's running-app scan, and icon decoding (the library snapshot decodes icons in its worker).
+- Focus lands on *Install* (or *Cancel*) when the review appears, so Escape always reaches it; the full SHA-256 is shown, selectable.
+- Files that arrive while a result is on screen update *File k of m* and the *Next file*/*Import another* and *Skip*/*Close* labels.
+- Compact mode with an active search opens the search bar instead of hiding the query.
+- Config writes finish at shutdown; the write sequence advances only after a successful write.
+- The invalid update source message is translatable.
+
+## Milestone 6 — Updates UI ✅
+**Works** (checked in the running app against the demo `$HOME`, real network checks)
+- Updates page (`Updates.dc.html`): header with *Checked … ago*, *Check now* (also Ctrl+U) and *Update all n*; **Available** with version change (new version in copper), size and source, and per-job controls: Update → Queued (cancel) → Downloading with progress bar, amount, speed and time left (pause) → Paused (resume, cancel) → Verifying → Verified + Install → Staged note → Installed; Failed shows the reason and Retry. **Couldn’t check** lists check errors; **Not checked automatically** lists in-app updaters and apps with no source, with *Use GitHub* when a likely repo was found and *Set source…* (opens Details). **History** pane on the right (hidden below 820 px).
+- Sidebar: Updates badge, and a *Download queue* card while downloads run (on the Updates page).
+- Checks run 5 s after start and then whenever the interval in Settings is due; policy *Notify* only checks, the others queue downloads. Downloads pause on metered connections (GNetworkMonitor). Updates started by hand don't ask again; *Download and ask* waits on Install.
+- What the last check found survives a restart, minus apps that changed since (D30).
+- Details' *Update* buttons start the update and open the page.
+- Seen in the running app: real checks found FreeCAD 26.3 (GitHub) and Krita 5.3.5 (zsync); FreeCAD downloaded with live progress, speed, ETA and the queue card; Krita failed with *no published SHA-256 checksum* (the default policy) and landed in History; demo apps with fake sources show under *Couldn’t check*.
+
+**Stubbed / not yet wired**
+- Paused, Verifying, Verified/Install, Staged and Installed rows were not reached in the running app (that needs a full release download); the engine behind them is covered by core tests.
+- No *Restart app* button for a staged update: Oxilift can't stop another app, so the row explains that the update applies when the app quits (D30).
+- Settings (policy, interval, concurrency, delta) aren't editable yet; `UpdateCenter::set_config` is in place for Milestone 7. No desktop notifications yet (Milestone 7).
+- Check errors are the engine's English text; translating them is part of the gettext pass (Milestone 8).
+- *Update all* also retries failed updates.
+

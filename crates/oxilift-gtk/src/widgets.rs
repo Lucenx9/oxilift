@@ -53,19 +53,21 @@ thread_local! {
         std::cell::RefCell::default();
 }
 
-/// Decoded icons, so list rows don't re-read files on every bind.
+/// Icons decoded by the library snapshot, so rows never read files.
 fn cached_texture(path: &Path) -> Option<gtk::gdk::Texture> {
     if let Some(t) = TEXTURES.with(|c| c.borrow().get(path).cloned()) {
         return Some(t);
     }
+    // ponytail: a miss (an app installed since the last snapshot) reads its
+    // one small icon here; the next snapshot replaces the cache.
     let texture = gtk::gdk::Texture::from_filename(path).ok()?;
     TEXTURES.with(|c| c.borrow_mut().insert(path.to_path_buf(), texture.clone()));
     Some(texture)
 }
 
-/// Drops cached icons; call after the library changes (icons may be new).
-pub fn forget_icons() {
-    TEXTURES.with(|c| c.borrow_mut().clear());
+/// Replaces the icon cache with a snapshot's decoded icons.
+pub fn set_icons(icons: Vec<(std::path::PathBuf, gtk::gdk::Texture)>) {
+    TEXTURES.with(|c| *c.borrow_mut() = icons.into_iter().collect());
 }
 
 /// Same, from icon bytes read out of an AppImage (PNG or SVG).

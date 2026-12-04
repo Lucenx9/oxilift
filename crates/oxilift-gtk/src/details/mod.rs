@@ -27,7 +27,8 @@ pub enum DetailsAction {
     Back,
     Launch(Entry),
     Remove(Entry),
-    OpenUpdates,
+    /// Start this app's update and show the Updates page.
+    Update(String),
     /// Something changed on disk; the window reloads the library.
     Changed,
     Toast(String),
@@ -196,11 +197,13 @@ impl DetailsPage {
         bp.add_setter(&self.columns, "homogeneous", Some(&false.to_value()));
     }
 
-    /// Builds the page for `ctx`. `with_integration: false` leaves the
-    /// overview's integration card (and its focused switch) alone.
-    fn render(&self, ctx: &parts::Ctx, with_integration: bool) {
+    /// Builds the page for `ctx`. `full: false` (a quiet save) leaves the
+    /// controls the user may be in alone: the integration card with its
+    /// focused switch, and the launch editor with any unsaved draft.
+    fn render(&self, ctx: &parts::Ctx, full: bool) {
         fill_box(&self.hero, hero::hero(ctx));
-        if with_integration {
+        if full {
+            fill_box(&self.launch, [launch_tab::editor(ctx)]);
             fill_box(
                 &self.left,
                 [
@@ -222,7 +225,6 @@ impl DetailsPage {
             &self.versions,
             [versions::versions(ctx), versions::versions_note(ctx)],
         );
-        fill_box(&self.launch, [launch_tab::editor(ctx)]);
         fill_box(&self.files, [files::file(ctx), files::installed_files(ctx)]);
         let n = ctx.record.versions.len() + 1;
         if let Some((_, b)) = self.tab_buttons.iter().find(|(n, _)| *n == "versions") {

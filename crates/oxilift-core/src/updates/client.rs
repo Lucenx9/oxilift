@@ -15,7 +15,9 @@ pub enum Checksum {
     Sha1(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// An update found by a check. Serializable so a UI can keep what the
+/// last check found across restarts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Available {
     pub app_id: String,
     pub current_version: Option<String>,
@@ -26,6 +28,14 @@ pub struct Available {
     pub zsync_url: Option<String>,
     pub source_label: String,
     pub(super) installed: Box<InstalledIdentity>,
+}
+
+impl Available {
+    /// Whether this was found for the app as it is installed now (same
+    /// file, same update source).
+    pub fn still_applies(&self, app: &AppRecord) -> bool {
+        self.installed.validate(app).is_ok()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

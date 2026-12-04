@@ -27,7 +27,8 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
         update.add_css_class("suggested-action");
         update.set_valign(gtk::Align::Center);
         let emit = ctx.emit.clone();
-        update.connect_clicked(move |_| emit(DetailsAction::OpenUpdates));
+        let id = ctx.record.id.clone();
+        update.connect_clicked(move |_| emit(DetailsAction::Update(id.clone())));
         out.push(update.upcast());
     }
     out.push(more_menu(ctx));

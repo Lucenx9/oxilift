@@ -37,10 +37,7 @@ pub(super) fn checks(info: &AppImageInfo, host: &Host) -> Vec<Check> {
         system(info, host),
         check(
             Level::Info,
-            fill(
-                "SHA-256 {}… Compare it with the one the publisher lists.",
-                &[info.sha256.get(..12).unwrap_or(&info.sha256)],
-            ),
+            gettext("Compare the SHA-256 above with the one the publisher lists."),
         ),
         if info.signature.signed {
             check(

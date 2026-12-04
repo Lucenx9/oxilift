@@ -8,6 +8,7 @@ use gtk::{gio, glib};
 
 use crate::backend::Backend;
 use crate::theme::Styler;
+use crate::update_center::UpdateCenter;
 use crate::window::Ui;
 
 pub fn run() -> glib::ExitCode {
@@ -45,6 +46,13 @@ pub fn run() -> glib::ExitCode {
             }
         });
     }
+    // A settings change saved just before quitting must not be lost with
+    // the worker thread.
+    app.connect_shutdown(move |_| {
+        if let Some(ui) = ui.borrow().as_ref() {
+            ui.backend.flush_config();
+        }
+    });
     app.run()
 }
 
@@ -53,8 +61,15 @@ fn window(app: &adw::Application, slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>)
         return Some(ui.clone());
     }
     let styler = Styler::install();
-    let backend = match Backend::load() {
-        Ok(b) => Rc::new(b),
+    let loaded = Backend::load().and_then(|b| {
+        let center = {
+            let cfg = b.config.borrow();
+            UpdateCenter::new(&cfg, &b.paths, b.library.clone())?
+        };
+        Ok((Rc::new(b), center))
+    });
+    let (backend, center) = match loaded {
+        Ok(loaded) => loaded,
         Err(e) => {
             tracing::error!("{e:#}");
             let dialog =
@@ -70,7 +85,7 @@ fn window(app: &adw::Application, slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>)
         let cfg = backend.config.borrow();
         styler.apply(cfg.appearance.theme, cfg.appearance.accent);
     }
-    let ui = Ui::new(app, backend, styler);
+    let ui = Ui::new(app, backend, styler, center);
     *slot.borrow_mut() = Some(ui.clone());
     Some(ui)
 }

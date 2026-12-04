@@ -251,3 +251,17 @@ check:checked, radio:checked { background: @ox_accent; color: #FFFFFF; border-co
 .ox-import-status { background: transparent; }
 .ox-import-status image.icon { -gtk-icon-size: 48px; color: @ox_text_subtle; }
 .ox-import-status .title { font-size: 18px; }
+
+/* Updates (Updates.dc.html) */
+.ox-updates-main { padding: 18px 20px 24px 20px; }
+.ox-update-row { padding: 12px 14px; }
+.ox-update-row + .ox-update-row { border-top: 1px solid @ox_border; }
+.ox-row-title { font-weight: 500; }
+.ox-row-state { color: @ox_text; font-size: 12px; font-weight: 500; }
+.ox-new-version { color: @ox_accent_text; }
+.ox-update-note { margin-left: 44px; padding-top: 8px; border-top: 1px dashed @ox_border; }
+progressbar.ox-progress > trough { min-height: 4px; border-radius: 2px; background: alpha(@ox_text, 0.08); }
+progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2px; background: @ox_accent; }
+.ox-history { padding: 16px 18px; border-left: 1px solid @ox_border; background: @ox_bg_window; }
+.ox-history-item { padding: 8px 0; border-bottom: 1px solid @ox_border; }
+.ox-queue-card { margin: 18px 12px 0 12px; padding: 12px; border: 1px solid @ox_border; border-radius: 10px; background: @ox_surface; }
