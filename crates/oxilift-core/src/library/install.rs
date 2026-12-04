@@ -1,5 +1,6 @@
 //! Placement, integration, and rollback of an install attempt.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -74,7 +75,7 @@ impl Library {
             rollback_placement(info, &dest, opts.mode);
             restore_previous(replaced, kept.as_ref());
             if let Some(before) = desktop_before {
-                self.restore_integration(old.as_ref(), &record, &before);
+                before.restore(&self.paths, &record);
             }
             return Err(error);
         }
@@ -89,7 +90,7 @@ impl Library {
         idx: usize,
         record: &AppRecord,
         info: &AppImageInfo,
-        desktop_before: &mut Option<Vec<PathBuf>>,
+        desktop_before: &mut Option<DesktopBackup>,
     ) -> Result<()> {
         let metadata = MetadataBackup::take(self.paths.app_meta_dir(&record.id))
             .map_err(LibraryError::io("saving app metadata"))?;
@@ -105,7 +106,10 @@ impl Library {
             })
             .map_err(LibraryError::io("saving app metadata"))
             .and_then(|()| {
-                *desktop_before = Some(integration::desktop_artifacts(&self.paths, record));
+                *desktop_before = Some(
+                    DesktopBackup::take(&self.paths, record)
+                        .map_err(LibraryError::io("saving desktop integration"))?,
+                );
                 integration::apply(&self.paths, record)
                     .map_err(LibraryError::io(format!("integrating {}", record.name)))
             })
@@ -132,31 +136,6 @@ impl Library {
             }
         }
         result
-    }
-
-    fn restore_integration(
-        &self,
-        old: Option<&AppRecord>,
-        attempted: &AppRecord,
-        before: &[PathBuf],
-    ) {
-        if let Some(old) = old {
-            undo(
-                integration::apply(&self.paths, old),
-                "restoring previous integration",
-            );
-        } else {
-            for path in integration::desktop_artifacts(&self.paths, attempted)
-                .into_iter()
-                .filter(|path| !before.contains(path))
-            {
-                undo(
-                    fsutil::remove_file(&path),
-                    "removing uncommitted integration",
-                );
-            }
-            integration::refresh_caches(&self.paths);
-        }
     }
 
     fn keep_version(&self, old: &AppRecord, keep_path: bool) -> Result<KeptVersion> {
@@ -190,6 +169,64 @@ impl Library {
             &name
         };
         free_name(&self.paths.apps_dir, &info.path, name)
+    }
+}
+
+struct DesktopBackup(BTreeMap<PathBuf, SavedFile>);
+
+impl DesktopBackup {
+    fn take(paths: &crate::paths::Paths, app: &AppRecord) -> io::Result<Self> {
+        integration::desktop_artifacts(paths, app)
+            .into_iter()
+            .map(|path| SavedFile::read(&path).map(|file| (path, file)))
+            .collect::<io::Result<_>>()
+            .map(Self)
+    }
+
+    fn restore(self, paths: &crate::paths::Paths, app: &AppRecord) {
+        for path in integration::desktop_artifacts(paths, app)
+            .into_iter()
+            .filter(|path| !self.0.contains_key(path))
+        {
+            undo(
+                fsutil::remove_file(&path),
+                "removing uncommitted integration",
+            );
+        }
+        for (path, file) in self.0 {
+            undo(file.restore(&path), "restoring previous integration");
+        }
+        integration::refresh_caches(paths);
+    }
+}
+
+enum SavedFile {
+    Regular(Vec<u8>, std::fs::Permissions),
+    Symlink(PathBuf),
+}
+
+impl SavedFile {
+    fn read(path: &Path) -> io::Result<Self> {
+        let metadata = path.symlink_metadata()?;
+        if metadata.is_file() {
+            return Ok(Self::Regular(std::fs::read(path)?, metadata.permissions()));
+        }
+        if metadata.is_symlink() {
+            return Ok(Self::Symlink(path.read_link()?));
+        }
+        Err(io::Error::other(format!(
+            "{} is neither a file nor a symlink",
+            path.display()
+        )))
+    }
+
+    fn restore(self, path: &Path) -> io::Result<()> {
+        match self {
+            Self::Regular(bytes, permissions) => {
+                fsutil::write_atomic_with_permissions(path, &bytes, Some(permissions))
+            }
+            Self::Symlink(target) => fsutil::symlink_atomic(&target, path),
+        }
     }
 }
 
@@ -276,7 +313,7 @@ fn rollback_placement(info: &AppImageInfo, dest: &Path, mode: InstallMode) {
     if dest != info.path {
         let result = match mode {
             InstallMode::Move => fsutil::move_file(dest, &info.path),
-            InstallMode::Copy => fsutil::remove_path(dest),
+            InstallMode::Copy => fsutil::remove_file(dest),
             InstallMode::InPlace => return,
         };
         undo(result, "undoing AppImage placement");

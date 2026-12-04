@@ -33,7 +33,7 @@ pub fn store_metadata(
     }
     if let Some(icon) = icon {
         for ext in ["png", "svg"] {
-            fsutil::remove_path(&dir.join(format!("icon.{ext}")))?;
+            fsutil::remove_file(&dir.join(format!("icon.{ext}")))?;
         }
         fsutil::write_atomic(&dir.join(format!("icon.{}", icon.extension())), &icon.bytes)?;
     }
@@ -69,14 +69,14 @@ pub fn apply(paths: &Paths, app: &AppRecord) -> io::Result<()> {
         let entry = desktop_entry(paths, app, &launcher, icon_name.as_deref());
         fsutil::write_atomic(&desktop, entry.to_string().as_bytes())?;
     } else {
-        fsutil::remove_path(&desktop)?;
+        fsutil::remove_file(&desktop)?;
     }
 
     let link = paths.bin_dir.join(app.command_name());
     if wanted.add_to_path {
         link_command(&launcher, &link)?;
     } else if points_to(&link, &launcher) {
-        fsutil::remove_path(&link)?;
+        fsutil::remove_file(&link)?;
     }
     refresh_caches(paths);
     Ok(())
@@ -281,14 +281,14 @@ fn icon_files(paths: &Paths, id: &str) -> Vec<PathBuf> {
     };
     dirs.flatten()
         .flat_map(|d| ["png", "svg"].map(|ext| d.path().join("apps").join(format!("{name}.{ext}"))))
-        .filter(|p| p.exists())
+        .filter(|p| p.symlink_metadata().is_ok())
         .collect()
 }
 
 fn remove_icons(paths: &Paths, id: &str) -> io::Result<()> {
     icon_files(paths, id)
         .iter()
-        .try_for_each(|p| fsutil::remove_path(p))
+        .try_for_each(|p| fsutil::remove_file(p))
 }
 
 fn points_to(link: &Path, target: &Path) -> bool {

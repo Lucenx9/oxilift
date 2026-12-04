@@ -397,10 +397,7 @@ impl UpdateCenter {
         if !new.is_empty() {
             self.notify(Change::Found(new));
         }
-        let check_again = !self.retry.borrow().is_empty();
-        if check_again {
-            self.check();
-        }
+        self.check_for_retries();
     }
 
     /// Starts downloading what was found for `id`; false if nothing was
@@ -426,6 +423,11 @@ impl UpdateCenter {
     /// Downloads and installs one update now (the user asked: no second
     /// confirmation). Retrying a failed or recovered job checks again first.
     pub fn update(&self, id: &str) {
+        self.request_update(id);
+        self.check_for_retries();
+    }
+
+    fn request_update(&self, id: &str) {
         if self.updater.approve(id) {
             return;
         }
@@ -439,6 +441,12 @@ impl UpdateCenter {
             self.enqueue_requested(id);
         } else {
             self.retry.borrow_mut().insert(id.to_owned());
+        }
+    }
+
+    fn check_for_retries(&self) {
+        let pending = !self.retry.borrow().is_empty();
+        if pending {
             self.check();
         }
     }
@@ -452,8 +460,9 @@ impl UpdateCenter {
     pub fn update_all(&self) {
         let ids = self.state.borrow().idle();
         for id in ids {
-            self.update(&id);
+            self.request_update(&id);
         }
+        self.check_for_retries();
     }
 
     pub fn pause(&self, id: &str) {
@@ -846,6 +855,37 @@ mod tests {
         assert!(state.idle().is_empty());
         state.record(found(), 2, &HashSet::new());
         assert_eq!(state.idle(), ["example"]);
+    }
+
+    #[test]
+    fn update_all_collects_failed_jobs_before_starting_the_check() {
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let root = tempfile::tempdir().unwrap();
+                let paths = Paths::under(root.path());
+                let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
+                let center = UpdateCenter::new(&Config::default(), &paths, library).unwrap();
+                for id in ["first", "second"] {
+                    center.state.borrow_mut().pending.insert(
+                        id.into(),
+                        Pending {
+                            available: Some(example_update()),
+                            job: Some(JobState::Failed("download failed".into())),
+                            ..Pending::default()
+                        },
+                    );
+                }
+
+                center.update_all();
+
+                assert!(center.state.borrow().checking);
+                assert!(
+                    center.retry.borrow().is_empty(),
+                    "both requests joined the current check"
+                );
+            })
+            .unwrap();
     }
 
     #[test]

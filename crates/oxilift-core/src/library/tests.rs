@@ -752,6 +752,29 @@ fn adopting_an_alias_keeps_the_file_it_points_to() {
 }
 
 #[test]
+fn failed_first_install_restores_overwritten_desktop_artifacts() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let desktop = env.paths.desktop_file(&info.app_id);
+    let launcher = env.paths.launcher(&info.app_id);
+    let icon_dir = env.paths.hicolor_dir().join("16x16/apps");
+    let icon = icon_dir.join(format!("oxilift-{}.png", info.app_id));
+    std::fs::create_dir_all(&icon_dir).unwrap();
+    std::fs::write(&icon, b"old icon").unwrap();
+    crate::fsutil::write_atomic(&desktop, b"old desktop entry").unwrap();
+    let original_target = PathBuf::from("Old.AppImage");
+    crate::fsutil::symlink_atomic(&original_target, &launcher).unwrap();
+    std::fs::create_dir_all(env.paths.library_file()).unwrap();
+
+    lib.install(&info, &InstallOptions::default()).unwrap_err();
+
+    assert_eq!(std::fs::read(&desktop).unwrap(), b"old desktop entry");
+    assert_eq!(std::fs::read(&icon).unwrap(), b"old icon");
+    assert_eq!(launcher.read_link().unwrap(), original_target);
+}
+
+#[test]
 fn failed_first_install_preserves_an_existing_icon_for_an_iconless_image() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
