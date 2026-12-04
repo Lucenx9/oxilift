@@ -185,7 +185,9 @@ pub fn inspect(path: &Path) -> Result<AppImageInfo, InspectError> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     let rt = runtime::read(&mut file, size)?;
-    let sha256 = sha256_file(path)?;
+    // The digest comes from the same open file as everything else, so a
+    // file replaced at `path` meanwhile can't mix with these facts.
+    let sha256 = sha256_at(&file)?;
 
     let payload = match rt.kind {
         AppImageKind::Type2 => payload::read(file, rt.payload_offset)?,
@@ -273,15 +275,23 @@ fn assemble(
 
 /// Lowercase hex SHA-256 of a file, streamed.
 pub fn sha256_file(path: &Path) -> io::Result<String> {
-    let mut file = File::open(path)?;
+    sha256_at(&File::open(path)?)
+}
+
+/// Hashes a whole open file with positional reads (its offset is left
+/// alone for other readers).
+fn sha256_at(file: &File) -> io::Result<String> {
+    use std::os::unix::fs::FileExt;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
+    let mut at = 0u64;
     loop {
-        let n = file.read(&mut buf)?;
+        let n = file.read_at(&mut buf, at)?;
         if n == 0 {
             break;
         }
         hasher.update(&buf[..n]);
+        at += n as u64;
     }
     Ok(hex::encode(hasher.finalize()))
 }

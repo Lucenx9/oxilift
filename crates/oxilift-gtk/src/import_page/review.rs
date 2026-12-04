@@ -50,7 +50,7 @@ pub(super) fn view(
     let same_file = existing.is_some_and(|r| r.sha256 == info.sha256);
 
     let left = vbox(14);
-    left.append(&file_card(info, handlers));
+    left.append(&file_card(info, subject.inspected.icon.clone(), handlers));
     left.append(&checklist(&checks));
     let right = vbox(14);
     if let Some(record) = existing {
@@ -95,16 +95,16 @@ pub(super) fn view(
     (page.upcast(), primary)
 }
 
-fn file_card(info: &AppImageInfo, handlers: &Handlers) -> gtk::Widget {
+fn file_card(
+    info: &AppImageInfo,
+    icon: Option<gtk::gdk::Texture>,
+    handlers: &Handlers,
+) -> gtk::Widget {
     let card = vbox(0);
     card.add_css_class("ox-panel");
     let head = hbox(12);
     head.add_css_class("ox-file-head");
-    head.append(&widgets::app_tile_bytes(
-        &info.name,
-        info.icon.as_ref().map(|i| i.bytes.as_slice()),
-        48,
-    ));
+    head.append(&widgets::app_tile_texture(&info.name, icon, 48));
     let names = vbox(2);
     names.set_valign(gtk::Align::Center);
     names.set_hexpand(true);

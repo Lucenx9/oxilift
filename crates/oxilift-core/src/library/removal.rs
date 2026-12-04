@@ -29,6 +29,9 @@ pub struct RemovalItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovalPlan {
     pub id: String,
+    /// SHA-256 of the app the plan was made for: an update since then
+    /// makes the plan stale.
+    pub sha256: String,
     pub items: Vec<RemovalItem>,
 }
 
@@ -72,6 +75,7 @@ impl RemovalPlan {
         );
         Self {
             id: app.id.clone(),
+            sha256: app.sha256.clone(),
             items,
         }
     }

@@ -203,7 +203,16 @@ lock. It refuses when the installed app's SHA-256 differs from the one the
 review compared against, and changes only what the review shows
 (integration, menu name), so edits made in Details meanwhile survive.
 Replacing an app keeps at least one version, as the review promises. After
-a Move, the user's original is deleted only if it is still the same inode.
+a Move, the user's original is deleted only if it is still the same inode and
+still holds the reviewed bytes, and only after the lock is released.
+
+The review records the installed app as it saw it (file SHA-256, integration,
+menu name); any difference at install time means *review again*. A removal
+plan is checked against the app's SHA-256 the same way.
+
+Not covered: a file already in the apps folder is managed in place, so a
+rewrite of it between staging and install isn't caught; and the installed
+file being replaced isn't re-hashed first (its record is trusted).
 
 ## D30 — Updates UI: persisted finds, no restart button
 The last check's results (found updates and errors) are saved next to its

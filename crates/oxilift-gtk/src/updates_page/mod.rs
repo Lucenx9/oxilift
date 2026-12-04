@@ -106,7 +106,7 @@ impl UpdatesPage {
         let weak = Rc::downgrade(self);
         self.check_button.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
-                p.center.check(false);
+                p.center.check();
             }
         });
         let weak = Rc::downgrade(self);
@@ -203,9 +203,7 @@ impl UpdatesPage {
             self.rows.borrow_mut().insert(id.clone(), live);
         }
         let n = self.rows.borrow().len();
-        let mut meta = if n == 0 {
-            gettext("Everything is up to date")
-        } else {
+        let mut meta = if n > 0 {
             fill(
                 "{} · {}",
                 &[
@@ -213,6 +211,12 @@ impl UpdatesPage {
                     &widgets::human_size(size),
                 ],
             )
+        } else if state.last_checked.is_none() {
+            gettext("Not checked yet")
+        } else if state.all_checked() {
+            gettext("Everything is up to date")
+        } else {
+            gettext("No updates found")
         };
         if saved > 0 {
             meta.push_str(&fill(

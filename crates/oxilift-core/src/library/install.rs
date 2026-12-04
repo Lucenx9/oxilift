@@ -212,7 +212,12 @@ fn place_move(from: &Path, to: &Path) -> io::Result<()> {
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    match std::fs::rename(from, to) {
+    // A hard link never replaces an existing file, unlike rename: a file
+    // that appeared at `to` since its name was chosen is left alone.
+    match std::fs::hard_link(from, to) {
+        Ok(()) => std::fs::remove_file(from).inspect_err(|_| {
+            undo(std::fs::remove_file(to), "undoing placement");
+        }),
         Err(error) if error.raw_os_error() == Some(18) => {
             place_copy(from, to)?;
             std::fs::remove_file(from).inspect_err(|_| {
@@ -222,7 +227,9 @@ fn place_move(from: &Path, to: &Path) -> io::Result<()> {
                 );
             })
         }
-        result => result,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
+        // Filesystems without hard links (FAT, some FUSE): rename.
+        Err(_) => std::fs::rename(from, to),
     }
 }
 

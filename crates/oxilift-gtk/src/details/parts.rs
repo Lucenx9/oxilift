@@ -28,7 +28,7 @@ impl Ctx {
     }
 
     pub fn fail(&self, what: &str, e: &anyhow::Error) {
-        self.toast(fill("{}: {}", &[what, &format!("{e:#}")]));
+        self.toast(fill("{}: {}", &[what, &crate::widgets::error_text(e)]));
     }
 
     pub fn display(&self, path: &std::path::Path) -> String {

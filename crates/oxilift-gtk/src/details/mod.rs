@@ -119,6 +119,15 @@ impl DetailsPage {
             .and_then(|e| e.id().map(str::to_owned))
     }
 
+    /// The update offered for the app on screen changed (a check finished).
+    pub fn set_update(&self, update: Option<String>) {
+        let shown = self.shown.borrow().clone();
+        if let Some(mut entry) = shown {
+            entry.update = update;
+            self.show(entry);
+        }
+    }
+
     /// Shows `entry` (a managed app). Re-renders only when what is on screen
     /// would change, so a toggled switch keeps keyboard focus.
     pub fn show(&self, entry: Entry) {

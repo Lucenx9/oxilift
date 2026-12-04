@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 pub use record::{command_name, AppRecord, AppSettings, Integration, KeptVersion, LaunchOptions};
 pub use removal::{RemovalItem, RemovalKind, RemovalPlan};
-pub use reviewed::{stage, Review, Staged};
+pub use reviewed::{stage, Leftover, Review, Seen, Staged};
 
 use crate::appimage::{self, InspectError};
 use crate::paths::Paths;
@@ -209,6 +209,9 @@ impl Library {
     pub fn remove(&mut self, plan: &RemovalPlan) -> Result<u64> {
         let idx = self.index(&plan.id)?;
         let app = &self.apps[idx];
+        if app.sha256 != plan.sha256 {
+            return Err(LibraryError::Changed(app.name.clone()));
+        }
         if launcher::is_running(&app.path) {
             return Err(LibraryError::Running(app.name.clone()));
         }

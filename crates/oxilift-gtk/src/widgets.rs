@@ -53,16 +53,15 @@ thread_local! {
         std::cell::RefCell::default();
 }
 
-/// Icons decoded by the library snapshot, so rows never read files.
+/// Icons decoded off the GTK thread (library snapshot, install), so rows
+/// never read files. A miss shows the monogram until the next snapshot.
 fn cached_texture(path: &Path) -> Option<gtk::gdk::Texture> {
-    if let Some(t) = TEXTURES.with(|c| c.borrow().get(path).cloned()) {
-        return Some(t);
-    }
-    // ponytail: a miss (an app installed since the last snapshot) reads its
-    // one small icon here; the next snapshot replaces the cache.
-    let texture = gtk::gdk::Texture::from_filename(path).ok()?;
-    TEXTURES.with(|c| c.borrow_mut().insert(path.to_path_buf(), texture.clone()));
-    Some(texture)
+    TEXTURES.with(|c| c.borrow().get(path).cloned())
+}
+
+/// Adds one decoded icon (an app just installed) to the cache.
+pub fn remember_icon(path: std::path::PathBuf, texture: gtk::gdk::Texture) {
+    TEXTURES.with(|c| c.borrow_mut().insert(path, texture));
 }
 
 /// Replaces the icon cache with a snapshot's decoded icons.
@@ -70,10 +69,8 @@ pub fn set_icons(icons: Vec<(std::path::PathBuf, gtk::gdk::Texture)>) {
     TEXTURES.with(|c| *c.borrow_mut() = icons.into_iter().collect());
 }
 
-/// Same, from icon bytes read out of an AppImage (PNG or SVG).
-pub fn app_tile_bytes(name: &str, bytes: Option<&[u8]>, size: i32) -> gtk::Widget {
-    let texture =
-        bytes.and_then(|b| gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from(b)).ok());
+/// Same, from an already decoded icon.
+pub fn app_tile_texture(name: &str, texture: Option<gtk::gdk::Texture>, size: i32) -> gtk::Widget {
     tile(name, texture, size)
 }
 
@@ -234,6 +231,20 @@ pub fn now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// An error for a toast: library errors the user can act on in their
+/// language, anything else as its chain.
+pub fn error_text(e: &anyhow::Error) -> String {
+    use oxilift_core::library::LibraryError;
+    match e.downcast_ref::<LibraryError>() {
+        Some(LibraryError::Running(name)) => fill("Quit {} first, then try again.", &[name]),
+        Some(LibraryError::Changed(name)) => fill(
+            "{} changed since you looked at it. Have a look again.",
+            &[name],
+        ),
+        _ => format!("{e:#}"),
+    }
 }
 
 #[cfg(test)]

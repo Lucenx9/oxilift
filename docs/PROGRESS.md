@@ -107,7 +107,6 @@ From an external review of the import flow (15 findings), all fixed:
 **Stubbed / not yet wired**
 - Paused, Verifying, Verified/Install, Staged and Installed rows were not reached in the running app (that needs a full release download); the engine behind them is covered by core tests.
 - No *Restart app* button for a staged update: Oxilift can't stop another app, so the row explains that the update applies when the app quits (D30).
-- Settings (policy, interval, concurrency, delta) aren't editable yet; `UpdateCenter::set_config` is in place for Milestone 7. No desktop notifications yet (Milestone 7).
 - Check errors are the engine's English text; translating them is part of the gettext pass (Milestone 8).
 - *Update all* also retries failed updates.
 
@@ -121,9 +120,30 @@ From an external review of the import flow (15 findings), all fixed:
 - Core: `Library::set_apps_dir` (test).
 
 **Stubbed / not yet verified**
-- Desktop notifications weren't seen: the screenshot session has no notification server. The toast path and the triggers were exercised only through code paths that also run for toasts.
+- Desktop notifications weren't seen: the screenshot session has no notification server. The update-event toasts (found, installed, failed) weren't seen either; only the code is in place.
 - *Open .AppImage files with Oxilift* needs Oxilift's desktop entry installed (packaging, Milestone 8); from a build folder it explains that instead.
 - *Change…* (folder), *Add…* (watch folder), *Export report* and *Open* use the file chooser/launcher portals and weren't clicked in the headless session.
 - Run once starts the file directly; it isn't added to the library.
-- An external review of Milestone 6 (22 findings) is being addressed in the next commit.
+- An external review of Milestone 6 (22 findings) is addressed below.
+
+### Review fixes for Milestone 6
+**Fixed** (core tests where noted; the GTK parts build and the Updates page was re-checked in the running app)
+- Reviewed installs (D29): the inspected bytes are hashed from the same open file; the review records the installed app's file *and* integration/menu name (`Seen`), so a change made in Details meanwhile makes it stale (test); a Move deletes the original only if it still has the reviewed bytes (test: a rewrite after staging keeps it); placing a file never overwrites an existing one (hard link, then unlink); a removal plan is refused once the app changed (test).
+- *Update*/*Retry*: an app is marked "don't ask again" only when a job really started; retrying a job recovered after a restart (which doesn't know its source) runs a check first.
+- A check no longer overwrites what an in-flight job is downloading, and drops finds for apps updated while it ran.
+- *Check now* and Ctrl+U follow the update policy, like scheduled checks.
+- The shutdown config write happens only after a change; a config that doesn't parse is kept as `config.toml.broken` instead of being overwritten with defaults.
+- Rows say *Verified* only with a published checksum (*Not verified* otherwise, *Downloaded* for a recovered job).
+- History is copied out of the updater without waiting on its disk write; it shows newest first (it was reversed).
+- The review screen's icon is decoded on the worker; an installed app's icon is decoded there too and cached; rows never decode on the GTK thread (a miss shows the monogram).
+- "App is running" errors read *Quit {name} first, then try again.* (translatable).
+- Updates whose source names no version still count (badge, chips, *Update all*); Details' *Update* button follows the latest check.
+- The last check is saved atomically. Progress, time left and the queue total count bytes reused by delta updates (test); queue speed counts only running downloads.
+- An empty Available section says *Not checked yet*, *No updates found* (some apps couldn't be checked) or *Everything is up to date*.
+- GitHub lookups that found nothing aren't repeated within a session.
+
+**Known limits** (D29)
+- A file managed in place is re-checked when staged, but a rewrite between staging and install isn't caught.
+- The installed app file's integrity isn't re-verified before replacing it.
+- A possible keyboard-focus loss when a row re-renders (reported as plausible) wasn't reproduced; left as is.
 

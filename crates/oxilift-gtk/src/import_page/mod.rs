@@ -12,7 +12,7 @@ use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use oxilift_core::library::{InstallMode, Integration, LibraryError, Review};
+use oxilift_core::library::{InstallMode, Integration, LibraryError, Review, Seen};
 
 use crate::backend::{Backend, Entry, Inspected};
 use crate::i18n::{fill, gettext};
@@ -187,7 +187,7 @@ impl ImportPage {
         };
         let review = Review {
             sha256: info.sha256.clone(),
-            installed_sha256: existing.map(|r| r.sha256.clone()),
+            installed: existing.map(Seen::of),
             integration,
             menu_name,
             mode,
@@ -340,12 +340,12 @@ impl ImportPage {
         let weak = self.weak.clone();
         let p = path.clone();
         let sha256 = inspected.info.sha256.clone();
-        let installed_sha256 = inspected.existing.as_ref().map(|r| r.sha256.clone());
+        let installed = inspected.existing.as_ref().map(Seen::of);
         let handlers = review::Handlers {
             install: Rc::new(move |choice: review::Reviewed| {
                 let review = Review {
                     sha256: sha256.clone(),
-                    installed_sha256: installed_sha256.clone(),
+                    installed: installed.clone(),
                     integration: choice.integration,
                     menu_name: choice.menu_name,
                     mode: choice.mode,
@@ -407,7 +407,7 @@ impl ImportPage {
                     let why = if changed {
                         gettext("it changed since you reviewed it. Review it again.")
                     } else {
-                        format!("{e:#}")
+                        crate::widgets::error_text(&e)
                     };
                     (page.emit)(ImportAction::Toast(fill(
                         "Couldn’t install {}: {}",

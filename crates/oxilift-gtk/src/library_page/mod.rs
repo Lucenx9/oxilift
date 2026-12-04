@@ -207,7 +207,6 @@ impl LibraryPage {
     }
 
     /// Newer versions found by the update checker, by app id.
-    #[allow(dead_code)] // wired by the Updates screen (Milestone 6)
     pub fn set_updates(&self, updates: HashMap<String, String>) {
         *self.updates.borrow_mut() = updates;
         let entries: Vec<Entry> = (0..self.store.n_items())

@@ -6,7 +6,13 @@
 //! a symlink, and checks the copy against the reviewed digest without
 //! holding the library lock. [`Library::install_reviewed`] then installs
 //! that copy, after checking that the installed app is still the one the
-//! review compared against.
+//! review compared against. After a Move, the user's original is removed
+//! by [`Leftover::remove`], outside the lock, and only if it still holds
+//! the reviewed bytes.
+//!
+//! A file already in the apps folder is managed in place: it is
+//! re-checked at staging, but a rewrite of that same file between staging
+//! and install isn't caught (D29).
 
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -20,8 +26,8 @@ use crate::paths::Paths;
 pub struct Review {
     /// SHA-256 of the file as shown.
     pub sha256: String,
-    /// SHA-256 of the installed app with the same id, when there was one.
-    pub installed_sha256: Option<String>,
+    /// The installed app with the same id as the review saw it, if any.
+    pub installed: Option<Seen>,
     pub integration: Integration,
     /// Menu entry name, when it differs from the app's own.
     pub menu_name: Option<String>,
@@ -29,16 +35,49 @@ pub struct Review {
     pub mode: InstallMode,
 }
 
+/// The installed app as the review screen showed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub sha256: String,
+    pub integration: Integration,
+    pub menu_name: Option<String>,
+}
+
+impl Seen {
+    pub fn of(record: &AppRecord) -> Self {
+        Self {
+            sha256: record.sha256.clone(),
+            integration: record.settings.integration,
+            menu_name: record.settings.menu_name.clone(),
+        }
+    }
+}
+
 /// A reviewed file ready to install: a verified private copy, or the file
-/// itself when it is managed in place.
+/// itself when it is managed in place. Carries the review it was checked
+/// against.
 #[derive(Debug)]
 pub struct Staged {
     info: AppImageInfo,
-    source: PathBuf,
-    /// (device, inode) of the source path itself, to delete it after a Move
-    /// only if it is still the same file.
-    source_id: Option<(u64, u64)>,
+    review: Review,
+    source: Source,
     _dir: Option<tempfile::TempDir>,
+}
+
+/// The user's file and its identity when it was staged.
+#[derive(Debug)]
+struct Source {
+    path: PathBuf,
+    /// (device, inode) of the path itself (a symlink is not followed).
+    id: Option<(u64, u64)>,
+}
+
+/// The user's original after a Move, to delete once the install is done.
+#[derive(Debug)]
+#[must_use = "call remove() after releasing the library lock"]
+pub struct Leftover {
+    source: Source,
+    sha256: String,
 }
 
 fn changed(path: &Path) -> LibraryError {
@@ -47,19 +86,23 @@ fn changed(path: &Path) -> LibraryError {
 
 /// Copies (or, for InPlace, re-reads) `source` and checks it against the
 /// review. Doesn't touch the library, so call it without holding its lock.
-pub fn stage(paths: &Paths, source: &Path, review: &Review) -> Result<Staged> {
-    let source_id = std::fs::symlink_metadata(source)
+pub fn stage(paths: &Paths, source: &Path, review: Review) -> Result<Staged> {
+    let id = std::fs::symlink_metadata(source)
         .ok()
         .map(|m| (m.dev(), m.ino()));
+    let source = Source {
+        path: source.to_path_buf(),
+        id,
+    };
     if review.mode == InstallMode::InPlace {
-        let info = appimage::inspect(source)?;
+        let info = appimage::inspect(&source.path)?;
         if info.sha256 != review.sha256 {
-            return Err(changed(source));
+            return Err(changed(&source.path));
         }
         return Ok(Staged {
             info,
-            source: source.to_path_buf(),
-            source_id,
+            review,
+            source,
             _dir: None,
         });
     }
@@ -70,40 +113,50 @@ pub fn stage(paths: &Paths, source: &Path, review: &Review) -> Result<Staged> {
         .tempdir_in(&parent)
         .map_err(LibraryError::io("preparing the import"))?;
     let name = source
+        .path
         .file_name()
         .unwrap_or(std::ffi::OsStr::new("app.AppImage"));
     let copy = dir.path().join(name);
     // `copy` follows a symlink: the target's bytes are what gets installed.
-    std::fs::copy(source, &copy)
-        .map_err(LibraryError::io(format!("reading {}", source.display())))?;
+    std::fs::copy(&source.path, &copy).map_err(LibraryError::io(format!(
+        "reading {}",
+        source.path.display()
+    )))?;
     let info = appimage::inspect(&copy)?;
     if info.sha256 != review.sha256 {
-        return Err(changed(source));
+        return Err(changed(&source.path));
     }
     Ok(Staged {
         info,
-        source: source.to_path_buf(),
-        source_id,
+        review,
+        source,
         _dir: Some(dir),
     })
 }
 
 impl Library {
     /// Installs a [`stage`]d file with the reviewed choices. Refuses if the
-    /// installed app changed since the review. Settings the review doesn't
-    /// show (launch options, update source) are kept from the current
-    /// record. Replacing an app keeps the previous version (at least one),
-    /// as the review promised.
+    /// installed app (its file or its integration) changed since the
+    /// review. Settings the review doesn't show (launch options, update
+    /// source) are kept from the current record. Replacing an app keeps
+    /// the previous version (at least one), as the review promised.
+    ///
+    /// After a Move, also returns the user's original to remove.
     pub fn install_reviewed(
         &mut self,
         staged: Staged,
-        review: &Review,
         keep_versions: u32,
-    ) -> Result<AppRecord> {
-        let current = self.get(&staged.info.app_id).cloned();
-        if current.as_ref().map(|r| &r.sha256) != review.installed_sha256.as_ref() {
+    ) -> Result<(AppRecord, Option<Leftover>)> {
+        let Staged {
+            info,
+            review,
+            source,
+            _dir,
+        } = staged;
+        let current = self.get(&info.app_id).cloned();
+        if current.as_ref().map(Seen::of) != review.installed {
             return Err(LibraryError::Changed(
-                current.map_or_else(|| staged.info.app_id.clone(), |r| r.name),
+                current.map_or_else(|| info.app_id.clone(), |r| r.name),
             ));
         }
         let mut settings = current
@@ -113,7 +166,8 @@ impl Library {
         settings.integration = review.integration;
         settings.menu_name.clone_from(&review.menu_name);
         let opts = InstallOptions {
-            // The private copy is ours to move; the user's file is handled below.
+            // The private copy is ours to move; the user's file is handled
+            // by the Leftover.
             mode: if review.mode == InstallMode::InPlace {
                 InstallMode::InPlace
             } else {
@@ -127,21 +181,35 @@ impl Library {
             },
         };
         let record = self
-            .install_with_retention(&staged.info, &opts, current.is_some())?
+            .install_with_retention(&info, &opts, current.is_some())?
             .clone();
-        if review.mode == InstallMode::Move {
-            remove_if_unchanged(&staged.source, staged.source_id);
-        }
-        Ok(record)
+        let leftover = (review.mode == InstallMode::Move).then_some(Leftover {
+            source,
+            sha256: review.sha256,
+        });
+        Ok((record, leftover))
     }
 }
 
-/// Deletes the user's original after a Move, unless it was replaced since.
-fn remove_if_unchanged(path: &Path, id: Option<(u64, u64)>) {
-    let now = std::fs::symlink_metadata(path)
-        .ok()
-        .map(|m| (m.dev(), m.ino()));
-    if now.is_some() && now == id {
+impl Leftover {
+    /// Deletes the user's original, unless it was replaced or rewritten
+    /// since the review (then it is kept). Reads the whole file.
+    pub fn remove(self) {
+        let path = &self.source.path;
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            return;
+        };
+        if Some((meta.dev(), meta.ino())) != self.source.id {
+            return;
+        }
+        // For a symlink the target was copied: the link itself is what the
+        // user moved. A file must still hold the reviewed bytes.
+        if !meta.file_type().is_symlink()
+            && appimage::sha256_file(path).ok().as_ref() != Some(&self.sha256)
+        {
+            tracing::info!("{} changed after the review; keeping it", path.display());
+            return;
+        }
         if let Err(e) = std::fs::remove_file(path) {
             tracing::warn!("couldn't remove {} after moving it: {e}", path.display());
         }

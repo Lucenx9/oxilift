@@ -40,7 +40,7 @@ pub(super) fn show(
         return;
     }
     let now = widgets::now();
-    for h in history.iter().rev().take(SHOWN) {
+    for h in history.iter().take(SHOWN) {
         let name = name_of(&h.app_id).unwrap_or_else(|| h.name.clone());
         list.append(&item(h, &name, now));
     }

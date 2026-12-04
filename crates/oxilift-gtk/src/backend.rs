@@ -4,13 +4,13 @@
 //! on a tokio runtime off the GTK thread; the UI awaits the results from
 //! `glib::spawn_future_local`, so the main loop never blocks.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use anyhow::{anyhow, Context, Result};
 use oxilift_core::appimage;
-use oxilift_core::config::Config;
+use oxilift_core::config::{Config, ConfigError};
 use oxilift_core::host::Host;
 use oxilift_core::library::{
     self, AppRecord, AppSettings, Library, LibraryError, RemovalPlan, Review,
@@ -106,14 +106,26 @@ pub struct Backend {
     apps_dir: RefCell<PathBuf>,
     pub library: Arc<Mutex<Library>>,
     pub config: RefCell<Config>,
+    /// A change was saved this session (shutdown writes it once more).
+    config_dirty: Cell<bool>,
     pub downloads: Option<PathBuf>,
 }
 
 impl Backend {
     pub fn load() -> Result<Self> {
         let base = Paths::from_env();
-        let config = Config::load(&base.config_file()).unwrap_or_else(|e| {
-            tracing::warn!("{e}; using defaults");
+        let file = base.config_file();
+        let config = Config::load(&file).unwrap_or_else(|e| {
+            // Keep a file we can't read (a typo by hand): the next save
+            // would otherwise replace it with defaults.
+            if matches!(e, ConfigError::Parse { .. }) {
+                let broken = file.with_extension("toml.broken");
+                match std::fs::rename(&file, &broken) {
+                    Ok(()) => tracing::warn!("{e}; kept it as {}", broken.display()),
+                    Err(r) => tracing::warn!("{e}; couldn't set it aside: {r}"),
+                }
+            }
+            tracing::warn!("using default settings");
             Config::default()
         });
         let home_apps_dir = base.apps_dir.clone();
@@ -125,6 +137,7 @@ impl Backend {
             paths,
             library: Arc::new(Mutex::new(library)),
             config: RefCell::new(config),
+            config_dirty: Cell::new(false),
             downloads: gtk::glib::user_special_dir(gtk::glib::UserDirectory::Downloads),
         })
     }
@@ -132,6 +145,7 @@ impl Backend {
     /// Writes the config on a worker. Writes finish in call order: a slow
     /// earlier write never overwrites a later one.
     pub fn save_config(&self) {
+        self.config_dirty.set(true);
         let job = self.config_write();
         runtime().spawn_blocking(job);
     }
@@ -139,7 +153,9 @@ impl Backend {
     /// Writes the config now, after any write in flight. For shutdown, when
     /// a worker might not get to run.
     pub fn flush_config(&self) {
-        self.config_write()();
+        if self.config_dirty.get() {
+            self.config_write()();
+        }
     }
 
     fn config_write(&self) -> impl FnOnce() + Send + 'static {
@@ -212,7 +228,11 @@ impl Backend {
         blocking(move || -> Result<Inspected> {
             let info = appimage::inspect(&path)?;
             let existing = lock(&library).get(&info.app_id).cloned();
+            let icon = info.icon.as_ref().and_then(|i| {
+                gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from(i.bytes.as_slice())).ok()
+            });
             Ok(Inspected {
+                icon,
                 info,
                 existing,
                 host: Host::current(),
@@ -228,12 +248,25 @@ impl Backend {
     pub async fn install_reviewed(&self, path: PathBuf, review: Review) -> Result<Entry> {
         let (library, paths) = (self.library.clone(), self.paths.clone());
         let keep_versions = self.config.borrow().storage.keep_versions;
-        blocking(move || -> Result<Entry> {
-            let staged = library::stage(&paths, &path, &review)?;
-            let record = lock(&library).install_reviewed(staged, &review, keep_versions)?;
-            Ok(Entry::managed(&paths, &record))
+        let (entry, icon) = blocking(move || -> Result<_> {
+            let staged = library::stage(&paths, &path, review)?;
+            let (record, leftover) = lock(&library).install_reviewed(staged, keep_versions)?;
+            // Re-reads the original: outside the lock.
+            if let Some(l) = leftover {
+                l.remove();
+            }
+            let entry = Entry::managed(&paths, &record);
+            let icon = entry
+                .icon
+                .as_ref()
+                .and_then(|p| Some((p.clone(), gtk::gdk::Texture::from_filename(p).ok()?)));
+            Ok((entry, icon))
         })
-        .await?
+        .await??;
+        if let Some((path, texture)) = icon {
+            crate::widgets::remember_icon(path, texture);
+        }
+        Ok(entry)
     }
 
     /// Changes an app's settings (re-integrates) and returns the new record.
@@ -325,6 +358,8 @@ pub struct Inspected {
     pub host: Host,
     /// Free bytes where the app would be installed.
     pub free: Option<u64>,
+    /// The embedded icon, decoded (PNG or SVG).
+    pub icon: Option<gtk::gdk::Texture>,
 }
 
 /// Free bytes on the filesystem holding `dir` (or its nearest existing

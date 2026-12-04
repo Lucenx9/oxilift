@@ -33,19 +33,19 @@ impl Live {
 
 /// "77.4 MB / 121 MB · 8.2 MB/s", "5 s left", fraction done.
 fn describe(p: &Progress) -> (String, String, f64) {
-    let done = widgets::human_size(p.downloaded);
+    let done = widgets::human_size(p.done());
     let speed = fill("{}/s", &[&widgets::human_size(p.bytes_per_sec)]);
     let Some(total) = p.total.filter(|t| *t > 0) else {
         return (format!("{done} · {speed}"), String::new(), 0.0);
     };
     let amount = format!("{done} / {} · {speed}", widgets::human_size(total));
-    let left = total.saturating_sub(p.downloaded);
+    let left = total.saturating_sub(p.done());
     let eta = match left.checked_div(p.bytes_per_sec) {
         Some(0) | None => String::new(),
         Some(secs) if secs < 90 => fill("{} s left", &[&secs.to_string()]),
         Some(secs) => fill("{} min left", &[&secs.div_ceil(60).to_string()]),
     };
-    (amount, eta, p.downloaded as f64 / total as f64)
+    (amount, eta, (p.done() as f64 / total as f64).min(1.0))
 }
 
 /// Tile, name and a mono subtitle on the left of every row.
@@ -103,7 +103,7 @@ pub(super) fn available(
         top.append(&label(&a.source_label, &["ox-muted", "ox-label"]));
     }
     let id = entry.id().unwrap_or_default().to_owned();
-    for w in controls(&id, pending.job.as_ref(), center) {
+    for w in controls(&id, pending, center) {
         w.set_valign(gtk::Align::Center);
         top.append(&w);
     }
@@ -133,7 +133,7 @@ pub(super) fn available(
 }
 
 /// State label and action buttons for a job.
-fn controls(id: &str, job: Option<&JobState>, center: &Rc<UpdateCenter>) -> Vec<gtk::Widget> {
+fn controls(id: &str, pending: &Pending, center: &Rc<UpdateCenter>) -> Vec<gtk::Widget> {
     let act = |icon: &str, name: &str, f: fn(&UpdateCenter, &str)| -> gtk::Widget {
         let b = icon_button(icon, name);
         let (c, id) = (center.clone(), id.to_owned());
@@ -152,7 +152,7 @@ fn controls(id: &str, job: Option<&JobState>, center: &Rc<UpdateCenter>) -> Vec<
     };
     let state =
         |text: &str, class: &str| -> gtk::Widget { label(text, &[class, "ox-label"]).upcast() };
-    match job {
+    match pending.job.as_ref() {
         None | Some(JobState::Cancelled) => {
             vec![text_button(&gettext("Update"), UpdateCenter::update)]
         }
@@ -191,10 +191,10 @@ fn controls(id: &str, job: Option<&JobState>, center: &Rc<UpdateCenter>) -> Vec<
             vec![spinner.upcast(), state(&gettext("Verifying"), "ox-muted")]
         }
         Some(JobState::AwaitingApproval) => vec![
-            verified(),
+            checked(pending),
             text_button(&gettext("Install"), UpdateCenter::update),
         ],
-        Some(JobState::Staged) => vec![verified()],
+        Some(JobState::Staged) => vec![checked(pending)],
         Some(JobState::Installed) => vec![state(&gettext("Installed"), "ox-ok")],
         Some(JobState::Failed(_)) => vec![
             state(&gettext("Failed"), "ox-error-text"),
@@ -203,7 +203,15 @@ fn controls(id: &str, job: Option<&JobState>, center: &Rc<UpdateCenter>) -> Vec<
     }
 }
 
-fn verified() -> gtk::Widget {
+/// "Verified" only when the download was checked against a published
+/// checksum; a job recovered after a restart just says "Downloaded".
+fn checked(pending: &Pending) -> gtk::Widget {
+    let Some(a) = &pending.available else {
+        return label(&gettext("Downloaded"), &["ox-muted", "ox-label"]).upcast();
+    };
+    if a.checksum.is_none() {
+        return label(&gettext("Not verified"), &["ox-muted", "ox-label"]).upcast();
+    }
     let b = hbox(4);
     b.add_css_class("ox-ok");
     b.append(&gtk::Image::from_icon_name("object-select-symbolic"));
@@ -327,6 +335,13 @@ mod tests {
         assert!(amount.contains('/'));
         assert_eq!(eta, "5 s left");
         assert!((fraction - 0.5).abs() < f64::EPSILON);
+        // Bytes reused by a delta update count as done.
+        let delta = describe(&Progress {
+            delta_saved: 30_000_000,
+            ..p
+        });
+        assert_eq!(delta.1, "2 s left");
+        assert!((delta.2 - 0.8).abs() < 1e-9);
         let unknown = describe(&Progress { total: None, ..p });
         assert_eq!(unknown.1, "");
     }

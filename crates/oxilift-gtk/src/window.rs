@@ -20,7 +20,7 @@ use crate::theme::Styler;
 use crate::update_center::{Change, UpdateCenter};
 use crate::updates_page::{UpdatesAction, UpdatesPage};
 use crate::widgets::{self, label, vbox};
-use oxilift_core::config::{Density, NewAppBehavior, UpdatePolicy};
+use oxilift_core::config::{Density, NewAppBehavior};
 
 pub struct Ui {
     pub window: adw::ApplicationWindow,
@@ -149,12 +149,9 @@ impl Ui {
                 let Some(ui) = weak.upgrade() else {
                     return glib::ControlFlow::Break;
                 };
-                let (interval, policy) = {
-                    let cfg = ui.backend.config.borrow();
-                    (cfg.updates.check, cfg.updates.policy)
-                };
+                let interval = ui.backend.config.borrow().updates.check;
                 if ui.center.due(interval, widgets::now()) {
-                    ui.center.check(policy != UpdatePolicy::Notify);
+                    ui.center.check();
                 }
                 glib::ControlFlow::Continue
             }
@@ -221,7 +218,7 @@ impl Ui {
             }
             match result {
                 Ok(snap) => ui.apply_snapshot(&snap),
-                Err(e) => ui.library.set_error(&format!("{e:#}")),
+                Err(e) => ui.library.set_error(&crate::widgets::error_text(&e)),
             }
         });
     }
@@ -289,7 +286,11 @@ impl Ui {
             return;
         };
         match snap.entries.iter().find(|e| e.id() == Some(id.as_str())) {
-            Some(entry) => self.details.show(entry.clone()),
+            Some(entry) => {
+                let mut entry = entry.clone();
+                entry.update = self.center.state().versions().remove(&id);
+                self.details.show(entry);
+            }
             None if self.stack.visible_child_name().as_deref() == Some("details") => {
                 self.navigate(Page::Library);
             }
@@ -330,7 +331,7 @@ impl Ui {
         glib::spawn_future_local(async move {
             let plan = match ui.backend.removal_plan(&record.id).await {
                 Ok(plan) => plan,
-                Err(e) => return ui.toast(&format!("{e:#}")),
+                Err(e) => return ui.toast(&crate::widgets::error_text(&e)),
             };
             let Some(plan) = crate::remove_dialog::choose(&ui.window, &record.name, plan).await
             else {
@@ -343,7 +344,7 @@ impl Ui {
                 )),
                 Err(e) => ui.toast(&fill(
                     "Couldn’t remove {}: {}",
-                    &[&record.name, &format!("{e:#}")],
+                    &[&record.name, &crate::widgets::error_text(&e)],
                 )),
             }
             ui.reload();
@@ -389,7 +390,7 @@ impl Ui {
                 Ok(()) => ui.toast(&fill("Launching {}…", &[&entry.name])),
                 Err(e) => ui.toast(&fill(
                     "Couldn’t launch {}: {}",
-                    &[&entry.name, &format!("{e:#}")],
+                    &[&entry.name, &crate::widgets::error_text(&e)],
                 )),
             }
             ui.reload();
@@ -459,7 +460,7 @@ impl Ui {
 
     fn check_updates(&self) {
         self.navigate(Page::Updates);
-        self.center.check(false);
+        self.center.check();
     }
 
     fn on_updates(self: &Rc<Self>, action: UpdatesAction) {
@@ -475,11 +476,12 @@ impl Ui {
                     match result {
                         Ok(_) => {
                             ui.reload();
-                            ui.center.check(false);
+                            ui.center.check();
                         }
-                        Err(e) => {
-                            ui.toast(&fill("Couldn’t set the source: {}", &[&format!("{e:#}")]))
-                        }
+                        Err(e) => ui.toast(&fill(
+                            "Couldn’t set the source: {}",
+                            &[&crate::widgets::error_text(&e)],
+                        )),
                     }
                 });
             }
@@ -558,6 +560,9 @@ impl Ui {
             (state.versions(), checked)
         };
         let n = versions.len();
+        if let Some(id) = self.details.app_id() {
+            self.details.set_update(versions.get(&id).cloned());
+        }
         self.sidebar.set_updates(n);
         self.sidebar.set_queue(self.center.queue());
         self.library.set_updates(versions);

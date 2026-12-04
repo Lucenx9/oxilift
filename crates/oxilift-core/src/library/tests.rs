@@ -382,11 +382,26 @@ fn corrupt_library_is_reported() {
 fn review_of(info: &AppImageInfo, installed: Option<&AppRecord>, mode: InstallMode) -> Review {
     Review {
         sha256: info.sha256.clone(),
-        installed_sha256: installed.map(|r| r.sha256.clone()),
+        installed: installed.map(Seen::of),
         integration: Integration::default(),
         menu_name: Some("Notes".into()),
         mode,
     }
+}
+
+/// Stages and installs `path` under `review`; removes a Move's original.
+fn install_reviewed(
+    lib: &mut Library,
+    env: &Env,
+    path: &std::path::Path,
+    review: Review,
+) -> Result<AppRecord> {
+    let staged = stage(&env.paths, path, review)?;
+    let (record, leftover) = lib.install_reviewed(staged, 2)?;
+    if let Some(l) = leftover {
+        l.remove();
+    }
+    Ok(record)
 }
 
 #[test]
@@ -400,7 +415,7 @@ fn reviewed_install_refuses_bytes_that_changed_after_review() {
         .write_to(&other)
         .unwrap();
     std::fs::rename(&other, &info.path).unwrap();
-    let err = stage(&env.paths, &info.path, &review).unwrap_err();
+    let err = stage(&env.paths, &info.path, review).unwrap_err();
     assert!(matches!(err, LibraryError::Changed(_)), "{err}");
 }
 
@@ -410,10 +425,9 @@ fn reviewed_move_of_a_symlink_installs_the_target_bytes() {
     let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
     let link = env.downloads.join("Alias.AppImage");
     std::os::unix::fs::symlink("Obsidian-1.7.4.AppImage", &link).unwrap();
-    let review = review_of(&info, None, InstallMode::Move);
-    let staged = stage(&env.paths, &link, &review).unwrap();
     let mut lib = Library::open(env.paths.clone()).unwrap();
-    let rec = lib.install_reviewed(staged, &review, 2).unwrap();
+    let review = review_of(&info, None, InstallMode::Move);
+    let rec = install_reviewed(&mut lib, &env, &link, review).unwrap();
     assert_regular_copy(&rec.path, &info.sha256);
     assert!(
         std::fs::symlink_metadata(&link).is_err(),
@@ -421,6 +435,25 @@ fn reviewed_move_of_a_symlink_installs_the_target_bytes() {
     );
     assert!(info.path.exists(), "its target was not");
     assert_eq!(rec.settings.menu_name.as_deref(), Some("Notes"));
+}
+
+#[test]
+fn a_move_keeps_an_original_rewritten_after_the_review() {
+    let env = env();
+    let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let review = review_of(&info, None, InstallMode::Move);
+    let staged = stage(&env.paths, &info.path, review).unwrap();
+    // A downloader rewrites the same file (same inode) after staging.
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&info.path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, b"more"))
+        .unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let (rec, leftover) = lib.install_reviewed(staged, 2).unwrap();
+    leftover.unwrap().remove();
+    assert_regular_copy(&rec.path, &info.sha256);
+    assert!(info.path.exists(), "the newer bytes are kept");
 }
 
 /// `path` is a real file (not a link) holding the bytes with `sha256`.
@@ -444,18 +477,56 @@ fn reviewed_update_keeps_unreviewed_settings_and_checks_the_installed_app() {
 
     let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
     let review = review_of(&new, Some(&installed), InstallMode::Copy);
-    let staged = stage(&env.paths, &new.path, &review).unwrap();
+    let staged = stage(&env.paths, &new.path, review).unwrap();
     // keep_versions 0: the review still promised to keep the old version.
-    let rec = lib.install_reviewed(staged, &review, 0).unwrap();
+    let (rec, leftover) = lib.install_reviewed(staged, 0).unwrap();
+    assert!(
+        leftover.is_none() && new.path.exists(),
+        "Copy keeps the original"
+    );
     assert_eq!(rec.settings.launch.args, ["--x"], "edited after the review");
     assert_eq!(rec.versions.len(), 1);
-    assert!(new.path.exists(), "Copy keeps the original");
 
     // A second, stale review of the same file: the installed app moved on.
     let stale = review_of(&new, Some(&installed), InstallMode::Copy);
-    let staged = stage(&env.paths, &new.path, &stale).unwrap();
-    let err = lib.install_reviewed(staged, &stale, 2).unwrap_err();
+    let err = install_reviewed(&mut lib, &env, &new.path, stale).unwrap_err();
     assert!(matches!(err, LibraryError::Changed(_)), "{err}");
+}
+
+#[test]
+fn a_review_is_stale_once_details_changed_the_integration() {
+    let env = env();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let installed = lib
+        .install(&old, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let review = review_of(&new, Some(&installed), InstallMode::Copy);
+    // Details turns off the menu entry while the review is open.
+    lib.update_settings(&installed.id, |s| s.integration.menu_entry = false)
+        .unwrap();
+    let err = install_reviewed(&mut lib, &env, &new.path, review).unwrap_err();
+    assert!(matches!(err, LibraryError::Changed(_)), "{err}");
+}
+
+#[test]
+fn a_removal_plan_is_stale_after_an_update() {
+    let env = env();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let id = lib
+        .install(&old, &InstallOptions::default())
+        .unwrap()
+        .id
+        .clone();
+    let plan = lib.removal_plan(&id, false).unwrap();
+    let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    lib.install(&new, &InstallOptions::default()).unwrap();
+    let err = lib.remove(&plan).unwrap_err();
+    assert!(matches!(err, LibraryError::Changed(_)), "{err}");
+    assert!(lib.get(&id).is_some(), "nothing was removed");
 }
 
 #[test]

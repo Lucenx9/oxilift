@@ -100,6 +100,8 @@ struct Inner {
     slots_changed: Notify,
     staged: watch::Sender<()>,
     history: Mutex<Vec<HistoryEntry>>,
+    /// Serialises history writes, so `history` is never held during I/O.
+    history_file: Mutex<()>,
     runtime: Handle,
 }
 
@@ -164,6 +166,7 @@ impl Updater {
             slots_changed: Notify::new(),
             staged: watch::Sender::new(()),
             history,
+            history_file: Mutex::new(()),
             runtime,
         };
         let updater = Self(Arc::new(inner));
@@ -181,11 +184,12 @@ impl Updater {
 
     /// Queue a download requested by the caller. With the Notify policy,
     /// callers only enqueue in response to a user request.
-    pub fn enqueue(&self, available: Available) {
-        self.start_job(Work::Download(Box::new(available)));
+    /// Starts downloading; false if a job for the app already exists.
+    pub fn enqueue(&self, available: Available) -> bool {
+        self.start_job(Work::Download(Box::new(available)))
     }
 
-    fn start_job(&self, work: Work) {
+    fn start_job(&self, work: Work) -> bool {
         let (app_id, state, staged_dir, approval) = match &work {
             Work::Download(available) => {
                 (&available.app_id, JobState::Queued, None, Approval::Pending)
@@ -206,7 +210,7 @@ impl Updater {
             if let Some(dir) = staged_dir {
                 staged::remove(&dir);
             }
-            return;
+            return false;
         }
         let (sender, control) = watch::channel(Control {
             activity: Activity::Active,
@@ -226,6 +230,7 @@ impl Updater {
         self.0.runtime.spawn(async move {
             inner.run_job(&mut job, work).await;
         });
+        true
     }
 
     pub fn pause(&self, app_id: &str) {
@@ -541,11 +546,15 @@ impl Inner {
     }
 
     fn save_history(&self, entry: HistoryEntry) {
-        let mut entries = lock(&self.history);
-        entries.insert(0, entry);
-        entries.truncate(HISTORY_LIMIT);
+        let _writing = lock(&self.history_file);
+        let entries = {
+            let mut entries = lock(&self.history);
+            entries.insert(0, entry);
+            entries.truncate(HISTORY_LIMIT);
+            entries.clone()
+        };
         let path = self.paths.history_file();
-        let result = serde_json::to_vec_pretty(&*entries)
+        let result = serde_json::to_vec_pretty(&entries)
             .map_err(std::io::Error::other)
             .and_then(|bytes| fsutil::write_atomic(&path, &bytes));
         if let Err(error) = result {
