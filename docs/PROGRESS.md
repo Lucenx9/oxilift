@@ -291,3 +291,10 @@ From an external review of the import flow (15 findings), all fixed:
 - Update discovery and its disk cache live outside the GTK controller. The core owns the progress value shared by transfers and the UI, with per-job control and persisted history in separate modules.
 - GitHub source validation is shared across formats. Delta and full downloads share the checksum learned from the control file. Install rollback returns the desktop artifacts that need restoring together with the save error.
 - Discovery fixtures and transfer tests are grouped by behavior. Desktop entry lookups walk entries on demand, and regression tests still cover installed files, rollback, staged approval and delta fallback.
+
+**Second Gemini review and UI pass**
+
+- Desktop entries can't gain an `Exec` line from AppImage metadata: values lose control characters and a later duplicate key is dropped, across duplicate groups too. The fallback entry no longer interpolates the app name.
+- Rollback accepts a kept copy whose filename-derived ID gained the hash prefix, after its SHA-256 matches; the app keeps its ID and name.
+- Adding files after a finished import starts a fresh review instead of reopening the old result screen.
+- Keyboard focus starts on the selected sidebar page and follows it when a shortcut changes pages; a library reload keeps focus on the same folder. *Available* says *Checking…* during a check. Dragging a file reads its size asynchronously. The compact sort button's accessible name is *Sort*.

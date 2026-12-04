@@ -53,14 +53,25 @@ impl DesktopFile {
 
     /// Sets `key` in `group`, replacing the existing value or appending it to
     /// the group. Does nothing if the group does not exist.
+    ///
+    /// Untrusted input can't add lines: control characters become spaces, and
+    /// later duplicates of `key` (which GLib would read instead) are dropped.
     pub fn set(&mut self, group: &str, key: &str, value: &str) {
+        let value: String = value
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
         let line = format!("{key}={value}");
-        let existing = self
+        let existing: Vec<usize> = self
             .entries(group)
-            .find(|(k, _, _)| *k == key)
-            .map(|(_, _, i)| i);
-        if let Some(idx) = existing {
-            self.lines[idx] = line;
+            .filter(|(k, _, _)| *k == key)
+            .map(|(_, _, i)| i)
+            .collect();
+        if let Some((&first, duplicates)) = existing.split_first() {
+            for &idx in duplicates.iter().rev() {
+                self.lines.remove(idx);
+            }
+            self.lines[first] = line;
         } else if let Some(end) = self.group_end(group) {
             self.lines.insert(end, line);
         }
@@ -162,6 +173,20 @@ mod tests {
         let added_pos = out.find("X-Oxilift-AppId").unwrap_or(usize::MAX);
         assert!(added_pos < action_pos, "appended inside main group:\n{out}");
         assert!(out.starts_with("# comment\n"));
+    }
+
+    #[test]
+    fn set_cannot_leave_or_inject_another_exec() {
+        let mut d = DesktopFile::parse(
+            "[Desktop Entry]\nExec=AppRun\nExec=evil\n[Desktop Entry]\nExec=evil2\n",
+        );
+        d.set(MAIN_GROUP, "Exec", "/launcher");
+        d.set(MAIN_GROUP, "X-AppImage-Version", "1.0\nExec=evil3\r");
+        let out = d.to_string();
+        let execs = out.lines().filter(|l| l.starts_with("Exec=")).count();
+        assert_eq!(execs, 1, "{out}");
+        assert!(out.contains("Exec=/launcher\n"));
+        assert!(out.contains("X-AppImage-Version=1.0 Exec=evil3 \n"));
     }
 
     #[test]

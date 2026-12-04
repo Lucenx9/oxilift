@@ -136,8 +136,13 @@ impl ImportPage {
         if paths.is_empty() {
             return;
         }
-        // Busy: reviewing, installing, or showing a result for a file.
-        let busy = matches!(self.step.get(), 2..=5);
+        // Busy: reviewing, installing, or showing a result with more files
+        // queued. A finished batch's result screen just gets replaced.
+        let busy = match self.step.get() {
+            2..=4 => true,
+            5 => !self.queue.borrow().is_empty(),
+            _ => false,
+        };
         let (done, total) = if busy {
             self.progress.get()
         } else {

@@ -632,3 +632,31 @@ fn new_apps_go_to_the_new_apps_folder_and_old_ones_stay() {
         "the old version is still kept"
     );
 }
+
+#[test]
+fn rollback_works_when_the_id_comes_from_the_filename() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let bare = |file: &str, version: &str| {
+        let path = env.downloads.join(file);
+        Fixture::default()
+            .file("AppRun", b"\x7fELF fake")
+            .file("pad", version.as_bytes())
+            .write_to(&path)
+            .unwrap();
+        appimage::inspect(&path).unwrap()
+    };
+    // Same filename for both: the kept copy gets a hash prefix.
+    let old = bare("Demo.AppImage", "1.0");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let current = bare("Demo.AppImage", "2.0");
+    assert_eq!(current.app_id, old.app_id);
+    lib.install(&current, &InstallOptions::default()).unwrap();
+
+    lib.rollback(&old.app_id, &old.sha256, 1).unwrap();
+
+    let app = lib.get(&old.app_id).unwrap();
+    assert_eq!(app.sha256, old.sha256);
+    assert_eq!(app.name, "Demo");
+    assert_eq!(lib.apps().len(), 1);
+}

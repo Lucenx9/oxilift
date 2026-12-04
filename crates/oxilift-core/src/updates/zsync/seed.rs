@@ -42,13 +42,16 @@ pub(in crate::updates) fn reuse(
             pos += 1;
             continue;
         };
-        for batch in matches.chunks(256) {
+        // A common block can match thousands of targets; stay cancellable.
+        matches.chunks(256).try_for_each(|batch| {
             check_cancelled(&cancelled)?;
-            for &target in batch {
-                window.write(output, control.block(target))?;
+            batch.iter().try_for_each(|&target| {
                 found[target] = true;
-            }
-        }
+                window
+                    .write(output, control.block(target))
+                    .map_err(UpdateError::from)
+            })
+        })?;
         pos = pos.saturating_add(control.block_size as u64);
         if pos < length {
             window.reset(&mut input, length - pos)?;

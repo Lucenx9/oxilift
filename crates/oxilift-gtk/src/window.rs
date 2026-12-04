@@ -122,6 +122,8 @@ impl Ui {
             return;
         }
         self.reload();
+        // GTK's own pick lands on the Settings row at the bottom.
+        self.sidebar.focus_current();
         self.watch_network();
         self.schedule_checks();
     }
@@ -717,9 +719,7 @@ impl Ui {
         }
         {
             let file = file.clone();
-            target.connect_value_notify(move |t| {
-                file.set_text(&describe_drop(t.value().as_ref()));
-            });
+            target.connect_value_notify(move |t| describe_drop(&file, t.value().as_ref()));
         }
         {
             let show = show.clone();
@@ -761,21 +761,36 @@ fn forward<A: 'static>(weak: &std::rc::Weak<Ui>, f: fn(&Rc<Ui>, A)) -> Rc<dyn Fn
     })
 }
 
-fn describe_drop(value: Option<&glib::Value>) -> String {
+/// Shows what is being dragged; one file's size follows without blocking
+/// the UI on a slow mount.
+fn describe_drop(label: &gtk::Label, value: Option<&glib::Value>) {
     let files: Vec<PathBuf> = value
         .and_then(|v| v.get::<gdk::FileList>().ok())
         .map(|l| l.files().iter().filter_map(|f| f.path()).collect())
         .unwrap_or_default();
-    match files.as_slice() {
-        [] => String::new(),
-        [one] => {
-            let size = std::fs::metadata(one).map(|m| m.len()).unwrap_or(0);
-            let name = one
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            format!("{name} · {}", widgets::human_size(size))
-        }
-        many => plural("{n} file", "{n} files", many.len()),
-    }
+    let [one] = files.as_slice() else {
+        label.set_text(&match files.len() {
+            0 => String::new(),
+            n => plural("{n} file", "{n} files", n),
+        });
+        return;
+    };
+    let name = one
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    label.set_text(&name);
+    let label = label.clone();
+    gio::File::for_path(one).query_info_async(
+        gio::FILE_ATTRIBUTE_STANDARD_SIZE,
+        gio::FileQueryInfoFlags::NONE,
+        glib::Priority::DEFAULT,
+        gio::Cancellable::NONE,
+        move |info| {
+            if let (Ok(info), true) = (info, label.text() == name) {
+                let size = widgets::human_size(u64::try_from(info.size()).unwrap_or(0));
+                label.set_text(&format!("{name} · {size}"));
+            }
+        },
+    );
 }

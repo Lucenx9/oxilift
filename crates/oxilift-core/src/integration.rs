@@ -151,10 +151,10 @@ fn desktop_entry(
     let template = std::fs::read_to_string(paths.app_meta_dir(&app.id).join(TEMPLATE)).ok();
     let mut entry = match template {
         Some(text) => DesktopFile::parse(&text),
-        None => DesktopFile::parse(&format!(
-            "[Desktop Entry]\nType=Application\nName={}\nExec=AppRun\nCategories=Utility;\n",
-            app.name
-        )),
+        // Name is set below, where values are sanitized.
+        None => DesktopFile::parse(
+            "[Desktop Entry]\nType=Application\nExec=AppRun\nCategories=Utility;\n",
+        ),
     };
     let launch = &app.settings.launch;
     for group in entry.groups() {

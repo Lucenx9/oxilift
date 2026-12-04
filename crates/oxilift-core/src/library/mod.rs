@@ -182,9 +182,14 @@ impl Library {
         if launcher::is_running(&app.path) {
             return Err(LibraryError::Running(app.name.clone()));
         }
-        let info = appimage::inspect(&kept.path)?;
-        if info.sha256 != kept.sha256 || info.app_id != app.id {
+        let mut info = appimage::inspect(&kept.path)?;
+        if info.sha256 != kept.sha256 {
             return Err(LibraryError::Changed(kept.path.display().to_string()));
+        }
+        // Same bytes, but an ID taken from the filename now includes the hash prefix.
+        if info.app_id != app.id {
+            info.app_id.clone_from(&app.id);
+            info.name.clone_from(&app.name);
         }
         let opts = InstallOptions {
             mode: InstallMode::Move,

@@ -210,6 +210,8 @@ impl UpdatesPage {
                     &widgets::human_size(size),
                 ],
             )
+        } else if state.checking {
+            gettext("Checking…")
         } else if state.last_checked.is_none() {
             gettext("Not checked yet")
         } else if state.all_checked() {

@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::glib;
 
 use crate::backend::{Snapshot, SourceKind};
 use crate::i18n::{fill, gettext, n_, plural};
@@ -112,21 +111,26 @@ impl Sidebar {
         self.queue
             .root
             .set_visible(page == Page::Updates && self.queue.has_jobs.get());
-        match NAV.iter().position(|(p, _, _)| *p == page) {
-            Some(i) => {
-                let row = i32::try_from(i).ok().and_then(|i| self.nav.row_at_index(i));
-                self.nav.select_row(row.as_ref());
-            }
-            None => self.nav.unselect_all(),
+        let row = NAV
+            .iter()
+            .position(|(p, _, _)| *p == page)
+            .and_then(|i| i32::try_from(i).ok())
+            .and_then(|i| self.nav.row_at_index(i));
+        let had_focus = self.nav.focus_child().is_some();
+        self.nav.select_row(row.as_ref());
+        // A shortcut changed pages: keep the focus ring on the selection.
+        if let Some(row) = row.filter(|_| had_focus) {
+            row.grab_focus();
         }
         for (p, b) in &self.rail_buttons {
-            let active = *p == page;
-            if active {
-                b.add_css_class("active");
-            } else {
-                b.remove_css_class("active");
-            }
-            b.update_state(&[gtk::accessible::State::Selected(Some(active))]);
+            mark_active(b, *p == page);
+        }
+    }
+
+    /// Keyboard focus on the selected page's row.
+    pub fn focus_current(&self) {
+        if let Some(row) = self.nav.selected_row() {
+            row.grab_focus();
         }
     }
 
@@ -168,6 +172,8 @@ impl Sidebar {
 
     pub fn set_snapshot(&self, snap: &Snapshot, display: impl Fn(&std::path::Path) -> String) {
         self.library_count.set_text(&snap.entries.len().to_string());
+        // Rebuilding drops keyboard focus; give it back to the same folder.
+        let focused = self.locations.focus_child().map(|r| r.widget_name());
         while let Some(row) = self.locations.row_at_index(0) {
             self.locations.remove(&row);
         }
@@ -185,6 +191,9 @@ impl Sidebar {
             row.set_child(Some(&b));
             row.set_tooltip_text(Some(&fill("Show apps in {}", &[&display(dir)])));
             self.locations.append(&row);
+            if focused.as_ref() == Some(&row.widget_name()) {
+                row.grab_focus();
+            }
         }
 
         while let Some(child) = self.sources.first_child() {
@@ -282,6 +291,15 @@ fn caption(text: &str) -> gtk::Label {
     l
 }
 
+fn mark_active(button: &gtk::Button, active: bool) {
+    if active {
+        button.add_css_class("active");
+    } else {
+        button.remove_css_class("active");
+    }
+    button.update_state(&[gtk::accessible::State::Selected(Some(active))]);
+}
+
 fn nav_row(icon: &str, text: &str, trailing: Option<&gtk::Label>) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
     let b = hbox(10);
@@ -341,7 +359,6 @@ fn build_rail(
         }
         buttons.push((page, b));
     }
-    let _ = glib::Propagation::Proceed;
     (rail, buttons, dot)
 }
 
