@@ -432,18 +432,35 @@ impl Ui {
 
     /// Files opened with Oxilift or dropped on it, handled as Settings →
     /// *New AppImages* says.
-    pub fn open(&self, paths: Vec<PathBuf>) {
+    pub fn open(self: &Rc<Self>, paths: Vec<PathBuf>) {
         let on_new = self.backend.config.borrow().integration.on_new;
         match on_new {
             NewAppBehavior::Ask => self.import(paths),
             NewAppBehavior::Integrate => self.import.integrate(paths),
             NewAppBehavior::RunOnce => {
-                for path in paths {
-                    if let Err(e) = oxilift_core::launcher::launch(&path, &Default::default(), &[])
-                    {
-                        self.toast(&format!("{e:#}"));
+                let ui = self.clone();
+                glib::spawn_future_local(async move {
+                    let sorted = crate::backend::blocking(move || {
+                        paths
+                            .into_iter()
+                            .partition(|p| oxilift_core::appimage::is_appimage(p))
+                    });
+                    let Ok((apps, others)): anyhow::Result<(Vec<PathBuf>, Vec<PathBuf>)> =
+                        sorted.await
+                    else {
+                        return;
+                    };
+                    for path in apps {
+                        let launched =
+                            oxilift_core::launcher::launch(&path, &Default::default(), &[]);
+                        if let Err(e) = launched {
+                            ui.toast(&format!("{e:#}"));
+                        }
                     }
-                }
+                    // Only AppImages run; the import steps say what the
+                    // rest are.
+                    ui.import(others);
+                });
             }
         }
     }

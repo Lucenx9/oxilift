@@ -531,6 +531,23 @@ fn a_removal_plan_is_stale_once_the_file_is_replaced_on_disk() {
 }
 
 #[test]
+fn removal_never_deletes_a_folder_found_at_the_app_path() {
+    let env = env();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let rec = lib
+        .install(&old, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    std::fs::remove_file(&rec.path).unwrap();
+    std::fs::create_dir(&rec.path).unwrap();
+    std::fs::write(rec.path.join("keep"), b"x").unwrap();
+    let plan = lib.removal_plan(&rec.id, false).unwrap();
+    assert!(lib.remove(&plan).is_err());
+    assert!(rec.path.join("keep").exists(), "the folder was kept");
+}
+
+#[test]
 fn a_removal_plan_is_stale_after_an_update() {
     let env = env();
     let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");

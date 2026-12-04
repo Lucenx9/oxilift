@@ -335,12 +335,15 @@ impl UpdateCenter {
         let last = LastCheck::from_state(&self.state.borrow());
         let file = self.last_check_file.clone();
         runtime().spawn_blocking(move || last.save(&file));
+        // Retries first: they were asked for, so they install without a
+        // second confirmation.
+        self.resume_retries();
         if self.auto_download.get() {
-            for id in self.state.borrow().idle() {
+            let idle = self.state.borrow().idle();
+            for id in idle {
                 self.enqueue(&id);
             }
         }
-        self.resume_retries();
         self.notify(Change::List);
         if !new.is_empty() {
             self.notify(Change::Found(new));
@@ -501,6 +504,9 @@ impl UpdateCenter {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct LastCheck {
     at: Option<u64>,
+    /// Order the saves were made in (two checks can end the same second).
+    #[serde(skip)]
+    seq: u64,
     #[serde(default)]
     checked: usize,
     available: BTreeMap<String, Available>,
@@ -509,8 +515,10 @@ struct LastCheck {
 
 impl LastCheck {
     fn from_state(state: &State) -> Self {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self {
             at: state.last_checked,
+            seq: SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             checked: state.checked,
             available: state
                 .pending
@@ -537,16 +545,16 @@ impl LastCheck {
     /// Saves unless a newer check was saved already (writers run on
     /// separate workers).
     fn save(&self, file: &std::path::Path) {
-        static SAVED: Mutex<Option<u64>> = Mutex::new(None);
+        static SAVED: Mutex<u64> = Mutex::new(0);
         let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
-        if *saved > self.at {
+        if *saved > self.seq {
             return;
         }
         let write = || -> std::io::Result<()> {
             oxilift_core::fsutil::write_atomic(file, &serde_json::to_vec(self)?)
         };
         match write() {
-            Ok(()) => *saved = self.at,
+            Ok(()) => *saved = self.seq,
             Err(e) => tracing::warn!("couldn't save the update check: {e}"),
         }
     }
@@ -644,14 +652,14 @@ async fn check_all(
             Err(e) => tracing::warn!("update check task failed: {e}"),
         }
     }
-    // Apps updated or re-imported while this ran: their finds are stale.
-    {
-        let library = lock(&library);
-        found
-            .available
-            .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
-    }
     (found.suggestions, found.searched) = suggest(&client, unknown).await;
+    // After the last network wait: apps updated or re-imported while this
+    // ran have stale finds.
+    let library = lock(&library);
+    found
+        .available
+        .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
+    drop(library);
     found
 }
 
@@ -749,14 +757,17 @@ mod tests {
     fn an_older_check_never_overwrites_a_newer_save() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("last-check.json");
-        let at = |t| LastCheck {
-            at: Some(t),
+        // Same second; the second check made is the newer one.
+        let made = |seq| LastCheck {
+            at: Some(20),
+            seq,
+            checked: seq as usize,
             ..LastCheck::default()
         };
-        at(20).save(&file);
-        at(10).save(&file);
+        made(2).save(&file);
+        made(1).save(&file);
         let saved: LastCheck = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        assert_eq!(saved.at, Some(20));
+        assert_eq!(saved.checked, 2);
     }
 
     #[test]

@@ -26,8 +26,14 @@ export DEPLOY_GTK_VERSION=4
 export LINUXDEPLOY_OUTPUT_VERSION="$version"
 export LDAI_OUTPUT="dist/Oxilift-$version-x86_64.AppImage"
 export LDAI_UPDATE_INFORMATION="gh-releases-zsync|Lucenx9|oxilift|latest|Oxilift-*x86_64.AppImage.zsync"
-linuxdeploy --appdir "$appdir" --plugin gtk --output appimage \
+linuxdeploy --appdir "$appdir" --plugin gtk \
     --desktop-file "$appdir/usr/share/applications/$id.desktop" \
     --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/$id.png"
-mv -f ./*.zsync dist/ 2>/dev/null || true
+# The plugin's launch hook forces X11 (no Wayland-only sessions) and an
+# Adwaita GTK_THEME (libadwaita does light and dark itself): drop both.
+sed -i '/^export GDK_BACKEND=/d; /^export GTK_THEME=/d' "$appdir/apprun-hooks/linuxdeploy-plugin-gtk.sh"
+linuxdeploy --appdir "$appdir" --output appimage
+zsync=$(basename "$LDAI_OUTPUT").zsync
+[ ! -f "$zsync" ] || mv -f "$zsync" dist/
+[ -f "dist/$zsync" ] || { echo "missing dist/$zsync" >&2; exit 1; }
 ls -l dist

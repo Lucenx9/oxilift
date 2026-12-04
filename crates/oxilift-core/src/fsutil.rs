@@ -90,6 +90,14 @@ pub fn remove_path(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Removes a file (never a directory); a missing one is fine.
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

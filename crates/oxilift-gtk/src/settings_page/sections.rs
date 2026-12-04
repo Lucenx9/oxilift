@@ -53,7 +53,9 @@ pub(super) fn storage(ctx: &C) -> (Section, gtk::Label) {
     let mut s = Section::new("storage", &gettext("Storage"));
     s.add(apps_folder(ctx));
     let c = ctx.clone();
-    let keep = stepper(ctx.cfg().storage.keep_versions, 0..=10, move |n| {
+    // At least one: an update keeps the version it replaces, for a launch
+    // already under way (D37).
+    let keep = stepper(ctx.cfg().storage.keep_versions.max(1), 1..=10, move |n| {
         c.change(|cfg| cfg.storage.keep_versions = n, SettingsAction::Updates);
     });
     let title = gettext("Previous versions to keep");
@@ -179,14 +181,27 @@ pub(super) fn integration(ctx: &C) -> Section {
     s.add(watch_folders(ctx));
     let c = ctx.clone();
     let handle = switch(ctx.cfg().integration.handle_appimage_files, move |on| {
-        c.change(
-            |cfg| cfg.integration.handle_appimage_files = on,
-            SettingsAction::Saved,
-        );
-        if let Err(why) = super::system::set_file_handler(on) {
-            (c.emit)(SettingsAction::Toast(why));
+        // Saved only once the system took it.
+        match super::system::set_file_handler(on) {
+            Ok(()) => c.change(
+                |cfg| cfg.integration.handle_appimage_files = on,
+                SettingsAction::Saved,
+            ),
+            Err(why) => (c.emit)(SettingsAction::Toast(why)),
         }
     });
+    {
+        // A failed change goes back to what's saved (after the toggle
+        // settles).
+        let c = ctx.clone();
+        handle.connect_active_notify(move |s| {
+            let saved = c.cfg().integration.handle_appimage_files;
+            if s.is_active() != saved {
+                let s = s.clone();
+                glib::idle_add_local_once(move || s.set_active(saved));
+            }
+        });
+    }
     let title = gettext("Open .AppImage files with Oxilift");
     s.push(&title, Row::plain(&title).build(&handle).0);
     s
@@ -350,16 +365,19 @@ pub(super) fn advanced(ctx: &C) -> Section {
     .0;
     let c = ctx.clone();
     open.connect_clicked(move |b| {
-        c.backend.write_config_now();
-        let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file)));
-        let emit = c.emit.clone();
-        launcher.launch(window_of(b).as_ref(), gio::Cancellable::NONE, move |r| {
-            if let Err(e) = r {
-                emit(SettingsAction::Toast(crate::i18n::fill(
-                    "Couldn’t open the config file: {}",
-                    &[e.message()],
-                )));
-            }
+        let (c, file, window) = (c.clone(), file.clone(), window_of(b));
+        glib::spawn_future_local(async move {
+            c.backend.config_file_ready().await;
+            let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file)));
+            let emit = c.emit.clone();
+            launcher.launch(window.as_ref(), gio::Cancellable::NONE, move |r| {
+                if let Err(e) = r {
+                    emit(SettingsAction::Toast(crate::i18n::fill(
+                        "Couldn’t open the config file: {}",
+                        &[e.message()],
+                    )));
+                }
+            });
         });
     });
     s.push(&title, row);

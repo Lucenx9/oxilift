@@ -209,15 +209,23 @@ impl Library {
     pub fn remove(&mut self, plan: &RemovalPlan) -> Result<u64> {
         let idx = self.index(&plan.id)?;
         let app = &self.apps[idx];
-        if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
-            return Err(LibraryError::Changed(app.name.clone()));
-        }
+        // The (slow) process scan first, so the stamp is checked last.
         if launcher::is_running(&app.path) {
             return Err(LibraryError::Running(app.name.clone()));
         }
+        if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
+            return Err(LibraryError::Changed(app.name.clone()));
+        }
         let mut freed = 0;
         for item in plan.items.iter().filter(|i| i.selected || i.required) {
-            fsutil::remove_path(&item.path).map_err(LibraryError::io(format!(
+            // The AppImage is a file: whatever else sits at its path (a
+            // folder put there) is never deleted recursively.
+            let removed = if item.kind == RemovalKind::AppImage {
+                fsutil::remove_file(&item.path)
+            } else {
+                fsutil::remove_path(&item.path)
+            };
+            removed.map_err(LibraryError::io(format!(
                 "removing {}",
                 item.path.display()
             )))?;

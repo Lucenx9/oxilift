@@ -221,12 +221,14 @@ impl Leftover {
             return; // dropping `aside` deletes it
         }
         tracing::info!("{} changed after the review; keeping it", path.display());
-        // Put it back without replacing anything that appeared meanwhile.
-        if let Err(e) = std::fs::hard_link(&aside, path) {
-            match aside.keep() {
+        // Put it back without replacing anything that appeared meanwhile
+        // (a no-replace rename, so filesystems without hard links work).
+        if let Err(e) = aside.persist_noclobber(path) {
+            match e.path.keep() {
                 Ok(kept) => tracing::warn!(
-                    "couldn't restore {} ({e}); it is at {}",
+                    "couldn't restore {} ({}); it is at {}",
                     path.display(),
+                    e.error,
                     kept.display()
                 ),
                 Err(k) => tracing::warn!("couldn't restore {}: {k}", path.display()),

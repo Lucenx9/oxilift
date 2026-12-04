@@ -126,7 +126,7 @@ pub(super) fn available(
         row.append(&progress);
         live.set_progress(pending);
     }
-    if let Some(note) = note(entry, pending.job.as_ref()) {
+    if let Some(note) = note(entry, pending) {
         row.append(&note);
     }
     (row, live)
@@ -219,13 +219,16 @@ fn checked(pending: &Pending) -> gtk::Widget {
 }
 
 /// Explains a waiting or failed job under the row.
-fn note(entry: &Entry, job: Option<&JobState>) -> Option<gtk::Widget> {
-    let text = match job? {
+fn note(entry: &Entry, pending: &Pending) -> Option<gtk::Widget> {
+    let text = match pending.job.as_ref()? {
         JobState::Staged => fill(
             "{} is running. The new version is staged and will replace the old one when you quit it.",
             &[&entry.name],
         ),
-        JobState::AwaitingApproval => gettext("Downloaded and verified. Install when you’re ready."),
+        JobState::AwaitingApproval if pending.verified == Some(true) => {
+            gettext("Downloaded and verified. Install when you’re ready.")
+        }
+        JobState::AwaitingApproval => gettext("Downloaded. Install when you’re ready."),
         JobState::Failed(why) => fill("Update failed: {}", &[why]),
         _ => return None,
     };

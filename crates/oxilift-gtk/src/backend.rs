@@ -163,10 +163,23 @@ impl Backend {
         }
     }
 
-    /// Writes the config now even if nothing changed (so the file exists
-    /// to be opened).
-    pub fn write_config_now(&self) {
-        self.config_write()();
+    /// Before the config file is opened: writes it if it's missing or a
+    /// change made here may still be saving. Otherwise leaves it alone
+    /// (it may hold edits made by hand since startup).
+    pub async fn config_file_ready(&self) {
+        let (dirty, file, write) = (
+            self.config_dirty.get(),
+            self.paths.config_file(),
+            self.config_write(),
+        );
+        let ready = blocking(move || {
+            if dirty || !file.exists() {
+                write();
+            }
+        });
+        if let Err(e) = ready.await {
+            tracing::warn!("{e:#}");
+        }
     }
 
     fn config_write(&self) -> impl FnOnce() + Send + 'static {

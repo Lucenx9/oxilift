@@ -177,3 +177,23 @@ From an external review of the import flow (15 findings), all fixed:
 - Update failures shown on a row (*Update failed: …*) are still the engine's English text; check errors are translated. Results saved by an earlier English run stay English until the next check.
 - The AppImage hasn't been tried on a desktop with a different icon theme; symbolic icons come from the host's theme.
 - No screen-reader pass with Orca; accessibility was checked in code (names, roles, labels) only.
+
+**Review of Milestones 7–8 and the second-round fixes** (16 findings; all addressed)
+- With *Download and ask* or *Automatic*, finishing a check no longer panics (a `RefCell` borrow was held while queuing downloads), so every find is queued and announced.
+- Removing an app deletes its AppImage only as a file: a folder found at that path is never deleted recursively (test). The running-app scan now comes before the stale-plan check, not between it and the deletion.
+- *Run once* runs only files that are AppImages (ELF with the AppImage magic, read on a worker); anything else dropped or opened goes to the import steps.
+- *Open* config file writes it only if it's missing or a change made in the app may still be saving, off the GTK thread; edits made by hand since startup are kept.
+- The exported report hides URL queries, fragments and user info in update sources (test); the GitHub token was already hidden.
+- Turning off *Open .AppImage files with Oxilift* removes only Oxilift from the AppImage defaults in `mimeapps.list`, keeping other choices (test). Turning it on finds Oxilift by desktop ID, so a fresh install works before the MIME cache is rebuilt; the switch is saved only if the system took the change, and goes back otherwise. `install.sh` rebuilds the desktop database.
+- A download waiting for approval says *verified* only when it was checked against a checksum.
+- A changed original that was moved aside is put back with a no-replace rename, which also works on filesystems without hard links (FAT).
+- A retried update is started before the policy queues downloads, so the user's click still installs it without a second confirmation.
+- Finds for apps changed during a check are dropped after the last network request (GitHub lookups), not before.
+- *Previous versions to keep* goes from 1 to 10: an update always keeps the version it replaces (D37).
+- The AppImage no longer forces X11 or an Adwaita `GTK_THEME` (D38); the build script moves only its own `.zsync` and fails if it's missing.
+- Two checks finishing in the same second save in the order they were made (test).
+- The import steps (*Choose file*, *Inspect*, *Review & integrate*) are translated; 386 strings in all.
+
+**Not verified**
+- The AppImage was rebuilt with the trimmed hook and ran (library shown, light theme followed the app setting) on an X11 session; not tried on a Wayland-only session.
+- The file-handler switch was tested on `mimeapps.list` text, not against a live desktop.

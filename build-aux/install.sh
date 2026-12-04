@@ -21,3 +21,7 @@ for lang in $(cat po/LINGUAS); do
     mkdir -p "$prefix/share/locale/$lang/LC_MESSAGES"
     msgfmt -o "$prefix/share/locale/$lang/LC_MESSAGES/oxilift.mo" "po/$lang.po"
 done
+# So the system finds Oxilift for AppImage files right away.
+if command -v update-desktop-database >/dev/null; then
+    update-desktop-database -q "$prefix/share/applications" || true
+fi

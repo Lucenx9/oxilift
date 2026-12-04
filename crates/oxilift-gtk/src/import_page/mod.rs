@@ -15,14 +15,19 @@ use gtk::{gdk, glib};
 use oxilift_core::library::{InstallMode, Integration, LibraryError, Review, Seen};
 
 use crate::backend::{Backend, Entry, Inspected};
-use crate::i18n::{fill, gettext};
+use crate::i18n::{fill, gettext, n_};
 use crate::widgets::{self, hbox, label, vbox};
 
 mod checks;
 mod review;
 
 /// Steps as shown in the sidebar, 1-based.
-pub const STEPS: [&str; 4] = ["Choose file", "Inspect", "Review & integrate", "Install"];
+pub const STEPS: [&str; 4] = [
+    n_("Choose file"),
+    n_("Inspect"),
+    n_("Review & integrate"),
+    n_("Install"),
+];
 
 #[derive(Debug, Clone)]
 pub enum ImportAction {

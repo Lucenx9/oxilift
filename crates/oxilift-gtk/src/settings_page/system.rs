@@ -16,11 +16,15 @@ use crate::i18n::{fill, gettext};
 const APPIMAGE_TYPES: [&str; 2] = ["application/vnd.appimage", "application/x-iso9660-appimage"];
 
 /// Makes Oxilift the default app for AppImage files, or stops being it.
-/// ponytail: runs on the GTK thread (reads the desktop entries that declare
-/// AppInfo's types, writes `mimeapps.list`); only on a switch toggle.
+/// ponytail: runs on the GTK thread (reads the installed desktop entries,
+/// writes `mimeapps.list`); only on a switch toggle.
 pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
     let id = format!("{}.desktop", crate::APP_ID);
-    let ours = gio::AppInfo::all_for_type(APPIMAGE_TYPES[0])
+    if !on {
+        return stop_handling(&id).map_err(|e| e.to_string());
+    }
+    // By desktop ID: a fresh install may not be in the MIME cache yet.
+    let ours = gio::AppInfo::all()
         .into_iter()
         .find(|a| a.id().as_deref() == Some(id.as_str()));
     let Some(ours) = ours else {
@@ -28,20 +32,64 @@ pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
             "Oxilift isn’t installed with a desktop entry, so the system can’t open AppImages with it",
         ));
     };
-    for t in APPIMAGE_TYPES {
-        let result = if on {
-            ours.set_as_default_for_type(t)
-        } else if gio::AppInfo::default_for_type(t, false).and_then(|a| a.id())
-            == Some(id.clone().into())
-        {
-            gio::AppInfo::reset_type_associations(t);
-            Ok(())
-        } else {
-            Ok(())
-        };
-        result.map_err(|e| e.to_string())?;
+    APPIMAGE_TYPES
+        .iter()
+        .try_for_each(|t| ours.set_as_default_for_type(t))
+        .map_err(|e| e.to_string())
+}
+
+/// Takes Oxilift out of the user's default apps for AppImages, leaving
+/// every other choice in `mimeapps.list` as it is.
+fn stop_handling(id: &str) -> std::io::Result<()> {
+    let file = glib::user_config_dir().join("mimeapps.list");
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let kept = without_default(&text, id);
+    if kept != text {
+        oxilift_core::fsutil::write_atomic(&file, kept.as_bytes())?;
     }
     Ok(())
+}
+
+/// `mimeapps.list` with `id` dropped from the AppImage types' defaults.
+fn without_default(text: &str, id: &str) -> String {
+    let mut defaults = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            defaults = trimmed == "[Default Applications]";
+        }
+        let kept = if defaults {
+            default_without(trimmed, id)
+        } else {
+            Some(line.to_owned())
+        };
+        if let Some(kept) = kept {
+            out.push_str(&kept);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// A `[Default Applications]` line without `id` for the AppImage types
+/// (`None` when nothing is left); other lines as they are.
+fn default_without(line: &str, id: &str) -> Option<String> {
+    let Some((key, apps)) = line
+        .split_once('=')
+        .filter(|(key, _)| APPIMAGE_TYPES.contains(&key.trim()))
+    else {
+        return Some(line.to_owned());
+    };
+    let rest: Vec<&str> = apps
+        .split(';')
+        .filter(|a| !a.is_empty() && a.trim() != id)
+        .collect();
+    (!rest.is_empty()).then(|| format!("{}={};", key.trim(), rest.join(";")))
 }
 
 /// What the system offers AppImages, for the check row and the report.
@@ -188,7 +236,35 @@ pub(super) fn check_row(ctx: &std::rc::Rc<Ctx>) -> (String, gtk::Box) {
     (title, row)
 }
 
-/// Writes a plain-text report for bug reports. The GitHub token is left out.
+/// An update source with what may be a credential left out: the query,
+/// fragment and user info of each URL in it.
+fn redact_source(source: &str) -> String {
+    source
+        .split('|')
+        .map(|part| match reqwest::Url::parse(part) {
+            Ok(mut url) if url.has_host() => {
+                let hidden = url.query().is_some()
+                    || url.fragment().is_some()
+                    || !url.username().is_empty()
+                    || url.password().is_some();
+                url.set_query(None);
+                url.set_fragment(None);
+                let _ = url.set_username("");
+                let _ = url.set_password(None);
+                let mut shown = url.to_string();
+                if hidden {
+                    shown.push_str(" (parts hidden)");
+                }
+                shown
+            }
+            _ => part.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// Writes a plain-text report for bug reports. The GitHub token and URL
+/// parts that may be credentials are left out.
 async fn export_report(ctx: std::rc::Rc<Ctx>, path: PathBuf) {
     let system = system().await;
     let mut config = ctx.backend.config.borrow().clone();
@@ -209,7 +285,9 @@ async fn export_report(ctx: std::rc::Rc<Ctx>, path: PathBuf) {
             .iter()
             .map(|a| {
                 let version = a.version.as_deref().unwrap_or("?");
-                let source = a.update_source().unwrap_or("none");
+                let source = a
+                    .update_source()
+                    .map_or_else(|| "none".into(), redact_source);
                 format!("  {} {version} (update source: {source})\n", a.id)
             })
             .collect();
@@ -224,4 +302,38 @@ async fn export_report(ctx: std::rc::Rc<Ctx>, path: PathBuf) {
         Err(e) => fill("Couldn’t save the report: {}", &[&format!("{e:#}")]),
     };
     (ctx.emit)(SettingsAction::Toast(message));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{redact_source, without_default};
+
+    #[test]
+    fn turning_off_the_handler_keeps_other_choices() {
+        let id = "io.github.lucenx9.Oxilift.desktop";
+        let list = "[Default Applications]\n\
+            application/vnd.appimage=io.github.lucenx9.Oxilift.desktop;other.desktop;\n\
+            application/x-iso9660-appimage=io.github.lucenx9.Oxilift.desktop;\n\
+            text/plain=io.github.lucenx9.Oxilift.desktop;\n\
+            [Added Associations]\n\
+            application/vnd.appimage=io.github.lucenx9.Oxilift.desktop;\n";
+        assert_eq!(
+            without_default(list, id),
+            "[Default Applications]\n\
+            application/vnd.appimage=other.desktop;\n\
+            text/plain=io.github.lucenx9.Oxilift.desktop;\n\
+            [Added Associations]\n\
+            application/vnd.appimage=io.github.lucenx9.Oxilift.desktop;\n"
+        );
+    }
+
+    #[test]
+    fn reports_leave_out_url_credentials() {
+        assert_eq!(
+            redact_source("zsync|https://u:p@example.com/a.zsync?sig=secret#x"),
+            "zsync|https://example.com/a.zsync (parts hidden)"
+        );
+        let plain = "gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync";
+        assert_eq!(redact_source(plain), plain);
+    }
 }

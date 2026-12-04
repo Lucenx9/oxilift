@@ -276,3 +276,16 @@ layout starts) and about 960 px the window couldn't fit its content, and
 longer languages overflowed even at 1100 px. The field now has a 160 px
 minimum and grows to its natural ≈ 260 px when there is room, which is
 what the mockup shows at its 1100 px size.
+
+## D37 — At least one previous version is kept
+An update keeps the version it replaces at its old path, so a launch the
+desktop started just before the update (outside the library lock) still
+finds its file. *Previous versions to keep* therefore starts at 1; a config
+with 0 is treated as 1.
+
+## D38 — The AppImage's GTK launch hook is trimmed
+linuxdeploy's GTK plugin writes `GDK_BACKEND=x11` (a workaround for older
+GTK on Wayland) and `GTK_THEME=Adwaita:<variant>` into the launch hook. The
+first stops Oxilift opening on Wayland-only sessions; the second overrides
+libadwaita, which handles light, dark and the app's own theme setting.
+`appimage.sh` deploys with the plugin, removes both lines, then packages.
