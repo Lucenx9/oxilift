@@ -14,6 +14,21 @@ use crate::{appimage, fsutil, paths::Paths};
 
 mod delta;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub bytes_per_sec: u64,
+    pub delta_saved: u64,
+}
+
+impl DownloadProgress {
+    /// Bytes available locally, including blocks reused by zsync.
+    pub fn done(&self) -> u64 {
+        self.downloaded + self.delta_saved
+    }
+}
+
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
 pub(super) fn check_image_size(size: u64) -> Result<(), UpdateError> {
@@ -30,25 +45,43 @@ pub(super) struct Transfer<'a> {
     pub available: &'a Available,
     pub job: &'a mut Job,
     pub bytes_downloaded: &'a mut u64,
+    /// The zsync header's SHA-1, also used to verify a full fallback.
+    control_checksum: Option<Checksum>,
+}
+
+impl<'a> Transfer<'a> {
+    pub(super) fn new(
+        client: &'a Client,
+        available: &'a Available,
+        job: &'a mut Job,
+        bytes_downloaded: &'a mut u64,
+    ) -> Self {
+        Self {
+            client,
+            available,
+            job,
+            bytes_downloaded,
+            control_checksum: None,
+        }
+    }
 }
 
 pub(super) async fn fetch(
     dir: &Path,
     seed: &Path,
-    transfer: &mut Transfer<'_>,
+    mut transfer: Transfer<'_>,
     try_delta: bool,
 ) -> Result<(Verified, bool), UpdateError> {
     if let Some(size) = transfer.available.size {
         check_image_size(size)?;
     }
-    let mut control_checksum = None;
     if let Some(url) = transfer
         .available
         .zsync_url
         .as_deref()
         .filter(|_| try_delta)
     {
-        match delta::download(dir, seed, url, transfer, &mut control_checksum).await {
+        match delta::download(dir, seed, url, &mut transfer).await {
             Ok(verified) => return Ok((verified, true)),
             Err(error @ (UpdateError::Cancelled | UpdateError::ImageTooLarge { .. })) => {
                 return Err(error)
@@ -58,16 +91,12 @@ pub(super) async fn fetch(
             }
         }
     }
-    full(dir, transfer, control_checksum.as_ref())
+    full(dir, &mut transfer)
         .await
         .map(|verified| (verified, false))
 }
 
-async fn full(
-    dir: &Path,
-    transfer: &mut Transfer<'_>,
-    control_checksum: Option<&Checksum>,
-) -> Result<Verified, UpdateError> {
+async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, UpdateError> {
     transfer.job.ready(JobState::Downloading).await?;
     let temp = temporary_file(dir)?;
     let mut file = tokio::fs::File::from_std(temp.file.reopen()?);
@@ -82,7 +111,7 @@ async fn full(
     }
     let mut meter = Meter::new(transfer.available.size.or(response.content_length()), 0);
     let mut digest = Hash::new(transfer.available.checksum.as_ref());
-    let mut control_digest = Hash::new(control_checksum);
+    let mut control_digest = Hash::new(transfer.control_checksum.as_ref());
     let mut sha256 = Sha256::new();
     while let Some(chunk) = transfer
         .job
@@ -111,7 +140,7 @@ async fn full(
             .available
             .checksum
             .clone()
-            .or_else(|| control_checksum.cloned()),
+            .or_else(|| transfer.control_checksum.clone()),
     )
 }
 
@@ -371,12 +400,12 @@ impl Meter {
         self.sent = true;
         self.last_bytes = self.downloaded;
         self.last_at = Instant::now();
-        job.progress(
-            self.downloaded,
-            self.total,
-            self.speed as u64,
-            self.delta_saved,
-        );
+        job.progress(DownloadProgress {
+            downloaded: self.downloaded,
+            total: self.total,
+            bytes_per_sec: self.speed as u64,
+            delta_saved: self.delta_saved,
+        });
     }
 }
 

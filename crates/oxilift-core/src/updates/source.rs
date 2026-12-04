@@ -55,42 +55,44 @@ pub enum Source {
 impl Source {
     pub fn parse(s: &str) -> Result<Self, UpdateError> {
         let fields: Vec<_> = s.split('|').collect();
-        match fields.as_slice() {
-            ["github", owner, repo, pattern] if valid_repo(owner, repo) && !pattern.is_empty() => {
-                Ok(Self::GithubReleases {
-                    owner: (*owner).into(),
-                    repo: (*repo).into(),
-                    tag: Tag::Latest,
-                    pattern: (*pattern).into(),
-                    zsync: false,
-                })
+        let source = match fields.as_slice() {
+            ["zsync", url] => Url::parse(url)
+                .ok()
+                .filter(secure_url)
+                .map(|_| Self::Zsync { url: (*url).into() }),
+            github => Self::parse_github(github),
+        };
+        source.ok_or_else(|| UpdateError::InvalidSource(s.into()))
+    }
+
+    fn parse_github(fields: &[&str]) -> Option<Self> {
+        let (kind, owner, repo, tag, pattern) = match *fields {
+            [kind @ "github", owner, repo, pattern] => (kind, owner, repo, "latest", pattern),
+            [kind @ ("gh-releases-zsync" | "gh-releases-direct"), owner, repo, tag, pattern] => {
+                (kind, owner, repo, tag, pattern)
             }
-            ["gh-releases-zsync", owner, repo, tag, pattern]
-                if valid_repo(owner, repo) && !tag.is_empty() && !pattern.is_empty() =>
-            {
-                Ok(Self::GithubReleases {
-                    owner: (*owner).into(),
-                    repo: (*repo).into(),
-                    tag: Tag::parse(tag),
-                    pattern: (*pattern).into(),
-                    zsync: true,
-                })
-            }
-            ["gh-releases-direct", owner, repo, tag, pattern]
-                if valid_repo(owner, repo) && !tag.is_empty() && !pattern.is_empty() =>
-            {
-                Ok(Self::GithubDirect {
-                    owner: (*owner).into(),
-                    repo: (*repo).into(),
-                    tag: Tag::parse(tag),
-                    pattern: (*pattern).into(),
-                })
-            }
-            ["zsync", url] if Url::parse(url).is_ok_and(|url| secure_url(&url)) => {
-                Ok(Self::Zsync { url: (*url).into() })
-            }
-            _ => Err(UpdateError::InvalidSource(s.into())),
+            _ => return None,
+        };
+        if !valid_repo(owner, repo) || [tag, pattern].contains(&"") {
+            return None;
         }
+        let (owner, repo, tag, pattern) =
+            (owner.into(), repo.into(), Tag::parse(tag), pattern.into());
+        Some(match kind {
+            "gh-releases-direct" => Self::GithubDirect {
+                owner,
+                repo,
+                tag,
+                pattern,
+            },
+            _ => Self::GithubReleases {
+                owner,
+                repo,
+                tag,
+                pattern,
+                zsync: kind == "gh-releases-zsync",
+            },
+        })
     }
 }
 

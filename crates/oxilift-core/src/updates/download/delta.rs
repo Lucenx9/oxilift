@@ -16,9 +16,8 @@ pub(super) async fn download(
     seed: &Path,
     control_url: &str,
     transfer: &mut Transfer<'_>,
-    control_checksum: &mut Option<Checksum>,
 ) -> Result<Verified, UpdateError> {
-    let control = fetch_control(control_url, transfer, control_checksum).await?;
+    let control = fetch_control(control_url, transfer).await?;
     if let Some(expected) = transfer
         .available
         .size
@@ -67,11 +66,7 @@ pub(super) async fn download(
     )
 }
 
-async fn fetch_control(
-    url: &str,
-    transfer: &mut Transfer<'_>,
-    control_checksum: &mut Option<Checksum>,
-) -> Result<Control, UpdateError> {
+async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control, UpdateError> {
     let request = transfer.client.get(url)?.send();
     let mut response = transfer
         .job
@@ -98,7 +93,7 @@ async fn fetch_control(
         if !header_seen && zsync::header_end(&bytes[..bytes.len().min(zsync::MAX_HEADER)]).is_some()
         {
             let header = zsync::Header::parse(&bytes)?;
-            *control_checksum = header.sha1().map(Checksum::Sha1);
+            transfer.control_checksum = header.sha1().map(Checksum::Sha1);
             if let Some(length) = header.length() {
                 check_image_size(length)?;
             }

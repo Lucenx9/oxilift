@@ -38,20 +38,16 @@ pub(in crate::updates) fn reuse(
             checkpoint = pos.saturating_add(32 * 1024);
         }
         let Some(matches) = index.find(control, &window, &mut hash_budget)? else {
-            let mut incoming = [0];
-            if length - pos > control.block_size as u64 {
-                input.read_exact(&mut incoming)?;
-            }
-            window.slide(incoming[0]);
+            window.slide(&mut input, length - pos)?;
             pos += 1;
             continue;
         };
-        for (i, target) in matches.into_iter().enumerate() {
-            if i % 256 == 0 {
-                check_cancelled(&cancelled)?;
+        for batch in matches.chunks(256) {
+            check_cancelled(&cancelled)?;
+            for &target in batch {
+                window.write(output, control.block(target))?;
+                found[target] = true;
             }
-            window.write(output, control.block(target))?;
-            found[target] = true;
         }
         pos = pos.saturating_add(control.block_size as u64);
         if pos < length {
@@ -177,10 +173,16 @@ impl Window {
         Ok(())
     }
 
-    fn slide(&mut self, incoming: u8) {
+    fn slide(&mut self, input: &mut impl Read, remaining: u64) -> std::io::Result<()> {
+        let mut next = [0];
+        if remaining > self.bytes.len() as u64 {
+            input.read_exact(&mut next)?;
+        }
+        let incoming = next[0];
         let outgoing = std::mem::replace(&mut self.bytes[self.start], incoming);
         self.rolling.slide(outgoing, incoming, self.bytes.len());
         self.start = (self.start + 1) & (self.bytes.len() - 1);
+        Ok(())
     }
 
     fn md4(&self) -> [u8; 16] {

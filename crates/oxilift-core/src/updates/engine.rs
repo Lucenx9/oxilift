@@ -1,58 +1,30 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
 use super::{
     client::InstalledIdentity,
     download::{self, Transfer},
-    Available, Checksum, Client, FailureReason, UpdateError, UpdateFailure,
+    Available, Checksum, Client, UpdateError, UpdateFailure,
 };
 use crate::appimage::{self, AppImageInfo};
 use crate::config::{Config, UpdatePolicy};
 use crate::library::{AppRecord, Library, LibraryError};
 use crate::{fsutil, launcher, paths::Paths};
 
+pub(super) mod history;
+mod job;
 mod staged;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum JobState {
-    Queued,
-    Downloading,
-    Paused,
-    Verifying,
-    AwaitingApproval,
-    Staged,
-    Installed,
-    Failed(UpdateFailure),
-    Cancelled,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UpdateEvent {
-    State {
-        app_id: String,
-        state: JobState,
-    },
-    Progress {
-        app_id: String,
-        downloaded: u64,
-        total: Option<u64>,
-        bytes_per_sec: u64,
-        delta_saved: u64,
-    },
-    /// The download is complete and waits (approval, or the app to quit):
-    /// whether it was checked against a published checksum.
-    Downloaded {
-        app_id: String,
-        checksum: bool,
-    },
-}
+use history::{History, HistoryEntry};
+pub(super) use job::Job;
+use job::{Activity, Approval, Control};
+pub use job::{JobState, UpdateEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UpdaterConfig {
@@ -77,21 +49,6 @@ impl From<&Config> for UpdaterConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HistoryEntry {
-    pub app_id: String,
-    pub name: String,
-    pub from: Option<String>,
-    pub to: Option<String>,
-    pub at: u64,
-    pub ok: bool,
-    pub bytes_downloaded: u64,
-    pub delta: bool,
-    pub note: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failure: Option<FailureReason>,
-}
-
 #[derive(Debug, Clone)]
 pub struct Updater(Arc<Inner>);
 
@@ -107,53 +64,8 @@ struct Inner {
     slots: Arc<Semaphore>,
     slots_changed: Notify,
     staged: watch::Sender<()>,
-    history: Mutex<Vec<HistoryEntry>>,
-    /// Serialises history writes, so `history` is never held during I/O.
-    history_file: Mutex<()>,
+    history: History,
     runtime: Handle,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Activity {
-    Active,
-    Paused,
-    Cancelled,
-    Applying,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Approval {
-    Pending,
-    Waiting,
-    Granted,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Control {
-    activity: Activity,
-    approval: Approval,
-}
-
-impl Control {
-    fn needs_approval(self, policy: UpdatePolicy) -> bool {
-        policy != UpdatePolicy::Automatic && self.approval != Approval::Granted
-    }
-
-    fn wait_for_approval(&mut self) -> bool {
-        if self.approval != Approval::Pending {
-            return false;
-        }
-        self.approval = Approval::Waiting;
-        true
-    }
-
-    fn begin_applying(&mut self, policy: UpdatePolicy) -> bool {
-        if self.activity != Activity::Active || self.needs_approval(policy) {
-            return false;
-        }
-        self.activity = Activity::Applying;
-        true
-    }
 }
 
 enum Work {
@@ -161,29 +73,19 @@ enum Work {
     Recover(Box<staged::Pending>),
 }
 
-pub(super) struct Job {
-    app_id: String,
-    events: mpsc::UnboundedSender<UpdateEvent>,
-    control: watch::Receiver<Control>,
-    commands: watch::Sender<Control>,
-    state: JobState,
-    staged_dir: Option<PathBuf>,
-}
-
-const HISTORY_LIMIT: usize = 200;
-
 impl Updater {
     /// Managed launchers must hold the same library mutex from app lookup
     /// through process spawn to serialize with the final update check and install.
+    /// Construction reads the library's paths, so the caller leaves it unlocked.
     pub fn new(
         client: Client,
         library: Arc<Mutex<Library>>,
-        paths: Paths,
         cfg: UpdaterConfig,
         runtime: Handle,
     ) -> (Self, mpsc::UnboundedReceiver<UpdateEvent>) {
         let (events, receiver) = mpsc::unbounded_channel();
-        let history = Mutex::new(load_history(&paths.history_file()));
+        let paths = lock(&library).paths().clone();
+        let history = History::new(paths.history_file());
         let inner = Inner {
             client,
             library,
@@ -196,7 +98,6 @@ impl Updater {
             slots_changed: Notify::new(),
             staged: watch::Sender::new(()),
             history,
-            history_file: Mutex::new(()),
             runtime,
         };
         let updater = Self(Arc::new(inner));
@@ -298,7 +199,7 @@ impl Updater {
     }
 
     pub fn history(&self) -> Vec<HistoryEntry> {
-        lock(&self.0.history).clone()
+        self.0.history.entries()
     }
 
     /// Delay new downloads while this connection is metered and the policy
@@ -377,7 +278,7 @@ impl Inner {
             if let Some(dir) = staged_dir {
                 staged::remove(&dir);
             }
-            inner.save_history(entry);
+            inner.history.push(entry);
         })
         .await
         {
@@ -406,12 +307,7 @@ impl Inner {
         let (image, delta) = download::fetch(
             &download::transfers_dir(&self.paths),
             &app.path,
-            &mut Transfer {
-                client: &self.client,
-                available,
-                job,
-                bytes_downloaded: &mut entry.bytes_downloaded,
-            },
+            Transfer::new(&self.client, available, job, &mut entry.bytes_downloaded),
             cfg.delta,
         )
         .await?;
@@ -569,23 +465,6 @@ impl Inner {
             Err(error) => Err(error.into()),
         }
     }
-
-    fn save_history(&self, entry: HistoryEntry) {
-        let _writing = lock(&self.history_file);
-        let entries = {
-            let mut entries = lock(&self.history);
-            entries.insert(0, entry);
-            entries.truncate(HISTORY_LIMIT);
-            entries.clone()
-        };
-        let path = self.paths.history_file();
-        let result = serde_json::to_vec_pretty(&entries)
-            .map_err(std::io::Error::other)
-            .and_then(|bytes| fsutil::write_atomic(&path, &bytes));
-        if let Err(error) = result {
-            tracing::warn!(%error, path = %path.display(), "could not save update history");
-        }
-    }
 }
 
 struct Installation {
@@ -670,102 +549,8 @@ impl Drop for Slot<'_> {
     }
 }
 
-impl Job {
-    pub fn cancellation_check(&self) -> impl Fn() -> bool + Send + 'static {
-        let control = self.control.clone();
-        move || control.borrow().activity == Activity::Cancelled
-    }
-
-    pub fn emit(&mut self, state: JobState) {
-        if self.state != state {
-            self.state = state;
-            self.send_state();
-        }
-    }
-
-    fn send_state(&self) {
-        let _ = self.events.send(UpdateEvent::State {
-            app_id: self.app_id.clone(),
-            state: self.state.clone(),
-        });
-    }
-
-    fn downloaded(&self, checksum: bool) {
-        let _ = self.events.send(UpdateEvent::Downloaded {
-            app_id: self.app_id.clone(),
-            checksum,
-        });
-    }
-
-    pub fn progress(&self, downloaded: u64, total: Option<u64>, speed: u64, delta_saved: u64) {
-        let _ = self.events.send(UpdateEvent::Progress {
-            app_id: self.app_id.clone(),
-            downloaded,
-            total,
-            bytes_per_sec: speed,
-            delta_saved,
-        });
-    }
-
-    pub async fn ready(&mut self, phase: JobState) -> Result<(), UpdateError> {
-        loop {
-            let control = self.control.borrow_and_update().activity;
-            match control {
-                Activity::Cancelled => return Err(UpdateError::Cancelled),
-                Activity::Paused => {
-                    self.emit(JobState::Paused);
-                    self.control
-                        .changed()
-                        .await
-                        .map_err(|_| UpdateError::Cancelled)?;
-                }
-                _ => {
-                    self.emit(phase);
-                    return Ok(());
-                }
-            }
-        }
-    }
-
-    pub async fn during<T>(
-        &mut self,
-        phase: JobState,
-        work: impl std::future::Future<Output = T>,
-    ) -> Result<T, UpdateError> {
-        tokio::pin!(work);
-        loop {
-            self.ready(phase.clone()).await?;
-            tokio::select! {
-                biased;
-                changed = self.control.changed() => {
-                    changed.map_err(|_| UpdateError::Cancelled)?;
-                }
-                result = &mut work => return Ok(result),
-            }
-        }
-    }
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn load_history(path: &Path) -> Vec<HistoryEntry> {
-    let result = std::fs::read(path).and_then(|bytes| {
-        serde_json::from_slice::<Vec<HistoryEntry>>(&bytes).map_err(std::io::Error::other)
-    });
-    match result {
-        Ok(mut entries) => {
-            entries.truncate(HISTORY_LIMIT);
-            entries
-        }
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(%error, path = %path.display(), "could not load update history");
-            }
-            Vec::new()
-        }
-    }
 }

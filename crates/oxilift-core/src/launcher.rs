@@ -201,8 +201,9 @@ mod tests {
     #[test]
     fn detects_running_by_exe_and_appimage_env() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("Fake.AppImage");
-        std::fs::copy("/bin/sleep", &exe).unwrap();
+        let exe = PathBuf::from("/bin/sleep");
+        let image = dir.path().join("Fake.AppImage");
+        std::fs::write(&image, b"fixture").unwrap();
 
         let mut by_exe = Command::new(&exe).arg("5").spawn().unwrap();
         assert!(wait_until(
@@ -210,18 +211,18 @@ mod tests {
         ));
         by_exe.kill().unwrap();
         by_exe.wait().unwrap();
-        assert!(wait_until(|| !is_running(&exe)));
 
-        let mut by_env = Command::new("/bin/sleep")
+        let mut by_env = Command::new(&exe)
             .arg("5")
-            .env("APPIMAGE", &exe)
+            .env("APPIMAGE", &image)
             .spawn()
             .unwrap();
         assert!(wait_until(
-            || running_pids(std::slice::from_ref(&exe)).contains(&by_env.id())
+            || running_pids(std::slice::from_ref(&image)).contains(&by_env.id())
         ));
         by_env.kill().unwrap();
         by_env.wait().unwrap();
+        assert!(wait_until(|| !is_running(&image)));
     }
 
     #[test]

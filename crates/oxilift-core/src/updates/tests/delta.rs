@@ -19,10 +19,7 @@ async fn reconstructs_shifted_blocks_and_coalesces_adjacent_missing_ranges() {
             sample.target.len() as u64
         );
         assert!(sample.server.ranges().contains(&sample.changed_range));
-        assert_eq!(
-            sample.server.requests().len(),
-            sample.server.ranges().len() + 1
-        );
+        sample.assert_download_requests(0);
         sample.assert_installed();
     }
 }
@@ -38,10 +35,7 @@ async fn corrupted_delta_falls_back_to_full_download() {
     assert!(history[0].ok && !history[0].delta);
     assert!(history[0].bytes_downloaded > sample.target.len() as u64);
     assert!(!sample.server.ranges().is_empty());
-    assert_eq!(
-        sample.server.requests().len(),
-        sample.server.ranges().len() + 2
-    );
+    sample.assert_download_requests(1);
     sample.assert_installed();
 }
 
@@ -118,13 +112,8 @@ async fn verifies_published_checksum_even_when_reconstructed_sha1_matches() {
         matches!(outcome, JobState::Failed(message) if message.detail.starts_with("checksum mismatch:"))
     );
     assert!(!updater.history()[0].ok);
-    assert_eq!(
-        sample.server.requests().len(),
-        sample.server.ranges().len() + 2
-    );
-    assert_eq!(sample.harness.app(), sample.old);
-    assert_eq!(std::fs::read(&sample.old.path).unwrap(), sample.seed);
-    sample.harness.assert_no_temps();
+    sample.assert_download_requests(1);
+    sample.assert_original_preserved();
 }
 
 struct Sample {
@@ -194,6 +183,23 @@ impl Sample {
         assert_eq!(std::fs::read(&app.versions[0].path).unwrap(), self.seed);
         self.harness.assert_no_temps();
     }
+
+    fn assert_download_requests(&self, full_downloads: usize) {
+        let requests = self.server.requests();
+        let expected = 1 + self.server.ranges().len() + full_downloads;
+        assert_eq!(
+            requests.len(),
+            expected,
+            "control, ranges, and full downloads"
+        );
+        assert_eq!(requests[0], "/update.zsync");
+    }
+
+    fn assert_original_preserved(&self) {
+        assert_eq!(self.harness.app(), self.old);
+        assert_eq!(std::fs::read(&self.old.path).unwrap(), self.seed);
+        self.harness.assert_no_temps();
+    }
 }
 
 async fn delta_progress(events: &mut mpsc::UnboundedReceiver<UpdateEvent>) -> u64 {
@@ -204,7 +210,7 @@ async fn delta_progress(events: &mut mpsc::UnboundedReceiver<UpdateEvent>) -> u6
             .unwrap()
             .unwrap()
         {
-            UpdateEvent::Progress { delta_saved, .. } => saved = delta_saved,
+            UpdateEvent::Progress { progress, .. } => saved = progress.delta_saved,
             UpdateEvent::State {
                 state: JobState::Installed,
                 ..

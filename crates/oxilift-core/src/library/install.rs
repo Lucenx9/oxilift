@@ -70,14 +70,13 @@ impl Library {
         }
         let pruned = versions_to_prune(&mut record, opts.keep_versions);
         let idx = existing.unwrap_or(self.apps.len());
-        let mut desktop_before = None;
-        if let Err(error) = self.save_install(idx, &record, info, &mut desktop_before) {
+        if let Err(failure) = self.save_install(idx, &record, info) {
             rollback_placement(info, &dest, opts.mode);
             restore_previous(replaced, kept.as_ref());
-            if let Some(before) = desktop_before {
+            if let Some(before) = failure.desktop {
                 before.restore(&self.paths, &record);
             }
-            return Err(error);
+            return Err(failure.error);
         }
         undo(
             integration::remove_obsolete_command(&self.paths, old.as_ref(), &record),
@@ -97,10 +96,14 @@ impl Library {
         idx: usize,
         record: &AppRecord,
         info: &AppImageInfo,
-        desktop_before: &mut Option<DesktopBackup>,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), FailedSave> {
         let metadata = MetadataBackup::take(self.paths.app_meta_dir(&record.id))
-            .map_err(LibraryError::io("saving app metadata"))?;
+            .map_err(LibraryError::io("saving app metadata"))
+            .map_err(|error| FailedSave {
+                error,
+                desktop: None,
+            })?;
+        let mut desktop_before = None;
         let result = metadata
             .seed()
             .and_then(|()| {
@@ -123,10 +126,13 @@ impl Library {
                 .map_err(LibraryError::io(format!("integrating {}", record.name)))
             })
             .and_then(|()| self.save_record_at(idx, record.clone()));
-        if result.is_err() {
+        result.map_err(|error| {
             metadata.restore();
-        }
-        result
+            FailedSave {
+                error,
+                desktop: desktop_before.map(Box::new),
+            }
+        })
     }
 
     fn save_record_at(&mut self, idx: usize, record: AppRecord) -> Result<()> {
@@ -179,6 +185,11 @@ impl Library {
         };
         free_name(&self.paths.apps_dir, &info.path, name)
     }
+}
+
+struct FailedSave {
+    error: LibraryError,
+    desktop: Option<Box<DesktopBackup>>,
 }
 
 struct DesktopBackup {
@@ -304,10 +315,8 @@ fn place_copy(from: &Path, to: &Path) -> io::Result<()> {
     // entry in the apps folder.
     let handle = std::fs::File::open(dir.path())?;
     let meta = handle.metadata()?;
-    if !meta.is_dir()
-        || meta.mode() & 0o777 != 0o700
-        || meta.uid() != std::fs::metadata("/proc/self")?.uid()
-    {
+    let has_private_mode = meta.is_dir() && meta.mode() & 0o777 == 0o700;
+    if !has_private_mode || meta.uid() != std::fs::metadata("/proc/self")?.uid() {
         return Err(io::Error::other(
             "AppImage placement directory is not private",
         ));

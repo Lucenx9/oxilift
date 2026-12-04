@@ -171,12 +171,19 @@ impl Client {
                 pattern,
             } => {
                 let release = self.release(&owner, &repo, &tag).await?;
-                self.github_update(app, release, &pattern, with_zsync)
-                    .await?
-                    .map(|mut available| {
-                        available.source_label = format!("GitHub · {owner}/{repo}");
-                        available
-                    })
+                self.github_update(
+                    app,
+                    release,
+                    AssetPattern {
+                        pattern: &pattern,
+                        with_zsync,
+                    },
+                )
+                .await?
+                .map(|mut available| {
+                    available.source_label = format!("GitHub · {owner}/{repo}");
+                    available
+                })
             }
             Source::Zsync { url } => self.direct_update(app, url).await?,
         };
@@ -283,16 +290,15 @@ impl Client {
         &self,
         app: &AppRecord,
         release: Release,
-        pattern: &str,
-        with_zsync: bool,
+        selection: AssetPattern<'_>,
     ) -> Result<Option<Available>, UpdateError> {
         let version = strip_v(release.tag_name.trim());
         let new_version = (!version.is_empty()).then(|| version.to_owned());
-        let Some(asset) = find_asset(&release.assets, pattern, with_zsync, app.arch) else {
+        let Some(asset) = selection.find(&release.assets, app.arch) else {
             return if matching_versions(&app.version, &new_version) {
                 Ok(None)
             } else {
-                Err(UpdateError::NoAsset(pattern.into()))
+                Err(UpdateError::NoAsset(selection.pattern.into()))
             };
         };
         secure_request_url(&asset.browser_download_url)?;
@@ -469,31 +475,33 @@ fn asset_for_arch(name: &str, arch: appimage::Arch) -> bool {
         })
 }
 
-fn find_asset<'a>(
-    assets: &'a [Asset],
-    pattern: &str,
+struct AssetPattern<'a> {
+    pattern: &'a str,
     with_zsync: bool,
-    arch: appimage::Arch,
-) -> Option<&'a Asset> {
-    // Keep release ordering within each preference.
-    let prefer_arch = |asset: &&Asset| !asset_for_arch(&asset.name, arch);
-    if with_zsync {
-        assets
-            .iter()
-            .filter_map(|control| {
-                let name = control.name.strip_suffix(".zsync")?;
-                if appimage_asset(name) && source::glob(pattern, &control.name) {
-                    assets.iter().find(|asset| asset.name == name)
-                } else {
-                    None
-                }
-            })
-            .min_by_key(prefer_arch)
-    } else {
-        assets
-            .iter()
-            .filter(|a| appimage_asset(&a.name) && source::glob(pattern, &a.name))
-            .min_by_key(prefer_arch)
+}
+
+impl AssetPattern<'_> {
+    fn find<'a>(&self, assets: &'a [Asset], arch: appimage::Arch) -> Option<&'a Asset> {
+        // Keep release ordering within each preference.
+        let prefer_arch = |asset: &&Asset| !asset_for_arch(&asset.name, arch);
+        if self.with_zsync {
+            assets
+                .iter()
+                .filter_map(|control| {
+                    let name = control.name.strip_suffix(".zsync")?;
+                    if appimage_asset(name) && source::glob(self.pattern, &control.name) {
+                        assets.iter().find(|asset| asset.name == name)
+                    } else {
+                        None
+                    }
+                })
+                .min_by_key(prefer_arch)
+        } else {
+            assets
+                .iter()
+                .filter(|a| appimage_asset(&a.name) && source::glob(self.pattern, &a.name))
+                .min_by_key(prefer_arch)
+        }
     }
 }
 

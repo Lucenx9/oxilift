@@ -21,7 +21,6 @@ impl DesktopFile {
     /// Value of `key` in `group` (unlocalized key only).
     pub fn get(&self, group: &str, key: &str) -> Option<&str> {
         self.entries(group)
-            .into_iter()
             .find(|(k, _, _)| *k == key)
             .map(|(_, v, _)| v)
     }
@@ -58,7 +57,6 @@ impl DesktopFile {
         let line = format!("{key}={value}");
         let existing = self
             .entries(group)
-            .into_iter()
             .find(|(k, _, _)| *k == key)
             .map(|(_, _, i)| i);
         if let Some(idx) = existing {
@@ -72,7 +70,6 @@ impl DesktopFile {
     pub fn remove(&mut self, group: &str, key: &str) {
         let doomed: Vec<usize> = self
             .entries(group)
-            .into_iter()
             .filter(|(k, _, _)| {
                 *k == key || k.strip_prefix(key).is_some_and(|r| r.starts_with('['))
             })
@@ -84,20 +81,19 @@ impl DesktopFile {
     }
 
     /// `(key, value, line index)` for each entry of `group`.
-    fn entries(&self, group: &str) -> Vec<(&str, &str, usize)> {
+    fn entries<'a, 'g>(
+        &'a self,
+        group: &'g str,
+    ) -> impl Iterator<Item = (&'a str, &'a str, usize)> + use<'a, 'g> {
         let mut current = None;
-        self.lines
-            .iter()
-            .enumerate()
-            .filter_map(|(i, line)| {
-                if let Some(name) = group_name(line) {
-                    current = Some(name);
-                    return None;
-                }
-                let (k, v) = key_value(line).filter(|_| current == Some(group))?;
-                Some((k, v, i))
-            })
-            .collect()
+        self.lines.iter().enumerate().filter_map(move |(i, line)| {
+            if let Some(name) = group_name(line) {
+                current = Some(name);
+                return None;
+            }
+            let (k, v) = key_value(line).filter(|_| current == Some(group))?;
+            Some((k, v, i))
+        })
     }
 
     /// Index right after the last non-blank line of `group`.

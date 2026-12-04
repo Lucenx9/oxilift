@@ -53,13 +53,15 @@ fn install_moves_integrates_and_persists() {
     let desktop = std::fs::read_to_string(env.paths.desktop_file(&rec.id)).unwrap();
     let d = DesktopFile::parse(&desktop);
     let launcher = env.paths.launcher(&rec.id);
-    assert_eq!(
-        d.main("Exec"),
-        Some(format!("{} %U", launcher.display()).as_str())
-    );
-    assert_eq!(d.main("Icon"), Some("oxilift-md.obsidian.Obsidian"));
-    assert_eq!(d.main("MimeType"), Some("x-scheme-handler/obsidian;"));
-    assert_eq!(d.main("X-Oxilift-AppId"), Some("md.obsidian.Obsidian"));
+    let exec = format!("{} %U", launcher.display());
+    for (key, value) in [
+        ("Exec", exec.as_str()),
+        ("Icon", "oxilift-md.obsidian.Obsidian"),
+        ("MimeType", "x-scheme-handler/obsidian;"),
+        ("X-Oxilift-AppId", "md.obsidian.Obsidian"),
+    ] {
+        assert_eq!(d.main(key), Some(value), "{key}");
+    }
     assert!(env
         .paths
         .hicolor_dir()
@@ -180,13 +182,7 @@ fn metadata_write_failure_restores_current_file_record_and_launcher() {
         lib.install(&next, &opts),
         Err(LibraryError::Io { context, .. }) if context == "saving app metadata"
     ));
-    assert_eq!(lib.apps(), std::slice::from_ref(&old));
-    assert_eq!(Library::open(env.paths.clone()).unwrap().apps(), lib.apps());
-    assert_eq!(appimage::sha256_file(&old.path).unwrap(), old.sha256);
-    assert_eq!(
-        std::fs::read_link(env.paths.launcher(&old.id)).unwrap(),
-        old.path
-    );
+    assert_current_installation(&lib, &old);
     assert_eq!(appimage::sha256_file(&next.path).unwrap(), next.sha256);
     assert!(metadata.is_dir());
 }
@@ -210,18 +206,24 @@ fn library_save_failure_restores_current_file_record_and_launcher() {
     std::fs::create_dir(&record_path).unwrap();
     let next = fixture(&env, "Demo-2.AppImage", "2.0");
     assert!(lib.install(&next, &InstallOptions::default()).is_err());
-    assert_eq!(lib.apps(), std::slice::from_ref(&old));
     std::fs::remove_dir(&record_path).unwrap();
     std::fs::write(&record_path, saved_record).unwrap();
-    assert_eq!(Library::open(env.paths.clone()).unwrap().apps(), lib.apps());
-    assert_eq!(appimage::sha256_file(&old.path).unwrap(), old.sha256);
-    assert_eq!(
-        std::fs::read_link(env.paths.launcher(&old.id)).unwrap(),
-        old.path
-    );
+    assert_current_installation(&lib, &old);
     assert_eq!(std::fs::read(&metadata).unwrap(), original_template);
     assert!(next.path.is_file());
     assert!(!env.paths.apps_dir.join("Demo-2.AppImage").exists());
+}
+
+fn assert_current_installation(library: &Library, expected: &AppRecord) {
+    let paths = library.paths();
+    assert_eq!(library.apps(), std::slice::from_ref(expected));
+    assert_eq!(Library::open(paths.clone()).unwrap().apps(), library.apps());
+    let sha256 = appimage::sha256_file(&expected.path).unwrap();
+    let launcher = paths.launcher(&expected.id).read_link().unwrap();
+    assert_eq!(
+        (sha256.as_str(), launcher.as_path()),
+        (expected.sha256.as_str(), expected.path.as_path())
+    );
 }
 
 #[test]

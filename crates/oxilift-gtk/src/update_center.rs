@@ -14,13 +14,16 @@ use oxilift_core::config::{CheckInterval, Config, UpdatePolicy};
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{
-    self, Available, CheckOutcome, Client, HistoryEntry, JobState, Support, UpdateEvent, Updater,
-    UpdaterConfig,
+    Available, Client, HistoryEntry, JobState, UpdateEvent, Updater, UpdaterConfig,
 };
 
-use serde::{Deserialize, Serialize};
+use crate::backend::runtime;
 
-use crate::backend::{lock, runtime};
+mod cache;
+mod check;
+
+use cache::LastCheck;
+use check::{check_all, is_due, Found};
 
 /// What changed, so screens can refresh just enough.
 #[derive(Debug, Clone)]
@@ -37,21 +40,7 @@ pub enum Change {
     Failed(String, String),
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Progress {
-    pub downloaded: u64,
-    pub total: Option<u64>,
-    pub bytes_per_sec: u64,
-    pub delta_saved: u64,
-}
-
-impl Progress {
-    /// Bytes in hand: downloaded plus reused from the old version (zsync).
-    /// `total` is the whole new file.
-    pub fn done(&self) -> u64 {
-        self.downloaded + self.delta_saved
-    }
-}
+pub use oxilift_core::updates::DownloadProgress as Progress;
 
 /// One app with an update: what was found and what its job is doing.
 #[derive(Debug, Clone, Default)]
@@ -268,7 +257,6 @@ impl UpdateCenter {
         let (updater, mut events) = Updater::new(
             client.clone(),
             library.clone(),
-            paths.clone(),
             UpdaterConfig::from(config),
             runtime().handle().clone(),
         );
@@ -495,20 +483,9 @@ impl UpdateCenter {
 
     fn on_event(&self, event: UpdateEvent) {
         match event {
-            UpdateEvent::Progress {
-                app_id,
-                downloaded,
-                total,
-                bytes_per_sec,
-                delta_saved,
-            } => {
+            UpdateEvent::Progress { app_id, progress } => {
                 if let Some(p) = self.state.borrow_mut().pending.get_mut(&app_id) {
-                    p.progress = Some(Progress {
-                        downloaded,
-                        total,
-                        bytes_per_sec,
-                        delta_saved,
-                    });
+                    p.progress = Some(progress);
                 }
                 self.notify(Change::Progress(app_id));
             }
@@ -582,95 +559,6 @@ impl UpdateCenter {
     }
 }
 
-/// What the last check found, kept across restarts: a restart shouldn't
-/// look "up to date", and re-checking just to redraw would spend GitHub's
-/// 60 anonymous requests an hour.
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct LastCheck {
-    at: Option<u64>,
-    /// Order the saves were made in (two checks can end the same second).
-    #[serde(skip)]
-    seq: u64,
-    #[serde(default)]
-    checked: usize,
-    available: BTreeMap<String, Available>,
-    failures: BTreeMap<String, String>,
-}
-
-impl LastCheck {
-    fn from_state(state: &State) -> Self {
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        Self {
-            at: state.last_checked,
-            seq: SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            checked: state.checked,
-            available: state
-                .pending
-                .iter()
-                .filter_map(|(id, p)| Some((id.clone(), p.available.clone()?)))
-                .collect(),
-            failures: state.failures.clone(),
-        }
-    }
-
-    /// Reads the file, dropping finds for apps that changed since.
-    fn load(file: &std::path::Path, library: &Mutex<Library>) -> Self {
-        let mut last: Self = std::fs::read(file)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        let library = lock(library);
-        last.available
-            .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
-        last.failures.retain(|id, _| library.get(id).is_some());
-        last
-    }
-
-    /// Saves unless a newer check was saved already (writers run on
-    /// separate workers).
-    fn save(&self, file: &std::path::Path) {
-        static SAVED: Mutex<u64> = Mutex::new(0);
-        let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
-        if *saved > self.seq {
-            return;
-        }
-        let write = || -> std::io::Result<()> {
-            oxilift_core::fsutil::write_atomic(file, &serde_json::to_vec(self)?)
-        };
-        match write() {
-            Ok(()) => *saved = self.seq,
-            Err(e) => tracing::warn!("couldn't save the update check: {e}"),
-        }
-    }
-}
-
-/// What one check found.
-#[derive(Default)]
-struct Found {
-    available: BTreeMap<String, Available>,
-    failures: BTreeMap<String, String>,
-    suggestions: HashMap<String, (String, String)>,
-    /// Apps looked up on GitHub this time (an answer, match or not).
-    searched: Vec<String>,
-    /// Apps with an update source that were checked.
-    checked: usize,
-}
-
-impl Found {
-    fn record(&mut self, id: String, outcome: Result<CheckOutcome, updates::UpdateError>) {
-        match outcome {
-            Ok(CheckOutcome::Available(a)) => {
-                self.available.insert(id, a);
-            }
-            Ok(CheckOutcome::UpToDate) => {}
-            Err(e) => {
-                self.failures
-                    .insert(id, crate::widgets::update_error_text(&e));
-            }
-        }
-    }
-}
-
 /// Apps in `found` with a version that wasn't already known.
 fn newly_found(
     pending: &BTreeMap<String, Pending>,
@@ -717,93 +605,6 @@ fn downloads(config: &Config) -> bool {
     config.updates.policy != UpdatePolicy::Notify
 }
 
-/// Runs on the tokio runtime: checks every supported app concurrently and
-/// asks GitHub about apps with no update info (once per session each).
-async fn check_all(
-    client: Client,
-    library: Arc<Mutex<Library>>,
-    searched: HashSet<String>,
-) -> Found {
-    let apps: Vec<AppRecord> = lock(&library).apps().to_vec();
-    let (mut checks, unknown) = start_checks(&client, apps, &searched);
-    let mut found = Found {
-        checked: checks.len(),
-        ..Found::default()
-    };
-    while let Some(joined) = checks.join_next().await {
-        match joined {
-            Ok((id, outcome)) => found.record(id, outcome),
-            Err(e) => tracing::warn!("update check task failed: {e}"),
-        }
-    }
-    (found.suggestions, found.searched) = suggest(&client, unknown).await;
-    // After the last network wait: apps updated or re-imported while this
-    // ran have stale finds.
-    let library = lock(&library);
-    found
-        .available
-        .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
-    found.failures.retain(|id, _| library.get(id).is_some());
-    drop(library);
-    found
-}
-
-type Checks = tokio::task::JoinSet<(String, Result<CheckOutcome, updates::UpdateError>)>;
-
-/// Starts a check for each app with an update source; returns those and
-/// the apps with none (not yet looked up on GitHub).
-fn start_checks(
-    client: &Client,
-    apps: Vec<AppRecord>,
-    suggested: &HashSet<String>,
-) -> (Checks, Vec<AppRecord>) {
-    let mut checks = Checks::new();
-    let mut unknown = Vec::new();
-    for app in apps {
-        match updates::classify(&app) {
-            Support::Supported(_) => {
-                let client = client.clone();
-                checks.spawn(async move { (app.id.clone(), client.check(&app).await) });
-            }
-            Support::Unknown if !suggested.contains(&app.id) => unknown.push(app),
-            _ => {}
-        }
-    }
-    (checks, unknown)
-}
-
-/// Likely GitHub repos for apps with no update info, and the apps GitHub
-/// answered for (a failed lookup is tried again next check).
-async fn suggest(
-    client: &Client,
-    apps: Vec<AppRecord>,
-) -> (HashMap<String, (String, String)>, Vec<String>) {
-    let mut suggestions = HashMap::new();
-    let mut answered = Vec::new();
-    for app in apps {
-        match client.suggest_github(&app.name).await {
-            Ok(found) => {
-                if let Some(repo) = found {
-                    suggestions.insert(app.id.clone(), repo);
-                }
-                answered.push(app.id);
-            }
-            Err(e) => tracing::debug!("GitHub lookup for {} failed: {e}", app.name),
-        }
-    }
-    (suggestions, answered)
-}
-
-fn is_due(interval: CheckInterval, last_checked: Option<u64>, now: u64) -> bool {
-    let every = match interval {
-        CheckInterval::Never => return false,
-        CheckInterval::Hourly => 3600,
-        CheckInterval::Daily => 86_400,
-        CheckInterval::Weekly => 7 * 86_400,
-    };
-    last_checked.is_none_or(|t| now.saturating_sub(t) >= every)
-}
-
 /// Update source string for a GitHub suggestion.
 pub fn github_source(owner: &str, repo: &str) -> String {
     format!("github|{owner}|{repo}|*.AppImage")
@@ -812,7 +613,7 @@ pub fn github_source(owner: &str, repo: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use updates::{FailureReason, UpdateFailure};
+    use oxilift_core::updates::{self, FailureReason, UpdateFailure};
 
     fn failed(detail: &str) -> JobState {
         JobState::Failed(UpdateFailure {
@@ -988,23 +789,6 @@ mod tests {
         assert!(!state.all_checked(), "no app has a source");
         state.checked = 2;
         assert!(state.all_checked());
-    }
-
-    #[test]
-    fn an_older_check_never_overwrites_a_newer_save() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("last-check.json");
-        // Same second; the second check made is the newer one.
-        let made = |seq| LastCheck {
-            at: Some(20),
-            seq,
-            checked: seq as usize,
-            ..LastCheck::default()
-        };
-        made(2).save(&file);
-        made(1).save(&file);
-        let saved: LastCheck = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        assert_eq!(saved.checked, 2);
     }
 
     #[test]

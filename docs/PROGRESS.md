@@ -285,3 +285,9 @@ From an external review of the import flow (15 findings), all fixed:
 - Import updates the destination, adoption mode and space estimate after an apps folder change in Settings. It keeps the integration choices already made on the review screen.
 - Removal includes an empty versions directory in required cleanup without showing an empty Previous versions group. Details labels retained versions by their recorded paths.
 - Runtime extent calculations reject out-of-range AppImage offsets without wrapping. The startup error dialog closes its window, the development AppImage build uses the lockfile, and the versions sort passes Clippy on Rust 1.100.
+
+**CodeScene follow-up**
+
+- Update discovery and its disk cache live outside the GTK controller. The core owns the progress value shared by transfers and the UI, with per-job control and persisted history in separate modules.
+- GitHub source validation is shared across formats. Delta and full downloads share the checksum learned from the control file. Install rollback returns the desktop artifacts that need restoring together with the save error.
+- Discovery fixtures and transfer tests are grouped by behavior. Desktop entry lookups walk entries on demand, and regression tests still cover installed files, rollback, staged approval and delta fallback.
