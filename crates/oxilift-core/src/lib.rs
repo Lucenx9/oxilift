@@ -12,6 +12,7 @@ pub mod integration;
 pub mod launcher;
 pub mod library;
 pub mod paths;
+pub mod updates;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

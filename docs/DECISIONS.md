@@ -62,3 +62,11 @@ icons other tools install later.
 ## D11 — CodeScene in tests
 "Large assertion blocks" in scenario tests are accepted: each test checks one
 end-to-end outcome whose facts belong together.
+
+## D20 — Verify downloads before changing the library
+
+The updater streams into a private directory under the library's apps folder.
+A checksum mismatch or cancellation discards the temporary file. The updater
+moves a verified image into staging if the current app is running and checks
+again every three seconds or on request. The library still owns installation
+and rollback. The updater records the result in atomic, bounded JSON history.
