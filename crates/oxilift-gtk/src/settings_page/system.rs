@@ -17,48 +17,75 @@ const APPIMAGE_TYPES: [&str; 2] = ["application/vnd.appimage", "application/x-is
 /// Oxilift's desktop entry (`APP_ID` + `.desktop`).
 const DESKTOP_ID: &str = "io.github.lucenx9.Oxilift.desktop";
 
-/// Makes Oxilift the default app for AppImage files, or stops being it.
-/// Blocking (reads the installed desktop entries, writes `mimeapps.list`):
-/// call it on a worker.
+/// Makes Oxilift the default app for AppImage files, or stops being it,
+/// and checks the system took it (a failed change is undone: Oxilift is
+/// left handling neither type). Blocking (reads the installed desktop
+/// entries, writes `mimeapps.list`): call it on a worker.
 pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
-    if on {
-        make_default()
-    } else {
-        mimeapps_lists()
-            .iter()
-            .try_for_each(|file| stop_handling(file))
-            .map_err(|e| e.to_string())
-    }
-}
-
-fn make_default() -> Result<(), String> {
-    // By desktop ID: a fresh install may not be in the MIME cache yet.
     let ours = gio::AppInfo::all()
         .into_iter()
         .find(|a| a.id().as_deref() == Some(DESKTOP_ID));
-    let Some(ours) = ours else {
-        return Err(gettext(
+    let result = match (on, &ours) {
+        (true, None) => Err(gettext(
             "Oxilift isn’t installed with a desktop entry, so the system can’t open AppImages with it",
-        ));
+        )),
+        (true, Some(ours)) => make_default(ours),
+        (false, _) => stop_handling(ours.as_ref()),
     };
+    if result.is_err() && on {
+        let _ = stop_handling(ours.as_ref());
+    }
+    result
+}
+
+/// Whether Oxilift opens AppImage files now. Blocking.
+pub(super) fn is_file_handler() -> bool {
+    APPIMAGE_TYPES.iter().all(|t| is_default(t))
+}
+
+fn is_default(mime: &str) -> bool {
+    gio::AppInfo::default_for_type(mime, false)
+        .and_then(|a| a.id())
+        .as_deref()
+        == Some(DESKTOP_ID)
+}
+
+fn make_default(ours: &gio::AppInfo) -> Result<(), String> {
     APPIMAGE_TYPES
         .iter()
         .try_for_each(|t| ours.set_as_default_for_type(t))
         .map_err(|e| e.to_string())?;
     // A desktop's own list (e.g. gnome-mimeapps.list) wins over the one
     // GIO writes.
-    let effective = |t: &&str| {
-        gio::AppInfo::default_for_type(t, false)
-            .and_then(|a| a.id())
-            .as_deref()
-            == Some(DESKTOP_ID)
-    };
-    if APPIMAGE_TYPES.iter().all(effective) {
+    if is_file_handler() {
         Ok(())
     } else {
         Err(gettext(
             "Another app is set to open AppImage files in this desktop’s settings",
         ))
+    }
+}
+
+/// Takes Oxilift out of every user list's defaults and added associations
+/// for AppImages, then has GIO mark it as not handling them (its desktop
+/// entry still declares the types). Other choices are left as they are.
+fn stop_handling(ours: Option<&gio::AppInfo>) -> Result<(), String> {
+    mimeapps_lists()
+        .iter()
+        .try_for_each(|file| strip_list(file))
+        .map_err(|e| e.to_string())?;
+    if let Some(ours) = ours {
+        APPIMAGE_TYPES
+            .iter()
+            .try_for_each(|t| ours.remove_supports_type(t))
+            .map_err(|e| e.to_string())?;
+    }
+    if APPIMAGE_TYPES.iter().any(|t| is_default(t)) {
+        Err(gettext(
+            "A system setting still opens AppImage files with Oxilift",
+        ))
+    } else {
+        Ok(())
     }
 }
 
@@ -77,9 +104,8 @@ fn mimeapps_lists() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Takes Oxilift out of the AppImage defaults in `file`, leaving every
-/// other choice as it is.
-fn stop_handling(file: &Path) -> std::io::Result<()> {
+/// Takes Oxilift out of `file`'s AppImage entries.
+fn strip_list(file: &Path) -> std::io::Result<()> {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -92,14 +118,15 @@ fn stop_handling(file: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// `mimeapps.list` with Oxilift dropped from the AppImage types' defaults.
+/// `mimeapps.list` with Oxilift dropped from the AppImage types' defaults
+/// and added associations.
 fn without_default(text: &str) -> String {
     let mut defaults = false;
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
-            defaults = trimmed == "[Default Applications]";
+            defaults = matches!(trimmed, "[Default Applications]" | "[Added Associations]");
         }
         let kept = if defaults {
             default_without(trimmed)
@@ -114,7 +141,7 @@ fn without_default(text: &str) -> String {
     out
 }
 
-/// A `[Default Applications]` line without Oxilift for the AppImage types
+/// An association line without Oxilift for the AppImage types
 /// (`None` when nothing is left); other lines as they are.
 fn default_without(line: &str) -> Option<String> {
     let Some((key, apps)) = line
@@ -279,28 +306,37 @@ pub(super) fn check_row(ctx: &std::rc::Rc<Ctx>) -> (String, gtk::Box) {
 fn redact_source(source: &str) -> String {
     source
         .split('|')
-        .map(|part| match reqwest::Url::parse(part) {
-            Ok(mut url) if url.has_host() => {
-                let hidden = url.query().is_some()
-                    || url.fragment().is_some()
-                    || !url.username().is_empty()
-                    || url.password().is_some();
-                url.set_query(None);
-                url.set_fragment(None);
-                let _ = url.set_username("");
-                let _ = url.set_password(None);
-                let mut shown = url.to_string();
-                if hidden {
-                    shown.push_str(" (parts hidden)");
-                }
-                shown
-            }
-            // A URL that doesn't parse might still hold a credential.
-            _ if part.contains("://") => "(unreadable URL, hidden)".to_owned(),
-            _ => part.to_owned(),
-        })
+        .map(redact_part)
         .collect::<Vec<_>>()
         .join("|")
+}
+
+fn redact_part(part: &str) -> String {
+    match reqwest::Url::parse(part) {
+        Ok(url) if url.has_host() => redact_url(url),
+        // Anything else that could carry a credential (a URL that doesn't
+        // parse, with or without a scheme) is hidden whole.
+        _ if part.contains("://") || part.contains(['?', '#', '@']) => {
+            "(unreadable URL, hidden)".to_owned()
+        }
+        _ => part.to_owned(),
+    }
+}
+
+fn redact_url(mut url: reqwest::Url) -> String {
+    let hidden = url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some();
+    url.set_query(None);
+    url.set_fragment(None);
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    if hidden {
+        format!("{url} (parts hidden)")
+    } else {
+        url.to_string()
+    }
 }
 
 /// Writes a plain-text report for bug reports. The GitHub token and URL
@@ -362,8 +398,7 @@ mod tests {
             "[Default Applications]\n\
             application/vnd.appimage=other.desktop;\n\
             text/plain=io.github.lucenx9.Oxilift.desktop;\n\
-            [Added Associations]\n\
-            application/vnd.appimage=io.github.lucenx9.Oxilift.desktop;\n"
+            [Added Associations]\n"
         );
     }
 
@@ -373,10 +408,12 @@ mod tests {
             redact_source("zsync|https://u:p@example.com/a.zsync?sig=secret#x"),
             "zsync|https://example.com/a.zsync (parts hidden)"
         );
-        assert_eq!(
-            redact_source("zsync|https://example.com:99999/a?token=secret"),
-            "zsync|(unreadable URL, hidden)"
-        );
+        for malformed in [
+            "zsync|https://example.com:99999/a?token=secret",
+            "zsync|updates.example/app.zsync?token=secret",
+        ] {
+            assert_eq!(redact_source(malformed), "zsync|(unreadable URL, hidden)");
+        }
         let plain = "gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync";
         assert_eq!(redact_source(plain), plain);
     }

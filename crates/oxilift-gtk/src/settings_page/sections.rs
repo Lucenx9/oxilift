@@ -185,35 +185,49 @@ pub(super) fn integration(ctx: &C) -> Section {
     s
 }
 
-/// The *Open .AppImage files with Oxilift* switch. The change runs on a
-/// worker and is saved only if the system took it; otherwise the switch
-/// goes back without trying the opposite change.
+/// The *Open .AppImage files with Oxilift* switch. It shows what the
+/// system does (looked up on a worker when the page is built and after
+/// each change, which also runs on a worker); a failed change shows a toast.
 fn file_handler_switch(ctx: &C) -> gtk::Switch {
     let handle = gtk::Switch::new();
     handle.set_active(ctx.cfg().integration.handle_appimage_files);
-    let reverting = Rc::new(std::cell::Cell::new(false));
+    // Set while the switch is moved to match the system, not by the user.
+    let syncing = Rc::new(std::cell::Cell::new(false));
+    let c = ctx.clone();
+    let sync = move |s: gtk::Switch, syncing: Rc<std::cell::Cell<bool>>| {
+        let c = c.clone();
+        async move {
+            let now = crate::backend::blocking(super::system::is_file_handler).await;
+            let now = now.unwrap_or_else(|_| s.is_active());
+            if s.is_active() != now {
+                syncing.set(true);
+                s.set_active(now);
+            }
+            if c.cfg().integration.handle_appimage_files != now {
+                c.change(
+                    |cfg| cfg.integration.handle_appimage_files = now,
+                    SettingsAction::Saved,
+                );
+            }
+            s.set_sensitive(true);
+        }
+    };
+    handle.set_sensitive(false);
+    glib::spawn_future_local(sync(handle.clone(), syncing.clone()));
     let c = ctx.clone();
     handle.connect_active_notify(move |s| {
-        if reverting.replace(false) {
+        if syncing.replace(false) {
             return;
         }
         let on = s.is_active();
         s.set_sensitive(false);
-        let (c, s, reverting) = (c.clone(), s.clone(), reverting.clone());
+        let (c, s, syncing, sync) = (c.clone(), s.clone(), syncing.clone(), sync.clone());
         glib::spawn_future_local(async move {
             let done = crate::backend::blocking(move || super::system::set_file_handler(on));
-            match done.await.map_err(|e| format!("{e:#}")).and_then(|r| r) {
-                Ok(()) => c.change(
-                    |cfg| cfg.integration.handle_appimage_files = on,
-                    SettingsAction::Saved,
-                ),
-                Err(why) => {
-                    (c.emit)(SettingsAction::Toast(why));
-                    reverting.set(true);
-                    s.set_active(!on);
-                }
+            if let Err(why) = done.await.map_err(|e| format!("{e:#}")).and_then(|r| r) {
+                (c.emit)(SettingsAction::Toast(why));
             }
-            s.set_sensitive(true);
+            sync(s, syncing).await;
         });
     });
     handle

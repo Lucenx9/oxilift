@@ -36,7 +36,7 @@ impl RemovalItem {
     pub(super) fn remove(&self) -> std::io::Result<u64> {
         if self.folder {
             fsutil::remove_path(&self.path)?;
-        } else if self.path.is_dir() {
+        } else if is_folder(&self.path) {
             tracing::warn!("left {} alone: it is a folder", self.path.display());
             return Ok(0);
         } else {
@@ -61,13 +61,21 @@ impl RemovalPlan {
     pub(super) fn build(paths: &Paths, app: &AppRecord, select_user_data: bool) -> Self {
         let meta_dir = paths.app_meta_dir(&app.id);
         let versions_dir = paths.versions_dir(&app.id);
-        let item = |kind, path: PathBuf, selected, required| RemovalItem {
-            kind,
-            size: fsutil::disk_usage(&path),
-            folder: kind == RemovalKind::UserData || path == meta_dir || path == versions_dir,
-            path,
-            selected,
-            required,
+        let item = |kind, path: PathBuf, selected, required| {
+            let folder = kind == RemovalKind::UserData || path == meta_dir || path == versions_dir;
+            RemovalItem {
+                kind,
+                // A folder where a file should be is skipped: it frees nothing.
+                size: if folder || !is_folder(&path) {
+                    fsutil::disk_usage(&path)
+                } else {
+                    0
+                },
+                folder,
+                path,
+                selected,
+                required,
+            }
         };
         let mut items = vec![item(RemovalKind::AppImage, app.path.clone(), true, true)];
         items.extend(
@@ -152,6 +160,11 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
     dirs.sort();
     dirs.dedup();
     dirs
+}
+
+/// A real folder (not a link to one: links are removed as files).
+fn is_folder(path: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
 /// Identity of a file on disk: device, inode, size, modification time.

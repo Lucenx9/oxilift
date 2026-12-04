@@ -47,7 +47,8 @@ pub fn run() -> glib::ExitCode {
         });
     }
     // A settings change saved just before quitting must not be lost with
-    // the worker thread.
+    // the worker thread. This runs after the last window closed, so
+    // waiting on the write here freezes nothing on screen.
     app.connect_shutdown(move |_| {
         if let Some(ui) = ui.borrow().as_ref() {
             ui.backend.flush_config();

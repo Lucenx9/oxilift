@@ -551,10 +551,20 @@ fn removal_never_deletes_a_folder_found_where_a_file_was() {
         std::fs::write(path.join("keep"), b"x").unwrap();
     }
     let plan = lib.removal_plan(&rec.id, false).unwrap();
+    let counted = |p: &std::path::PathBuf| plan.items.iter().find(|i| &i.path == p).unwrap().size;
+    assert!(
+        swapped.iter().all(|p| counted(p) == 0),
+        "skipped folders free nothing"
+    );
     lib.remove(&plan).unwrap();
     for path in &swapped {
         assert!(path.join("keep").exists(), "{} was kept", path.display());
     }
+    let launcher = env.paths.launcher(&rec.id);
+    assert!(
+        launcher.symlink_metadata().is_err(),
+        "the launcher link was removed"
+    );
 }
 
 #[test]

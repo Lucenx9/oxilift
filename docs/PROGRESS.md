@@ -203,9 +203,15 @@ From an external review of the import flow (15 findings), all fixed:
 - The config is written by *Open* (or at quit) only if a change made in the app isn't on disk yet, or the file is missing. Changes already saved no longer cause hand edits to be overwritten later in the session.
 - The report hides an update URL that doesn't parse, since it may still hold a credential (test).
 - *Run once* accepts only AppImage types 1 and 2, as inspection does.
-- The file-handler switch works on a worker and greys out meanwhile. Turning it on checks that Oxilift really became the default (a desktop's own list, such as `gnome-mimeapps.list`, can override it). Turning it off also cleans the current desktops' lists. A failed change flips the switch back without trying the opposite change. It's off by default, since nothing is registered until it's turned on.
+- The file-handler switch works on a worker and greys out meanwhile. It's off by default, since nothing is registered until it's turned on.
 - Details shows at least one kept version, matching D37.
 - `appimage.sh` deletes the old image and `.zsync` before packaging, so a stale sidecar can't pass its check.
 
 **Known limit**
 - *Run once* checks a dropped file, then runs it by name; a file swapped in between isn't caught. Whoever can swap it could also have changed it before the drop.
+
+**Third review** (6 findings; all addressed)
+- The report hides any update-source field that could hold a credential and isn't a readable URL (`?`, `#`, `@`, or a scheme), with or without a scheme (test).
+- The file-handler switch shows what the system actually does: it is looked up when Settings opens and again after every change. Turning it on checks both AppImage types; if a desktop's own list (e.g. `gnome-mimeapps.list`) overrides either, the change is undone for both and a toast says why. Turning it off removes Oxilift from the defaults and added associations of the user's lists and the current desktops' lists, then marks it as not handling AppImages (`[Removed Associations]`, since its desktop entry declares the types), and checks the result. Checked against GIO in an isolated profile, including a `gnome-mimeapps.list` override and a fresh `gio mime` process.
+- Removal treats a symlink as a file, so the launcher link and PATH link are removed even when they point at a folder that replaced the app (test). A folder where a file should be counts as freeing nothing in the dialog (test).
+- Writing the config at quit still waits for the write. That runs after the last window has closed, so nothing on screen freezes; kept as is.
