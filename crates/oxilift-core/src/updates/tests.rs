@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,6 +32,8 @@ fn source_round_trips() {
         "gh-releases-zsync|someone|demo|latest|*.AppImage.zsync",
         "gh-releases-zsync|someone|demo|latest-pre|*.AppImage.zsync",
         "gh-releases-zsync|someone|demo|release/v1.2|*.AppImage.zsync",
+        "gh-releases-direct|someone|demo|latest|*.AppImage",
+        "gh-releases-direct|someone|demo|release/v1.2|*.AppImage",
         "zsync|https://example.test/download.zsync?edition=main",
     ] {
         let source = Source::parse(s).unwrap();
@@ -41,6 +44,7 @@ fn source_round_trips() {
         "",
         "other|test",
         "zsync|file:///tmp/x",
+        "zsync|http://example.test/download.zsync",
         "zsync|not-a-url",
         "zsync|https://x|extra",
         "github|a|b",
@@ -64,7 +68,8 @@ fn classify_prefers_override_and_self_updater() {
         classify(&app),
         Support::Supported(Source::parse(SOURCE).unwrap())
     );
-    app.settings.update_source = Some("zsync|http://example.test/update.zsync".into());
+    app.settings.update_source =
+        Some("gh-releases-direct|someone|demo|latest-pre|*.AppImage".into());
     assert_eq!(
         classify(&app),
         Support::Supported(Source::parse(app.update_source().unwrap()).unwrap())
@@ -211,6 +216,126 @@ async fn named_release_encodes_tag_and_falls_back_to_zsync_sha1() {
 }
 
 #[tokio::test]
+async fn direct_release_selects_installed_architecture_for_named_tag() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    app.settings.update_source =
+        Some("gh-releases-direct|someone|demo|release/v2|*.AppImage".into());
+    server.json(
+        &format!("{RELEASES}/tags/release%2Fv2"),
+        release(
+            "v2",
+            &[
+                server.asset("Demo-aarch64.AppImage", None),
+                server.asset("Demo-x86_64.AppImage", None),
+            ],
+        ),
+    );
+    let update = available(server.client().check(&app).await.unwrap());
+    assert!(update.url.ends_with("/Demo-x86_64.AppImage"));
+}
+
+#[tokio::test]
+async fn published_digest_takes_precedence_over_release_version() {
+    let app = Harness::new();
+    let server = Server::start().await;
+    let app = app.app();
+    let latest = format!("{RELEASES}/latest");
+    let name = "Demo-2.AppImage";
+    server.json(
+        &latest,
+        release("v2", &[server.asset(name, Some(&app.sha256))]),
+    );
+    let client = server.client();
+    assert_eq!(client.check(&app).await.unwrap(), CheckOutcome::UpToDate);
+    server.json(
+        &latest,
+        release("v1.0", &[server.asset(name, Some(&"ab".repeat(32)))]),
+    );
+    assert!(matches!(
+        client.check(&app).await.unwrap(),
+        CheckOutcome::Available(_)
+    ));
+}
+
+#[tokio::test]
+async fn refuses_redirect_to_an_http_url_with_credentials() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    let start = "/redirect.zsync";
+    let target = server.base.replacen("://", "://user:password@", 1);
+    server.shared.routes.lock().unwrap().insert(
+        start.into(),
+        Reply {
+            redirect: Some(format!("{target}/target.zsync")),
+            ..Reply::default()
+        },
+    );
+    app.settings.update_source = Some(format!("zsync|{}{start}", server.base));
+    assert!(matches!(
+        server.client().check(&app).await,
+        Err(UpdateError::Http(_))
+    ));
+    assert_eq!(server.requests(), [start]);
+}
+
+#[tokio::test]
+async fn rejects_oversized_chunked_github_json() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut body = vec![b' '; 8 * 1024 * 1024];
+    body.extend_from_slice(br#"{"tag_name":"v1.0","assets":[]}"#);
+    server.shared.routes.lock().unwrap().insert(
+        format!("{RELEASES}/latest"),
+        Reply {
+            body,
+            chunked: true,
+            ..Reply::default()
+        },
+    );
+    assert!(matches!(
+        server.client().check(&h.app()).await,
+        Err(UpdateError::GithubResponseTooLarge { .. })
+    ));
+}
+
+#[tokio::test]
+async fn rejects_oversized_declared_download_before_requesting_payload() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let (updater, mut events) = h.updater();
+    let mut update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
+    update.size = Some(16 * 1024 * 1024 * 1024 + 1);
+    updater.enqueue(update);
+    assert!(matches!(terminal(&mut events).await, JobState::Failed(_)));
+    assert!(server.requests().is_empty());
+}
+
+#[tokio::test]
+async fn stalled_payload_read_releases_the_queue_slot() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let (updater, mut events) = Updater::new(
+        Client::with_read_timeout(None, Duration::from_millis(100)).unwrap(),
+        h.library.clone(),
+        h.paths.clone(),
+        CFG,
+        tokio::runtime::Handle::current(),
+    );
+    let update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
+    let _gate = server.block(ID);
+    updater.enqueue(update.clone());
+    server.wait_requests(1).await;
+    let outcome = tokio::time::timeout(Duration::from_millis(650), terminal(&mut events)).await;
+    assert!(matches!(outcome, Ok(JobState::Failed(message)) if message.contains("timed out")));
+    server.body(&format!("/{ID}.AppImage"), fixture(ID, "2.0").bytes());
+    updater.enqueue(update);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+}
+
+#[tokio::test]
 async fn direct_zsync_resolves_relative_urls_and_compares_local_sha1() {
     let h = Harness::new();
     let server = Server::start().await;
@@ -280,7 +405,7 @@ async fn full_download_installs_keeps_old_version_and_persists_history() {
     let server = Server::start().await;
     let old = h.app();
     let bytes = fixture(ID, "2.0").bytes();
-    let update = server.update(ID, &bytes);
+    let update = server.update(&h.app(), &bytes);
     let (updater, mut events) = h.updater();
     updater.enqueue(update.clone());
     updater.enqueue(update);
@@ -315,7 +440,7 @@ async fn checksum_mismatch_removes_temp_and_preserves_installed_bytes() {
     let server = Server::start().await;
     let old = h.app();
     let original = std::fs::read(&old.path).unwrap();
-    let mut update = server.update(ID, &fixture(ID, "2.0").bytes());
+    let mut update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
     update.checksum = Some(Checksum::Sha256("ab".repeat(32)));
     let (updater, mut events) = h.updater();
     updater.enqueue(update);
@@ -333,13 +458,13 @@ async fn checksum_mismatch_removes_temp_and_preserves_installed_bytes() {
 async fn checksum_policy_can_refuse_or_record_unverified_installs() {
     let h = Harness::new();
     let server = Server::start().await;
-    let mut update = server.update(ID, &fixture(ID, "2.0").bytes());
+    let mut update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
     update.checksum = None;
     let (updater, mut events) = h.updater();
     updater.enqueue(update.clone());
     assert_eq!(
         terminal(&mut events).await,
-        JobState::Failed("no published checksum".into())
+        JobState::Failed("no published SHA-256 checksum".into())
     );
     assert!(server.requests().is_empty());
     assert_eq!(h.app().version.as_deref(), Some("1.0"));
@@ -360,7 +485,7 @@ async fn cancellation_interrupts_a_stalled_download_and_cleans_up() {
     let h = Harness::new();
     let server = Server::start().await;
     let old = h.app();
-    let update = server.update(ID, &fixture(ID, "2.0").bytes());
+    let update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
     let _gate = server.block(ID);
     let (updater, mut events) = h.updater();
     updater.enqueue(update);
@@ -378,7 +503,7 @@ async fn pausing_stops_stream_until_resumed() {
     let server = Server::start().await;
     let old = h.app();
     let bytes = fixture(ID, "2.0").bytes();
-    let update = server.update(ID, &bytes);
+    let update = server.update(&h.app(), &bytes);
     let gate = server.block(ID);
     let (updater, mut events) = h.updater();
     updater.enqueue(update);
@@ -414,20 +539,283 @@ async fn polls_staged_app_after_it_exits() {
     staged_update(false).await;
 }
 
+#[test]
+fn updater_can_be_constructed_outside_its_runtime() {
+    let h = Harness::new();
+    let runtime = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+    let (updater, _) = h.updater_with_runtime(runtime.handle().clone());
+    assert!(updater.history().is_empty());
+}
+
+#[tokio::test]
+async fn restart_recovers_staged_update_and_cleans_abandoned_transfers() {
+    restart_staged(false, crate::config::UpdatePolicy::Automatic).await;
+}
+
+#[tokio::test]
+async fn restart_rejects_tampered_staged_update() {
+    restart_staged(true, crate::config::UpdatePolicy::Automatic).await;
+}
+
+#[tokio::test]
+async fn restart_remembers_approval_while_waiting_for_the_app_to_exit() {
+    restart_staged(false, crate::config::UpdatePolicy::DownloadAndAsk).await;
+}
+
+async fn restart_staged(tamper: bool, policy: crate::config::UpdatePolicy) {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let mut process = running_app(&old);
+    let bytes = fixture(ID, "2.0").bytes();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(1)
+        .build()
+        .unwrap();
+    let cfg = UpdaterConfig { policy, ..CFG };
+    let (updater, mut events) = h.updater_with_config(runtime.handle().clone(), cfg);
+    updater.enqueue(server.update(&old, &bytes));
+    if policy == crate::config::UpdatePolicy::DownloadAndAsk {
+        states_until(&mut events, JobState::AwaitingApproval).await;
+        assert!(updater.approve(ID));
+    }
+    states_until(&mut events, JobState::Staged).await;
+    drop(updater);
+    tokio::task::spawn_blocking(move || drop(runtime))
+        .await
+        .unwrap();
+    let staged = only_entry(&h.paths.staging_dir(), "update-");
+    if tamper {
+        std::fs::write(staged.join(format!("{ID}.AppImage")), b"changed").unwrap();
+    }
+    let partial = super::download::transfers_dir(&h.paths).join(".oxilift-update-0-dead");
+    std::fs::create_dir_all(&partial).unwrap();
+    std::fs::write(partial.join("partial"), b"unfinished").unwrap();
+    let (updater, mut events) = h.updater_with_config(tokio::runtime::Handle::current(), cfg);
+    process.kill().unwrap();
+    process.wait().unwrap();
+    updater.apply_staged();
+    let outcome = terminal(&mut events).await;
+    if tamper {
+        assert!(
+            matches!(outcome, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+        );
+        assert_eq!(h.app(), old);
+    } else {
+        assert_eq!(outcome, JobState::Installed);
+        assert_eq!(std::fs::read(&h.app().path).unwrap(), bytes);
+    }
+    assert_eq!(server.requests().len(), 1);
+    assert!(!partial.exists());
+    assert!(!staged.exists());
+}
+
+#[tokio::test]
+async fn refuses_changed_staged_bytes_and_uses_private_directories() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let mut process = running_app(&old);
+    let update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
+    let gate = server.block(ID);
+    let (updater, mut events) = h.updater();
+    updater.enqueue(update);
+    server.wait_requests(1).await;
+    let temp = only_entry(
+        &super::download::transfers_dir(&h.paths),
+        ".oxilift-update-",
+    );
+    let temp_mode = temp.metadata().unwrap().permissions().mode() & 0o777;
+    gate.add_permits(1);
+    states_until(&mut events, JobState::Staged).await;
+    let staged = only_entry(&h.paths.staging_dir(), "update-");
+    let staged_mode = staged.metadata().unwrap().permissions().mode() & 0o777;
+    std::fs::write(
+        staged.join(format!("{ID}.AppImage")),
+        fixture(ID, "3.0").bytes(),
+    )
+    .unwrap();
+    process.kill().unwrap();
+    process.wait().unwrap();
+    updater.apply_staged();
+    assert!(
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+    );
+    assert_eq!(temp_mode, 0o700);
+    assert_eq!(staged_mode, 0o700);
+    assert_eq!(h.app(), old);
+}
+
+#[tokio::test]
+async fn rejects_discovery_after_source_or_installed_bytes_change() {
+    for changed in ["source", "record", "file", "self updater"] {
+        let h = Harness::new();
+        let server = Server::start().await;
+        let old = h.app();
+        let update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
+        match changed {
+            "source" => h
+                .library
+                .lock()
+                .unwrap()
+                .update_settings(ID, |settings| {
+                    settings.update_source = Some("github|other|demo|*.AppImage".into());
+                })
+                .unwrap(),
+            "record" => h.install(ID, "3.0"),
+            "file" => std::fs::write(&old.path, fixture(ID, "3.0").bytes()).unwrap(),
+            "self updater" => h.install_bytes(
+                ID,
+                "3.0",
+                &fixture(ID, "3.0")
+                    .file("resources/app-update.yml", b"")
+                    .bytes(),
+            ),
+            _ => unreachable!(),
+        }
+        let current = h.app();
+        let (updater, mut events) = h.updater();
+        updater.enqueue(update);
+        assert!(
+            matches!(
+                terminal(&mut events).await,
+                JobState::Failed(message) if message.contains("changed while the update was pending")
+                    || message == "this app updates itself"
+            ),
+            "{changed}"
+        );
+        assert_eq!(h.app(), current);
+    }
+}
+
+#[tokio::test]
+async fn refuses_staged_update_after_effective_source_changes() {
+    let h = Harness::new();
+    let old = h.app();
+    let server = Server::start().await;
+    let mut process = running_app(&old);
+    let (updater, mut events) = h.updater();
+    updater.enqueue(server.update(&old, &fixture(ID, "2.0").bytes()));
+    states_until(&mut events, JobState::Staged).await;
+    h.library
+        .lock()
+        .unwrap()
+        .update_settings(ID, |settings| {
+            settings.update_source = Some("github|other|demo|*.AppImage".into());
+        })
+        .unwrap();
+    process.kill().unwrap();
+    process.wait().unwrap();
+    updater.apply_staged();
+    assert!(
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.starts_with("effective update source"))
+    );
+    assert_eq!(h.app().sha256, old.sha256);
+}
+
+#[tokio::test]
+async fn managed_replacement_retains_previous_file_at_zero_keep_limit() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let (updater, mut events) = h.updater();
+    updater.set_config(UpdaterConfig {
+        keep_versions: 0,
+        ..CFG
+    });
+    updater.enqueue(server.update(&h.app(), &fixture(ID, "2.0").bytes()));
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert_eq!(h.app().versions[0].path, old.path);
+    assert_eq!(appimage::sha256_file(&old.path).unwrap(), old.sha256);
+}
+
+#[tokio::test]
+async fn rejects_a_download_with_the_wrong_elf_architecture() {
+    let h = Harness::new();
+    let old = h.app();
+    let server = Server::start().await;
+    let bytes = fixture(ID, "2.0")
+        .machine(goblin::elf::header::EM_AARCH64)
+        .bytes();
+    let (updater, mut events) = h.updater();
+    updater.enqueue(server.update(&h.app(), &bytes));
+    assert!(
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.contains("architecture"))
+    );
+    assert_eq!(h.app(), old);
+}
+
+#[tokio::test]
+async fn live_sha256_policy_rejects_staged_sha1_only() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let mut process = running_app(&old);
+    let bytes = fixture(ID, "2.0").bytes();
+    let mut update = server.update(&h.app(), &bytes);
+    update.checksum = Some(Checksum::Sha1(hex::encode(sha1::Sha1::digest(&bytes))));
+    let (updater, mut events) = h.updater();
+    updater.set_config(UpdaterConfig {
+        require_checksum: false,
+        ..CFG
+    });
+    updater.enqueue(update.clone());
+    states_until(&mut events, JobState::Staged).await;
+    updater.set_config(CFG);
+    process.kill().unwrap();
+    process.wait().unwrap();
+    updater.apply_staged();
+    assert_eq!(
+        terminal(&mut events).await,
+        JobState::Failed("no published SHA-256 checksum".into())
+    );
+    updater.enqueue(update);
+    assert_eq!(
+        terminal(&mut events).await,
+        JobState::Failed("no published SHA-256 checksum".into())
+    );
+    assert_eq!(h.app(), old);
+}
+
+fn only_entry(dir: &std::path::Path, prefix: &str) -> std::path::PathBuf {
+    let mut entries = dir
+        .read_dir()
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(prefix)
+        });
+    let path = entries.next().unwrap();
+    assert!(entries.next().is_none());
+    path
+}
+
+fn running_app(app: &AppRecord) -> std::process::Child {
+    let process = Command::new("/bin/sleep")
+        .arg("30")
+        .env("APPIMAGE", &app.path)
+        .spawn()
+        .unwrap();
+    assert!(crate::launcher::is_running(&app.path));
+    process
+}
+
 async fn staged_update(force_check: bool) {
     let h = Harness::new();
     let server = Server::start().await;
     let old = h.app();
-    std::fs::copy("/bin/sleep", &old.path).unwrap();
-    let fake_app = std::fs::read(&old.path).unwrap();
-    let mut process = Command::new(&old.path).arg("10").spawn().unwrap();
-    assert!(crate::launcher::is_running(&old.path));
+    let installed_bytes = std::fs::read(&old.path).unwrap();
+    let mut process = running_app(&old);
     let bytes = fixture(ID, "2.0").bytes();
     let (updater, mut events) = h.updater();
-    updater.enqueue(server.update(ID, &bytes));
+    updater.enqueue(server.update(&h.app(), &bytes));
     states_until(&mut events, JobState::Staged).await;
     assert_eq!(h.app(), old);
-    assert_eq!(std::fs::read(&old.path).unwrap(), fake_app);
+    assert_eq!(std::fs::read(&old.path).unwrap(), installed_bytes);
     assert_eq!(h.paths.staging_dir().read_dir().unwrap().count(), 1);
     assert!(updater.history().is_empty());
     process.kill().unwrap();
@@ -456,9 +844,9 @@ async fn concurrency_limits_requests_and_accepts_live_changes() {
     h.install(second, "1.0");
     h.install(third, "1.0");
     let server = Server::start().await;
-    let first_update = server.update(ID, &fixture(ID, "2.0").bytes());
-    let second_update = server.update(second, &fixture(second, "2.0").bytes());
-    let third_update = server.update(third, &fixture(third, "2.0").bytes());
+    let first_update = server.update(&h.app(), &fixture(ID, "2.0").bytes());
+    let second_update = server.update(&h.app_by_id(second), &fixture(second, "2.0").bytes());
+    let third_update = server.update(&h.app_by_id(third), &fixture(third, "2.0").bytes());
     let first_gate = server.block(ID);
     let second_gate = server.block(second);
     let (updater, mut events) = h.updater();
@@ -483,6 +871,47 @@ async fn concurrency_limits_requests_and_accepts_live_changes() {
         server.requests(),
         [ID, second, third].map(|id| format!("/{id}.AppImage"))
     );
+}
+
+#[tokio::test]
+async fn metered_connection_holds_queued_download_until_unmetered() {
+    let h = Harness::new();
+    let old = h.app();
+    let server = Server::start().await;
+    let (updater, mut events) = h.updater();
+    updater.set_metered(true);
+    updater.enqueue(server.update(&old, &fixture(ID, "2.0").bytes()));
+    assert_eq!(
+        states_until(&mut events, JobState::Queued).await,
+        [JobState::Queued]
+    );
+    server.assert_no_more_requests(1).await;
+    assert_eq!(h.app(), old);
+    updater.set_metered(false);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+}
+
+#[tokio::test]
+async fn default_policy_waits_for_explicit_approval_after_verification() {
+    let h = Harness::new();
+    let old = h.app();
+    let server = Server::start().await;
+    let (updater, mut events) = h.updater();
+    updater.set_config(UpdaterConfig::from(&crate::config::Config::default()));
+    assert!(!updater.approve(ID));
+    updater.enqueue(server.update(&old, &fixture(ID, "2.0").bytes()));
+    states_until(&mut events, JobState::AwaitingApproval).await;
+    assert_eq!(h.app(), old);
+    updater.apply_staged();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), events.recv())
+            .await
+            .is_err(),
+        "retrying a staged update cannot approve it"
+    );
+    assert!(updater.approve(ID));
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert!(!updater.approve(ID));
 }
 
 fn available(outcome: CheckOutcome) -> Available {
@@ -510,6 +939,8 @@ const CFG: UpdaterConfig = UpdaterConfig {
     delta: false,
     require_checksum: true,
     keep_versions: 2,
+    policy: crate::config::UpdatePolicy::Automatic,
+    skip_metered: true,
 };
 
 struct Harness {
@@ -562,23 +993,42 @@ impl Harness {
     }
 
     fn app(&self) -> AppRecord {
-        self.library.lock().unwrap().get(ID).unwrap().clone()
+        self.app_by_id(ID)
+    }
+
+    fn app_by_id(&self, id: &str) -> AppRecord {
+        self.library.lock().unwrap().get(id).unwrap().clone()
     }
 
     fn updater(&self) -> (Updater, mpsc::UnboundedReceiver<UpdateEvent>) {
+        self.updater_with_runtime(tokio::runtime::Handle::current())
+    }
+
+    fn updater_with_runtime(
+        &self,
+        runtime: tokio::runtime::Handle,
+    ) -> (Updater, mpsc::UnboundedReceiver<UpdateEvent>) {
+        self.updater_with_config(runtime, CFG)
+    }
+
+    fn updater_with_config(
+        &self,
+        runtime: tokio::runtime::Handle,
+        cfg: UpdaterConfig,
+    ) -> (Updater, mpsc::UnboundedReceiver<UpdateEvent>) {
         Updater::new(
             Client::new(None).unwrap(),
             self.library.clone(),
             self.paths.clone(),
-            CFG,
+            cfg,
+            runtime,
         )
     }
 
     fn assert_no_temps(&self) {
-        assert!(self.paths.apps_dir.read_dir().unwrap().all(|entry| {
-            let name = entry.unwrap().file_name();
-            !name.to_string_lossy().starts_with(".oxilift-update-")
-        }));
+        if let Ok(mut transfers) = super::download::transfers_dir(&self.paths).read_dir() {
+            assert!(transfers.next().is_none());
+        }
     }
 }
 
@@ -654,6 +1104,8 @@ struct Reply {
     body: Vec<u8>,
     gate: Option<Arc<Semaphore>>,
     corrupt_range: bool,
+    redirect: Option<String>,
+    chunked: bool,
 }
 
 impl Server {
@@ -695,18 +1147,20 @@ impl Server {
         })
     }
 
-    fn update(&self, id: &str, bytes: &[u8]) -> Available {
+    fn update(&self, app: &AppRecord, bytes: &[u8]) -> Available {
+        let id = &app.id;
         let path = format!("/{id}.AppImage");
         self.body(&path, bytes);
         Available {
-            app_id: id.into(),
-            current_version: Some("1.0".into()),
+            app_id: id.clone(),
+            current_version: app.version.clone(),
             new_version: Some("2.0".into()),
             url: format!("{}{path}", self.base),
             size: Some(bytes.len() as u64),
             checksum: Some(Checksum::Sha256(hex::encode(Sha256::digest(bytes)))),
             zsync_url: None,
             source_label: "test · localhost".into(),
+            installed: Box::new(super::client::InstalledIdentity::from_record(app)),
         }
     }
 
@@ -824,6 +1278,26 @@ async fn write_reply(
     mut reply: Reply,
     range: Option<String>,
 ) -> std::io::Result<()> {
+    if let Some(url) = reply.redirect {
+        return stream
+            .write_all(format!("HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes())
+            .await;
+    }
+    if reply.chunked {
+        stream
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+            )
+            .await?;
+        for chunk in reply.body.chunks(64 * 1024) {
+            stream
+                .write_all(format!("{:x}\r\n", chunk.len()).as_bytes())
+                .await?;
+            stream.write_all(chunk).await?;
+            stream.write_all(b"\r\n").await?;
+        }
+        return stream.write_all(b"0\r\n\r\n").await;
+    }
     let mut content_range = String::new();
     if let Some(range) = range {
         let (start, end) = range

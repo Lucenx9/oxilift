@@ -133,3 +133,37 @@ library's Delete key.
 Arguments are edited as one shell-like line (quotes group words, backslash
 escapes; nothing is expanded) and the environment as `KEY=value` lines; both
 round-trip losslessly (`details/launch.rs` tests).
+## D22 — Bound update transport and prefer published content identity
+
+All update requests and redirects use HTTPS. Unit tests can use HTTP on
+loopback. Update downloads share a 16 GiB output limit and a 60-second
+read inactivity timeout. GitHub JSON is capped at 8 MiB. Full retries
+verify any whole-file digest already read from the zsync header. Release
+discovery prefers the installed architecture and compares available content
+digests before version labels.
+
+## D23 — Bind updates to the installed image and commit before pruning
+
+Discovery records the installed SHA-256 and effective source. Apply checks
+both, the current file, and the self-updater flag under the library mutex.
+Managed launches hold that mutex through process spawn. Updates retain the
+previous image at its original path for external launches. The library
+restores placement and integration on a save failure and prunes older,
+inactive versions only after the new record is saved.
+
+## D24 — Track verified bytes and enforce the checksum policy at apply
+
+Transfers and staged files live in private state directories. Downloads
+record their computed SHA-256 and the published checksum they verified.
+Apply rehashes the staged bytes and requires a verified published SHA-256
+when the live policy calls for it. It also checks the inspected ELF
+architecture against the installed record.
+
+## D25 — Persist verified jobs that wait for approval or an app exit
+
+A private staging record stores the installed and downloaded identities,
+transfer totals and explicit approval. Startup recovers the job, rechecks
+the image and removes abandoned partial transfers. The default policy emits
+an approval state before installation. Metered connections leave new jobs
+queued when metered downloads are disabled. The caller supplies the Tokio
+handle, so the updater can be constructed on the GTK thread.

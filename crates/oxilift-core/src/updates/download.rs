@@ -1,4 +1,5 @@
 use std::io;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -9,9 +10,20 @@ use tokio::io::AsyncWriteExt;
 
 use super::engine::{Job, JobState};
 use super::{Available, Checksum, Client, UpdateError};
-use crate::fsutil;
+use crate::{appimage, fsutil, paths::Paths};
 
 mod delta;
+
+const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+
+pub(super) fn check_image_size(size: u64) -> Result<(), UpdateError> {
+    if size > MAX_IMAGE_BYTES {
+        return Err(UpdateError::ImageTooLarge {
+            limit: MAX_IMAGE_BYTES,
+        });
+    }
+    Ok(())
+}
 
 pub(super) struct Transfer<'a> {
     pub client: &'a Client,
@@ -26,35 +38,52 @@ pub(super) async fn fetch(
     transfer: &mut Transfer<'_>,
     try_delta: bool,
 ) -> Result<(Verified, bool), UpdateError> {
+    if let Some(size) = transfer.available.size {
+        check_image_size(size)?;
+    }
+    let mut control_checksum = None;
     if let Some(url) = transfer
         .available
         .zsync_url
         .as_deref()
         .filter(|_| try_delta)
     {
-        match delta::download(dir, seed, url, transfer).await {
+        match delta::download(dir, seed, url, transfer, &mut control_checksum).await {
             Ok(verified) => return Ok((verified, true)),
-            Err(UpdateError::Cancelled) => return Err(UpdateError::Cancelled),
+            Err(error @ (UpdateError::Cancelled | UpdateError::ImageTooLarge { .. })) => {
+                return Err(error)
+            }
             Err(error) => {
                 tracing::debug!(app_id = %transfer.available.app_id, %error, "delta failed; downloading full AppImage")
             }
         }
     }
-    full(dir, transfer).await.map(|verified| (verified, false))
+    full(dir, transfer, control_checksum.as_ref())
+        .await
+        .map(|verified| (verified, false))
 }
 
-async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, UpdateError> {
+async fn full(
+    dir: &Path,
+    transfer: &mut Transfer<'_>,
+    control_checksum: Option<&Checksum>,
+) -> Result<Verified, UpdateError> {
     transfer.job.ready(JobState::Downloading).await?;
     let (temp, dir) = temporary_file(dir)?;
     let mut file = tokio::fs::File::from_std(temp.reopen()?);
-    let response = transfer.client.http.get(&transfer.available.url).send();
+    let response = transfer.client.get(&transfer.available.url)?.send();
     let mut response = transfer
         .job
         .during(JobState::Downloading, response)
         .await??
         .error_for_status()?;
+    if let Some(size) = response.content_length() {
+        check_image_size(size)?;
+    }
     let mut meter = Meter::new(transfer.available.size.or(response.content_length()), 0);
     let mut digest = Hash::new(transfer.available.checksum.as_ref());
+    let mut control_digest = Hash::new(control_checksum);
+    let mut sha256 = Sha256::new();
     while let Some(chunk) = transfer
         .job
         .during(JobState::Downloading, response.chunk())
@@ -64,31 +93,81 @@ async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, Updat
         meter.record(chunk.len() as u64, transfer.job);
         meter.check_length(false)?;
         digest.update(&chunk);
+        control_digest.update(&chunk);
+        sha256.update(&chunk);
         file.write_all(&chunk).await?;
     }
     meter.finish(transfer.job)?;
     transfer.job.ready(JobState::Verifying).await?;
     digest.verify()?;
+    control_digest.verify()?;
     file.sync_all().await?;
     drop(file);
     transfer.job.ready(JobState::Verifying).await?;
-    Verified::new(temp, dir, &transfer.available.url)
+    Verified::new(
+        temp,
+        dir,
+        &transfer.available.url,
+        hex::encode(sha256.finalize()),
+        transfer
+            .available
+            .checksum
+            .clone()
+            .or_else(|| control_checksum.cloned()),
+    )
+}
+
+pub(super) fn transfers_dir(paths: &Paths) -> PathBuf {
+    paths.state_dir().join("transfers")
+}
+
+pub(super) const TRANSFER_PREFIX: &str = ".oxilift-update-";
+pub(super) const STAGED_PREFIX: &str = "update-";
+
+pub(super) fn private_dir(path: &Path) -> io::Result<()> {
+    if let Err(error) = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+    {
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(error);
+        }
+    }
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Err(io::Error::other(
+            "update directory must be a real directory",
+        ));
+    }
+    if meta.permissions().mode() & 0o777 != 0o700 {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn private_tempdir(parent: &Path, prefix: &str) -> io::Result<tempfile::TempDir> {
+    private_dir(parent)?;
+    tempfile::Builder::new()
+        .prefix(prefix)
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)
 }
 
 pub(super) fn temporary_file(
     dir: &Path,
 ) -> io::Result<(tempfile::NamedTempFile, tempfile::TempDir)> {
-    std::fs::create_dir_all(dir)?;
-    let dir = tempfile::Builder::new()
-        .prefix(".oxilift-update-")
-        .tempdir_in(dir)?;
+    let prefix = format!("{TRANSFER_PREFIX}{}-", std::process::id());
+    let dir = private_tempdir(dir, &prefix)?;
     Ok((tempfile::NamedTempFile::new_in(dir.path())?, dir))
 }
 
 pub(super) struct Verified {
     path: PathBuf,
-    _dir: tempfile::TempDir,
+    dir: Option<tempfile::TempDir>,
     staged: bool,
+    pub sha256: String,
+    pub checksum: Option<Checksum>,
 }
 
 impl Verified {
@@ -96,6 +175,8 @@ impl Verified {
         temp: tempfile::NamedTempFile,
         dir: tempfile::TempDir,
         url: &str,
+        sha256: String,
+        checksum: Option<Checksum>,
     ) -> Result<Self, UpdateError> {
         let url = Url::parse(url).ok();
         let name = url
@@ -111,8 +192,10 @@ impl Verified {
         temp.persist(&path).map_err(|error| error.error)?;
         Ok(Self {
             path,
-            _dir: dir,
+            dir: Some(dir),
             staged: false,
+            sha256,
+            checksum,
         })
     }
 
@@ -124,14 +207,47 @@ impl Verified {
         self.staged
     }
 
+    pub fn from_stage(path: PathBuf, sha256: String, checksum: Option<Checksum>) -> Self {
+        Self {
+            path,
+            sha256,
+            checksum,
+            dir: None,
+            staged: true,
+        }
+    }
+
+    pub fn keep(&mut self) {
+        if let Some(dir) = &mut self.dir {
+            dir.disable_cleanup(true);
+        }
+    }
+
+    pub fn verify_digest(&self, actual: &str) -> Result<(), UpdateError> {
+        if self.sha256 != actual {
+            return Err(UpdateError::ChecksumMismatch {
+                expected: self.sha256.clone(),
+                actual: actual.into(),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn revalidate(&self) -> Result<(), UpdateError> {
+        let meta = std::fs::symlink_metadata(&self.path)?;
+        if !meta.is_file() {
+            return Err(io::Error::other("verified AppImage is no longer a regular file").into());
+        }
+        check_image_size(meta.len())?;
+        self.verify_digest(&appimage::sha256_file(&self.path)?)
+    }
+
     pub fn stage(&mut self, staging: &Path) -> Result<(), UpdateError> {
         if self.staged {
             return Ok(());
         }
-        std::fs::create_dir_all(staging)?;
-        let dir = tempfile::Builder::new()
-            .prefix("update-")
-            .tempdir_in(staging)?;
+        let prefix = format!("{STAGED_PREFIX}{}-", std::process::id());
+        let dir = private_tempdir(staging, &prefix)?;
         let filename = self
             .path
             .file_name()
@@ -139,7 +255,7 @@ impl Verified {
         let target = dir.path().join(filename);
         fsutil::move_file(&self.path, &target)?;
         self.path = target;
-        self._dir = dir;
+        self.dir = Some(dir);
         self.staged = true;
         Ok(())
     }
@@ -217,6 +333,7 @@ impl Meter {
 
     fn check_length(&self, finished: bool) -> Result<(), UpdateError> {
         let actual = self.downloaded + self.delta_saved;
+        check_image_size(actual)?;
         if let Some(expected) = self.total {
             if actual > expected || (finished && actual != expected) {
                 return Err(UpdateError::SizeMismatch { expected, actual });
@@ -250,5 +367,22 @@ impl Meter {
             self.speed as u64,
             self.delta_saved,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_budget_applies_without_a_declared_length() {
+        let mut meter = Meter::new(None, 0);
+        meter.downloaded = MAX_IMAGE_BYTES;
+        assert!(meter.check_length(false).is_ok());
+        meter.downloaded += 1;
+        assert!(matches!(
+            meter.check_length(false),
+            Err(UpdateError::ImageTooLarge { .. })
+        ));
     }
 }

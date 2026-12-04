@@ -70,7 +70,7 @@ pub struct Updates {
     pub delta: bool,
     pub skip_metered: bool,
     pub concurrency: u32,
-    /// Refuse to install downloads with no published checksum.
+    /// Require a published SHA-256 checksum for installation.
     pub require_checksum: bool,
     /// Optional GitHub token to raise API rate limits.
     pub github_token: Option<String>,

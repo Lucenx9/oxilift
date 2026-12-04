@@ -2,14 +2,14 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use reqwest::{header, Response, StatusCode, Url};
-use serde::{de::DeserializeOwned, Deserialize};
+use reqwest::{header, redirect, RequestBuilder, Response, StatusCode, Url};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
 use super::{classify, source, zsync, Source, Support, Tag, UpdateError};
 use crate::{appimage, library::AppRecord};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Checksum {
     Sha256(String),
     Sha1(String),
@@ -25,6 +25,35 @@ pub struct Available {
     pub checksum: Option<Checksum>,
     pub zsync_url: Option<String>,
     pub source_label: String,
+    pub(super) installed: Box<InstalledIdentity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct InstalledIdentity {
+    sha256: String,
+    source: Option<String>,
+}
+
+impl InstalledIdentity {
+    pub fn from_record(app: &AppRecord) -> Self {
+        Self {
+            sha256: app.sha256.clone(),
+            source: app.update_source().map(str::to_owned),
+        }
+    }
+
+    pub fn validate(&self, app: &AppRecord) -> Result<(), UpdateError> {
+        if app.self_updating {
+            return Err(UpdateError::SelfUpdating);
+        }
+        if self.sha256 != app.sha256 {
+            return Err(UpdateError::AppChanged(app.id.clone()));
+        }
+        if self.source.as_deref() != app.update_source() {
+            return Err(UpdateError::SourceChanged(app.id.clone()));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,10 +64,13 @@ pub enum CheckOutcome {
 
 #[derive(Debug, Clone)]
 pub struct Client {
-    pub(super) http: reqwest::Client,
+    http: reqwest::Client,
     api_base: String,
     authorization: Option<header::HeaderValue>,
 }
+
+const MAX_GITHUB_JSON: usize = 8 * 1024 * 1024;
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Deserialize)]
 struct Release {
@@ -68,6 +100,13 @@ struct Repository {
 
 impl Client {
     pub fn new(token: Option<String>) -> Result<Self, UpdateError> {
+        Self::with_read_timeout(token, READ_TIMEOUT)
+    }
+
+    pub(super) fn with_read_timeout(
+        token: Option<String>,
+        read_timeout: Duration,
+    ) -> Result<Self, UpdateError> {
         let authorization = token
             .filter(|token| !token.is_empty())
             .map(|token| {
@@ -81,6 +120,14 @@ impl Client {
             http: reqwest::Client::builder()
                 .user_agent(concat!("Oxilift/", env!("CARGO_PKG_VERSION")))
                 .connect_timeout(Duration::from_secs(15))
+                .read_timeout(read_timeout)
+                .redirect(redirect::Policy::custom(|attempt| {
+                    if secure_redirect(attempt.url(), attempt.previous()) {
+                        redirect::Policy::limited(10).redirect(attempt)
+                    } else {
+                        attempt.error("insecure update redirect")
+                    }
+                }))
                 .build()?,
             api_base: "https://api.github.com".into(),
             authorization,
@@ -93,25 +140,35 @@ impl Client {
     }
 
     pub async fn check(&self, app: &AppRecord) -> Result<CheckOutcome, UpdateError> {
-        let available = match classify(app) {
-            Support::Supported(Source::GithubReleases {
+        let source = match classify(app) {
+            Support::Supported(source) => source,
+            Support::Unavailable => return Err(UpdateError::SelfUpdating),
+            Support::Unknown => return Err(UpdateError::UnknownSource),
+        };
+        let with_zsync = matches!(source, Source::GithubReleases { zsync: true, .. });
+        let available = match source {
+            Source::GithubReleases {
                 owner,
                 repo,
                 tag,
                 pattern,
-                zsync,
-            }) => {
+                ..
+            }
+            | Source::GithubDirect {
+                owner,
+                repo,
+                tag,
+                pattern,
+            } => {
                 let release = self.release(&owner, &repo, &tag).await?;
-                self.github_update(app, release, &pattern, zsync)
+                self.github_update(app, release, &pattern, with_zsync)
                     .await?
                     .map(|mut available| {
                         available.source_label = format!("GitHub · {owner}/{repo}");
                         available
                     })
             }
-            Support::Supported(Source::Zsync { url }) => self.direct_update(app, url).await?,
-            Support::Unavailable => return Err(UpdateError::SelfUpdating),
-            Support::Unknown => return Err(UpdateError::UnknownSource),
+            Source::Zsync { url } => self.direct_update(app, url).await?,
         };
         Ok(available.map_or(CheckOutcome::UpToDate, CheckOutcome::Available))
     }
@@ -139,7 +196,11 @@ impl Client {
                 }
                 result => result?,
             };
-            if release.assets.iter().any(|asset| host_asset(&asset.name)) {
+            if release
+                .assets
+                .iter()
+                .any(|asset| asset_for_arch(&asset.name, appimage::Arch::host()))
+            {
                 return Ok(Some((owner.into(), name.into())));
             }
         }
@@ -149,7 +210,7 @@ impl Client {
     fn api_url(&self, segments: &[&str]) -> Result<Url, UpdateError> {
         let invalid = || UpdateError::InvalidSource("invalid GitHub API base".into());
         let mut url = Url::parse(&self.api_base).map_err(|_| invalid())?;
-        if !source::is_http(&url) {
+        if !source::secure_url(&url) {
             return Err(invalid());
         }
         url.path_segments_mut()
@@ -168,7 +229,24 @@ impl Client {
         if let Some(value) = &self.authorization {
             request = request.header(header::AUTHORIZATION, value);
         }
-        Ok(request.send().await?.error_for_status()?.json().await?)
+        let mut response = request.send().await?.error_for_status()?;
+        let too_large = || UpdateError::GithubResponseTooLarge {
+            limit: MAX_GITHUB_JSON,
+        };
+        if response
+            .content_length()
+            .is_some_and(|len| len > MAX_GITHUB_JSON as u64)
+        {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if chunk.len() > MAX_GITHUB_JSON - bytes.len() {
+                return Err(too_large());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(serde_json::from_slice(&bytes)?)
     }
 
     async fn release(&self, owner: &str, repo: &str, tag: &Tag) -> Result<Release, UpdateError> {
@@ -200,11 +278,14 @@ impl Client {
     ) -> Result<Option<Available>, UpdateError> {
         let version = strip_v(release.tag_name.trim());
         let new_version = (!version.is_empty()).then(|| version.to_owned());
-        if matching_versions(&app.version, &new_version) {
-            return Ok(None);
-        }
-        let asset = find_asset(&release.assets, pattern, with_zsync)
-            .ok_or_else(|| UpdateError::NoAsset(pattern.into()))?;
+        let Some(asset) = find_asset(&release.assets, pattern, with_zsync, app.arch) else {
+            return if matching_versions(&app.version, &new_version) {
+                Ok(None)
+            } else {
+                Err(UpdateError::NoAsset(pattern.into()))
+            };
+        };
+        secure_request_url(&asset.browser_download_url)?;
         let control_name = format!("{}.zsync", asset.name);
         let control = release.assets.iter().find(|a| a.name == control_name);
         let zsync_url = control.map(|a| a.browser_download_url.clone());
@@ -229,6 +310,7 @@ impl Client {
             checksum,
             zsync_url,
             source_label: String::new(),
+            installed: Box::new(InstalledIdentity::from_record(app)),
         };
         different_content(app, update).await
     }
@@ -300,17 +382,18 @@ impl Client {
             checksum: header.sha1().map(Checksum::Sha1),
             zsync_url: Some(url),
             source_label: format!("zsync · {}", base.host_str().unwrap_or_default()),
+            installed: Box::new(InstalledIdentity::from_record(app)),
         };
-        if matching_versions(&app.version, &update.new_version) {
-            return Ok(None);
-        }
         different_content(app, update).await
+    }
+
+    pub(super) fn get(&self, url: &str) -> Result<RequestBuilder, UpdateError> {
+        Ok(self.http.get(secure_request_url(url)?))
     }
 
     async fn metadata_request(&self, url: &str) -> Result<Response, UpdateError> {
         Ok(self
-            .http
-            .get(url)
+            .get(url)?
             .timeout(Duration::from_secs(30))
             .send()
             .await?
@@ -336,13 +419,27 @@ impl Client {
     }
 }
 
+fn secure_request_url(url: &str) -> Result<Url, UpdateError> {
+    Url::parse(url)
+        .ok()
+        .filter(source::secure_url)
+        .ok_or_else(|| {
+            UpdateError::InvalidSource("update URL must use HTTPS without credentials".into())
+        })
+}
+
+fn secure_redirect(url: &Url, previous: &[Url]) -> bool {
+    source::secure_url(url)
+        && (url.scheme() == "https" || previous.iter().all(|url| url.scheme() == "http"))
+}
+
 fn appimage_asset(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("appimage"))
 }
 
-fn host_asset(name: &str) -> bool {
-    let aliases: &[&str] = match appimage::Arch::host() {
+fn asset_for_arch(name: &str, arch: appimage::Arch) -> bool {
+    let aliases: &[&str] = match arch {
         appimage::Arch::X86_64 => &["x86_64", "x86-64", "amd64", "x64"],
         appimage::Arch::Aarch64 => &["aarch64", "arm64"],
         appimage::Arch::Armhf => &["armhf", "armv7", "armv7l"],
@@ -362,20 +459,31 @@ fn host_asset(name: &str) -> bool {
         })
 }
 
-fn find_asset<'a>(assets: &'a [Asset], pattern: &str, with_zsync: bool) -> Option<&'a Asset> {
+fn find_asset<'a>(
+    assets: &'a [Asset],
+    pattern: &str,
+    with_zsync: bool,
+    arch: appimage::Arch,
+) -> Option<&'a Asset> {
+    // Keep release ordering within each preference.
+    let prefer_arch = |asset: &&Asset| !asset_for_arch(&asset.name, arch);
     if with_zsync {
-        assets.iter().find_map(|control| {
-            let name = control.name.strip_suffix(".zsync")?;
-            if appimage_asset(name) && source::glob(pattern, &control.name) {
-                assets.iter().find(|asset| asset.name == name)
-            } else {
-                None
-            }
-        })
+        assets
+            .iter()
+            .filter_map(|control| {
+                let name = control.name.strip_suffix(".zsync")?;
+                if appimage_asset(name) && source::glob(pattern, &control.name) {
+                    assets.iter().find(|asset| asset.name == name)
+                } else {
+                    None
+                }
+            })
+            .min_by_key(prefer_arch)
     } else {
         assets
             .iter()
-            .find(|a| appimage_asset(&a.name) && source::glob(pattern, &a.name))
+            .filter(|a| appimage_asset(&a.name) && source::glob(pattern, &a.name))
+            .min_by_key(prefer_arch)
     }
 }
 
@@ -443,9 +551,6 @@ async fn different_content(
     app: &AppRecord,
     update: Available,
 ) -> Result<Option<Available>, UpdateError> {
-    if app.version.is_some() && update.new_version.is_some() {
-        return Ok(Some(update));
-    }
     let equal = match &update.checksum {
         Some(Checksum::Sha256(hash)) => hash.eq_ignore_ascii_case(&app.sha256),
         Some(Checksum::Sha1(hash)) => {
@@ -453,7 +558,7 @@ async fn different_content(
             let local = tokio::task::spawn_blocking(move || sha1_file(&path)).await??;
             hash.eq_ignore_ascii_case(&local)
         }
-        None => false,
+        None => matching_versions(&app.version, &update.new_version),
     };
     Ok((!equal).then_some(update))
 }
@@ -462,4 +567,18 @@ fn sha1_file(path: &Path) -> io::Result<String> {
     let mut digest = Sha1::new();
     io::copy(&mut std::fs::File::open(path)?, &mut digest)?;
     Ok(hex::encode(digest.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn https_redirect_cannot_downgrade_even_to_test_loopback() {
+        let origin = Url::parse("https://example.test/control.zsync").unwrap();
+        let loopback = Url::parse("http://127.0.0.1/control.zsync").unwrap();
+        assert!(source::secure_url(&loopback));
+        assert!(!secure_redirect(&loopback, std::slice::from_ref(&origin)));
+        assert!(secure_redirect(&origin, &[loopback]));
+    }
 }

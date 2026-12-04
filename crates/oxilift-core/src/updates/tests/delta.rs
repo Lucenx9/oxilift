@@ -46,6 +46,51 @@ async fn corrupted_delta_falls_back_to_full_download() {
 }
 
 #[tokio::test]
+async fn full_retry_verifies_sha1_learned_from_control() {
+    let sample = Sample::new().await;
+    let bytes = fixture(ID, "3.0").bytes();
+    let mut substituted = bytes;
+    substituted.resize(sample.target.len(), 0);
+    let mut update = sample.server.update(&sample.old, &substituted);
+    update.checksum = None;
+    update.zsync_url = sample.update.zsync_url.clone();
+    let (updater, mut events) = sample.updater();
+    updater.set_config(UpdaterConfig {
+        delta: true,
+        require_checksum: false,
+        ..CFG
+    });
+    updater.enqueue(update);
+    assert!(
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+    );
+    assert_eq!(sample.harness.app(), sample.old);
+}
+
+#[tokio::test]
+async fn oversized_zsync_image_is_rejected_before_fetching_payload() {
+    let sample = Sample::new().await;
+    let length = 16_u64 * 1024 * 1024 * 1024 + 1;
+    let block_size = 1024 * 1024;
+    let sha1 = hex::encode(Sha1::digest(&sample.target));
+    let mut control = format!(
+        "zsync: 0.6.2\nURL: {ID}.AppImage\nLength: {length}\nBlocksize: {block_size}\nHash-Lengths: 1,2,1\nSHA-1: {sha1}\n\n"
+    )
+    .into_bytes();
+    control.resize(control.len() + length.div_ceil(block_size) as usize * 3, 0);
+    sample.server.body("/update.zsync", control);
+    let mut update = sample.update.clone();
+    update.size = None;
+    let (updater, mut events) = sample.updater();
+    updater.enqueue(update);
+    assert!(
+        matches!(terminal(&mut events).await, JobState::Failed(message) if message.contains("update limit"))
+    );
+    assert_eq!(sample.server.requests(), ["/update.zsync"]);
+    assert_eq!(sample.harness.app(), sample.old);
+}
+
+#[tokio::test]
 async fn malformed_zsync_control_falls_back_without_range_requests() {
     let sample = Sample::new().await;
     sample.server.body("/update.zsync", "invalid control file");
@@ -119,7 +164,7 @@ impl Sample {
         harness.install_bytes(ID, "1.0", &seed);
         let old = harness.app();
         let server = Server::start().await;
-        let mut update = server.update(ID, &target);
+        let mut update = server.update(&old, &target);
         update.zsync_url = Some(format!("{}/update.zsync", server.base));
         server.body(
             "/update.zsync",

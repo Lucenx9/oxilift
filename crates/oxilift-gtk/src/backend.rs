@@ -234,7 +234,9 @@ pub fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
 
 pub fn source_kind(record: &AppRecord) -> SourceKind {
     match updates::classify(record) {
-        Support::Supported(Source::GithubReleases { .. }) => SourceKind::GitHub,
+        Support::Supported(Source::GithubReleases { .. } | Source::GithubDirect { .. }) => {
+            SourceKind::GitHub
+        }
         Support::Supported(Source::Zsync { .. }) => SourceKind::Zsync,
         Support::Unavailable => SourceKind::InApp,
         Support::Unknown => SourceKind::Unknown,

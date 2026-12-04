@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -8,12 +9,16 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
 use super::{
+    client::InstalledIdentity,
     download::{self, Transfer},
-    Available, Client, UpdateError,
+    Available, Checksum, Client, UpdateError,
 };
 use crate::appimage::{self, AppImageInfo};
-use crate::library::{AppRecord, InstallMode, InstallOptions, Library, LibraryError};
+use crate::config::{Config, UpdatePolicy};
+use crate::library::{AppRecord, Library, LibraryError};
 use crate::{fsutil, launcher, paths::Paths};
+
+mod staged;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobState {
@@ -21,6 +26,7 @@ pub enum JobState {
     Downloading,
     Paused,
     Verifying,
+    AwaitingApproval,
     Staged,
     Installed,
     Failed(String),
@@ -48,6 +54,21 @@ pub struct UpdaterConfig {
     pub delta: bool,
     pub require_checksum: bool,
     pub keep_versions: u32,
+    pub policy: UpdatePolicy,
+    pub skip_metered: bool,
+}
+
+impl From<&Config> for UpdaterConfig {
+    fn from(config: &Config) -> Self {
+        Self {
+            concurrency: config.updates.concurrency as usize,
+            delta: config.updates.delta,
+            require_checksum: config.updates.require_checksum,
+            keep_versions: config.storage.keep_versions,
+            policy: config.updates.policy,
+            skip_metered: config.updates.skip_metered,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +93,7 @@ struct Inner {
     library: Arc<Mutex<Library>>,
     paths: Paths,
     config: Mutex<UpdaterConfig>,
+    metered: AtomicBool,
     jobs: Mutex<HashMap<String, watch::Sender<Control>>>,
     events: mpsc::UnboundedSender<UpdateEvent>,
     slots: Arc<Semaphore>,
@@ -82,11 +104,29 @@ struct Inner {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Control {
+enum Activity {
     Active,
     Paused,
     Cancelled,
     Applying,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Approval {
+    Pending,
+    Waiting,
+    Granted,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Control {
+    activity: Activity,
+    approval: Approval,
+}
+
+enum Work {
+    Download(Box<Available>),
+    Recover(Box<staged::Pending>),
 }
 
 pub(super) struct Job {
@@ -95,16 +135,20 @@ pub(super) struct Job {
     control: watch::Receiver<Control>,
     commands: watch::Sender<Control>,
     state: JobState,
+    staged_dir: Option<PathBuf>,
 }
 
 const HISTORY_LIMIT: usize = 200;
 
 impl Updater {
+    /// Managed launchers must hold the same library mutex from app lookup
+    /// through process spawn to serialize with the final update check and install.
     pub fn new(
         client: Client,
         library: Arc<Mutex<Library>>,
         paths: Paths,
         cfg: UpdaterConfig,
+        runtime: Handle,
     ) -> (Self, mpsc::UnboundedReceiver<UpdateEvent>) {
         let (events, receiver) = mpsc::unbounded_channel();
         let history = Mutex::new(load_history(&paths.history_file()));
@@ -113,68 +157,102 @@ impl Updater {
             library,
             paths,
             config: Mutex::new(cfg),
+            metered: AtomicBool::new(false),
             jobs: Mutex::new(HashMap::new()),
             events,
             slots: Arc::new(Semaphore::new(Semaphore::MAX_PERMITS)),
             slots_changed: Notify::new(),
             staged: watch::Sender::new(()),
             history,
-            runtime: Handle::current(),
+            runtime,
         };
-        (Self(Arc::new(inner)), receiver)
+        let updater = Self(Arc::new(inner));
+        for pending in staged::recover(&updater.0.paths) {
+            updater.start_job(Work::Recover(Box::new(pending)));
+        }
+        (updater, receiver)
     }
 
     pub fn set_config(&self, cfg: UpdaterConfig) {
         *lock(&self.0.config) = cfg;
         self.0.slots_changed.notify_waiters();
+        self.apply_staged();
     }
 
+    /// Queue a download requested by the caller. With the Notify policy,
+    /// callers only enqueue in response to a user request.
     pub fn enqueue(&self, available: Available) {
+        self.start_job(Work::Download(Box::new(available)));
+    }
+
+    fn start_job(&self, work: Work) {
+        let (app_id, state, staged_dir, approval) = match &work {
+            Work::Download(available) => {
+                (&available.app_id, JobState::Queued, None, Approval::Pending)
+            }
+            Work::Recover(pending) => (
+                &pending.record.entry.app_id,
+                JobState::Verifying,
+                Some(pending.dir.clone()),
+                if pending.record.approved {
+                    Approval::Granted
+                } else {
+                    Approval::Pending
+                },
+            ),
+        };
         let mut jobs = lock(&self.0.jobs);
-        if jobs.contains_key(&available.app_id) {
+        if jobs.contains_key(app_id) {
+            if let Some(dir) = staged_dir {
+                staged::remove(&dir);
+            }
             return;
         }
-        let (sender, control) = watch::channel(Control::Active);
-        jobs.insert(available.app_id.clone(), sender.clone());
+        let (sender, control) = watch::channel(Control {
+            activity: Activity::Active,
+            approval,
+        });
+        jobs.insert(app_id.clone(), sender.clone());
         let mut job = Job {
-            app_id: available.app_id.clone(),
+            app_id: app_id.clone(),
             events: self.0.events.clone(),
             control,
             commands: sender,
-            state: JobState::Queued,
+            state,
+            staged_dir,
         };
         job.send_state();
         let inner = Arc::clone(&self.0);
         self.0.runtime.spawn(async move {
-            inner.run_job(&mut job, available).await;
+            inner.run_job(&mut job, work).await;
         });
     }
 
     pub fn pause(&self, app_id: &str) {
-        self.change_control(app_id, |state| {
-            (state == Control::Active).then_some(Control::Paused)
+        self.change_activity(app_id, |state| {
+            (state == Activity::Active).then_some(Activity::Paused)
         });
     }
 
     pub fn resume(&self, app_id: &str) {
-        self.change_control(app_id, |state| {
-            (state == Control::Paused).then_some(Control::Active)
+        self.change_activity(app_id, |state| {
+            (state == Activity::Paused).then_some(Activity::Active)
         });
     }
 
     pub fn cancel(&self, app_id: &str) {
-        self.change_control(app_id, |state| {
-            matches!(state, Control::Active | Control::Paused).then_some(Control::Cancelled)
+        self.change_activity(app_id, |state| {
+            matches!(state, Activity::Active | Activity::Paused).then_some(Activity::Cancelled)
         });
     }
 
-    fn change_control(&self, app_id: &str, change: impl FnOnce(Control) -> Option<Control>) {
+    fn change_activity(&self, app_id: &str, change: impl FnOnce(Activity) -> Option<Activity>) {
         if let Some(tx) = lock(&self.0.jobs).get(app_id) {
             tx.send_if_modified(|state| {
-                let Some(next) = change(*state) else {
+                let Some(next) = change(state.activity) else {
                     return false;
                 };
-                *state = next;
+                state.activity = next;
                 true
             });
         }
@@ -187,22 +265,55 @@ impl Updater {
     pub fn history(&self) -> Vec<HistoryEntry> {
         lock(&self.0.history).clone()
     }
+
+    /// Delay new downloads while this connection is metered and the policy
+    /// has metered downloads disabled.
+    pub fn set_metered(&self, metered: bool) {
+        if self.0.metered.swap(metered, Ordering::Relaxed) != metered {
+            self.0.slots_changed.notify_waiters();
+        }
+    }
+
+    /// Approve the verified update awaiting approval for this app.
+    pub fn approve(&self, app_id: &str) -> bool {
+        lock(&self.0.jobs).get(app_id).is_some_and(|command| {
+            command.send_if_modified(|control| {
+                if control.approval != Approval::Waiting
+                    || !matches!(control.activity, Activity::Active | Activity::Paused)
+                {
+                    return false;
+                }
+                control.approval = Approval::Granted;
+                true
+            })
+        })
+    }
 }
 
 impl Inner {
-    async fn run_job(self: &Arc<Self>, job: &mut Job, available: Available) {
-        let mut entry = HistoryEntry {
-            app_id: available.app_id.clone(),
-            name: available.app_id.clone(),
-            from: available.current_version.clone(),
-            to: available.new_version.clone(),
-            at: 0,
-            ok: false,
-            bytes_downloaded: 0,
-            delta: false,
-            note: String::new(),
+    async fn run_job(self: &Arc<Self>, job: &mut Job, work: Work) {
+        let (mut entry, result) = match work {
+            Work::Download(available) => {
+                let mut entry = HistoryEntry {
+                    app_id: available.app_id.clone(),
+                    name: available.app_id.clone(),
+                    from: available.current_version.clone(),
+                    to: available.new_version.clone(),
+                    at: 0,
+                    ok: false,
+                    bytes_downloaded: 0,
+                    delta: false,
+                    note: String::new(),
+                };
+                let result = self.update(job, &available, &mut entry).await;
+                (entry, result)
+            }
+            Work::Recover(pending) => {
+                let entry = pending.record.entry.clone();
+                let result = self.resume_staged(job, *pending, &entry).await;
+                (entry, result)
+            }
         };
-        let result = self.update(job, &available, &mut entry).await;
         let final_state = match result {
             Ok(()) => {
                 entry.ok = true;
@@ -213,18 +324,26 @@ impl Inner {
                 JobState::Cancelled
             }
             Err(error) => {
-                tracing::warn!(app_id = %available.app_id, %error, "update failed");
+                tracing::warn!(app_id = %job.app_id, %error, "update failed");
                 entry.note = error.to_string();
                 JobState::Failed(entry.note.clone())
             }
         };
         entry.at = fsutil::now();
         let inner = Arc::clone(self);
-        if let Err(error) = tokio::task::spawn_blocking(move || inner.save_history(entry)).await {
+        let staged_dir = job.staged_dir.take();
+        if let Err(error) = tokio::task::spawn_blocking(move || {
+            if let Some(dir) = staged_dir {
+                staged::remove(&dir);
+            }
+            inner.save_history(entry);
+        })
+        .await
+        {
             tracing::warn!(%error, "could not record update history");
         }
         let mut jobs = lock(&self.jobs);
-        jobs.remove(&available.app_id);
+        jobs.remove(&job.app_id);
         job.emit(final_state);
     }
 
@@ -236,17 +355,15 @@ impl Inner {
     ) -> Result<(), UpdateError> {
         let inner = Arc::clone(self);
         let id = available.app_id.clone();
-        let (app, apps_dir) =
-            tokio::task::spawn_blocking(move || inner.installed_app(&id)).await??;
+        let app = tokio::task::spawn_blocking(move || inner.installed_app(&id)).await??;
+        available.installed.validate(&app)?;
         entry.name.clone_from(&app.name);
         entry.from.clone_from(&app.version);
         let slot = job.during(JobState::Queued, self.acquire_slot()).await?;
         let cfg = *lock(&self.config);
-        if cfg.require_checksum && available.checksum.is_none() {
-            return Err(UpdateError::NoChecksum);
-        }
+        require_sha256(cfg.require_checksum, available.checksum.as_ref())?;
         let (image, delta) = download::fetch(
-            &apps_dir,
+            &download::transfers_dir(&self.paths),
             &app.path,
             &mut Transfer {
                 client: &self.client,
@@ -259,25 +376,41 @@ impl Inner {
         .await?;
         drop(slot);
         entry.delta = delta;
-        if available.checksum.is_none() && !delta {
+        if image.checksum.is_none() {
             entry.note = "unverified".into();
         }
-        let keep_versions = cfg.keep_versions;
+        let installed = (*available.installed).clone();
         let installation =
-            tokio::task::spawn_blocking(move || Installation::inspect(app, image, keep_versions))
+            tokio::task::spawn_blocking(move || Installation::inspect(&app, installed, image))
                 .await??;
         if entry.to.is_none() {
             entry.to.clone_from(&installation.info.version);
         }
-        self.apply(job, installation).await
+        self.apply(job, installation, entry).await
     }
 
-    fn installed_app(&self, id: &str) -> Result<(AppRecord, PathBuf), UpdateError> {
+    async fn resume_staged(
+        self: &Arc<Self>,
+        job: &mut Job,
+        pending: staged::Pending,
+        entry: &HistoryEntry,
+    ) -> Result<(), UpdateError> {
+        job.ready(JobState::Verifying).await?;
+        let inner = Arc::clone(self);
+        let installation = tokio::task::spawn_blocking(move || {
+            let app = inner.installed_app(&pending.record.entry.app_id)?;
+            pending.inspect(&app)
+        })
+        .await??;
+        self.apply(job, installation, entry).await
+    }
+
+    fn installed_app(&self, id: &str) -> Result<AppRecord, UpdateError> {
         let library = self.library.lock().map_err(|_| UpdateError::LibraryLock)?;
         let app = library
             .get(id)
             .ok_or_else(|| LibraryError::NotFound(id.into()))?;
-        Ok((app.clone(), library.paths().apps_dir.clone()))
+        Ok(app.clone())
     }
 
     async fn acquire_slot(&self) -> Slot<'_> {
@@ -298,6 +431,9 @@ impl Inner {
     fn try_slot(&self) -> Option<OwnedSemaphorePermit> {
         // Compare in-flight permits against the live limit, including after a decrease.
         let cfg = lock(&self.config);
+        if cfg.skip_metered && self.metered.load(Ordering::Relaxed) {
+            return None;
+        }
         let active = Semaphore::MAX_PERMITS - self.slots.available_permits();
         if active >= cfg.concurrency.clamp(1, Semaphore::MAX_PERMITS) {
             return None;
@@ -309,6 +445,7 @@ impl Inner {
         self: &Arc<Self>,
         job: &mut Job,
         mut installation: Installation,
+        entry: &HistoryEntry,
     ) -> Result<(), UpdateError> {
         let mut staged = self.staged.subscribe();
         let mut phase = JobState::Verifying;
@@ -316,22 +453,26 @@ impl Inner {
             job.ready(phase.clone()).await?;
             let inner = Arc::clone(self);
             let commands = job.commands.clone();
-            let retry =
-                tokio::task::spawn_blocking(move || inner.try_apply(installation, &commands))
-                    .await??;
-            let Some(pending) = retry else {
+            let entry = entry.clone();
+            let retry = tokio::task::spawn_blocking(move || {
+                inner.try_apply(installation, &commands, &entry)
+            })
+            .await??;
+            let Some((pending, wait)) = retry else {
                 return Ok(());
             };
             installation = pending;
             if installation.image.staged() {
-                phase = JobState::Staged;
-                job.during(phase.clone(), async {
-                    tokio::select! {
-                        _ = tokio::time::sleep(Duration::from_secs(3)) => {}
-                        _ = staged.changed() => {}
-                    }
-                })
-                .await?;
+                job.staged_dir = installation.image.path().parent().map(Path::to_owned);
+            }
+            phase = wait;
+            if matches!(phase, JobState::Staged | JobState::AwaitingApproval) {
+                job.emit(phase.clone());
+                tokio::select! {
+                    _ = job.control.changed() => {}
+                    _ = staged.changed() => {}
+                    _ = tokio::time::sleep(Duration::from_secs(3)), if phase == JobState::Staged => {}
+                }
             }
         }
     }
@@ -340,36 +481,60 @@ impl Inner {
         &self,
         mut pending: Installation,
         control: &watch::Sender<Control>,
-    ) -> Result<Option<Installation>, UpdateError> {
+        entry: &HistoryEntry,
+    ) -> Result<Option<(Installation, JobState)>, UpdateError> {
         let mut library = self.library.lock().map_err(|_| UpdateError::LibraryLock)?;
+        let id = &pending.info.app_id;
         let current = library
-            .get(&pending.app.id)
-            .ok_or_else(|| LibraryError::NotFound(pending.app.id.clone()))?;
-        if current.sha256 != pending.app.sha256 || current.path != pending.app.path {
-            return Err(UpdateError::AppChanged(current.id.clone()));
+            .get(id)
+            .ok_or_else(|| LibraryError::NotFound(id.clone()))?;
+        pending.installed.validate(current)?;
+        let cfg = *lock(&self.config);
+        let flags = *control.borrow();
+        if flags.activity != Activity::Active {
+            return retry_unless_cancelled(pending, flags.activity);
         }
-        if *control.borrow() == Control::Cancelled {
-            return Err(UpdateError::Cancelled);
+        require_sha256(cfg.require_checksum, pending.image.checksum.as_ref())?;
+        if cfg.policy != UpdatePolicy::Automatic && flags.approval != Approval::Granted {
+            control.send_if_modified(|flags| {
+                if flags.approval != Approval::Pending {
+                    return false;
+                }
+                flags.approval = Approval::Waiting;
+                true
+            });
+            pending.stage(&self.paths, entry, false)?;
+            return Ok(Some((pending, JobState::AwaitingApproval)));
         }
         if launcher::is_running(&current.path) {
-            pending.stage(&self.paths)?;
-            return Ok(Some(pending));
+            pending.stage(&self.paths, entry, flags.approval == Approval::Granted)?;
+            return Ok(Some((pending, JobState::Staged)));
         }
+        pending.image.revalidate()?;
+        if appimage::sha256_file(&current.path)? != current.sha256 {
+            return Err(UpdateError::AppChanged(current.id.clone()));
+        }
+        let cfg = lock(&self.config);
+        require_sha256(cfg.require_checksum, pending.image.checksum.as_ref())?;
         if !control.send_if_modified(|state| {
-            if *state != Control::Active {
+            if state.activity != Activity::Active
+                || (cfg.policy != UpdatePolicy::Automatic && state.approval != Approval::Granted)
+            {
                 return false;
             }
-            *state = Control::Applying;
+            state.activity = Activity::Applying;
             true
         }) {
-            return Ok(Some(pending));
+            return retry_unless_cancelled(pending, control.borrow().activity);
         }
-        match pending.install(&mut library) {
+        let keep_versions = cfg.keep_versions;
+        drop(cfg);
+        match library.install_update(&pending.info, keep_versions) {
             Ok(()) => Ok(None),
             Err(LibraryError::Running(_)) => {
-                control.send_replace(Control::Active);
-                pending.stage(&self.paths)?;
-                Ok(Some(pending))
+                control.send_modify(|flags| flags.activity = Activity::Active);
+                pending.stage(&self.paths, entry, flags.approval == Approval::Granted)?;
+                Ok(Some((pending, JobState::Staged)))
             }
             Err(error) => Err(error.into()),
         }
@@ -390,47 +555,73 @@ impl Inner {
 }
 
 struct Installation {
-    app: AppRecord,
+    installed: InstalledIdentity,
     image: download::Verified,
     info: AppImageInfo,
-    keep_versions: u32,
+    approved_when_staged: bool,
 }
 
 impl Installation {
     fn inspect(
-        app: AppRecord,
+        app: &AppRecord,
+        installed: InstalledIdentity,
         image: download::Verified,
-        keep_versions: u32,
     ) -> Result<Self, UpdateError> {
         let info = appimage::inspect(image.path())?;
+        image.verify_digest(&info.sha256)?;
         if info.app_id != app.id {
             return Err(UpdateError::WrongApp {
-                expected: app.id,
+                expected: app.id.clone(),
                 actual: info.app_id,
             });
         }
+        if info.arch != app.arch {
+            return Err(UpdateError::WrongArchitecture {
+                expected: app.arch,
+                actual: info.arch,
+            });
+        }
         Ok(Self {
-            app,
+            installed,
             image,
             info,
-            keep_versions,
+            approved_when_staged: false,
         })
     }
 
-    fn stage(&mut self, paths: &Paths) -> Result<(), UpdateError> {
+    fn stage(
+        &mut self,
+        paths: &Paths,
+        entry: &HistoryEntry,
+        approved: bool,
+    ) -> Result<(), UpdateError> {
+        if self.image.staged() && self.approved_when_staged == approved {
+            return Ok(());
+        }
         self.image.stage(&paths.staging_dir())?;
         self.info.path = self.image.path().into();
+        staged::save(self, entry, approved)?;
+        self.image.keep();
+        self.approved_when_staged = approved;
         Ok(())
     }
+}
 
-    fn install(&self, library: &mut Library) -> Result<(), LibraryError> {
-        let options = InstallOptions {
-            mode: InstallMode::Move,
-            settings: None,
-            keep_versions: self.keep_versions,
-        };
-        library.install(&self.info, &options).map(|_| ())
+fn retry_unless_cancelled(
+    pending: Installation,
+    activity: Activity,
+) -> Result<Option<(Installation, JobState)>, UpdateError> {
+    if activity == Activity::Cancelled {
+        return Err(UpdateError::Cancelled);
     }
+    Ok(Some((pending, JobState::Verifying)))
+}
+
+fn require_sha256(required: bool, checksum: Option<&Checksum>) -> Result<(), UpdateError> {
+    if required && !matches!(checksum, Some(Checksum::Sha256(_))) {
+        return Err(UpdateError::NoChecksum);
+    }
+    Ok(())
 }
 
 struct Slot<'a> {
@@ -448,7 +639,7 @@ impl Drop for Slot<'_> {
 impl Job {
     pub fn cancellation_check(&self) -> impl Fn() -> bool + Send + 'static {
         let control = self.control.clone();
-        move || *control.borrow() == Control::Cancelled
+        move || control.borrow().activity == Activity::Cancelled
     }
 
     pub fn emit(&mut self, state: JobState) {
@@ -477,10 +668,10 @@ impl Job {
 
     pub async fn ready(&mut self, phase: JobState) -> Result<(), UpdateError> {
         loop {
-            let control = *self.control.borrow_and_update();
+            let control = self.control.borrow_and_update().activity;
             match control {
-                Control::Cancelled => return Err(UpdateError::Cancelled),
-                Control::Paused => {
+                Activity::Cancelled => return Err(UpdateError::Cancelled),
+                Activity::Paused => {
                     self.emit(JobState::Paused);
                     self.control
                         .changed()

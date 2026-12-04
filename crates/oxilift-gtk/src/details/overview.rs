@@ -218,19 +218,7 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
             pattern,
             zsync,
         }) => {
-            let provider = hbox(4);
-            provider.append(&gtk::Label::new(Some("GitHub Releases ·")));
-            provider.append(&mono(&format!("{owner}/{repo}")));
-            let channel = match tag {
-                Tag::Latest => gettext("Stable"),
-                Tag::LatestPre => gettext("Pre-release"),
-                Tag::Named(t) => t.clone(),
-            };
-            let mut rows = vec![
-                (gettext("Provider"), provider.upcast()),
-                (gettext("Channel"), text(&channel)),
-                (gettext("Asset"), mono(pattern)),
-            ];
+            let mut rows = github_rows(owner, repo, tag, pattern);
             if *zsync {
                 rows.push((
                     gettext("Delta"),
@@ -239,6 +227,12 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
             }
             rows
         }
+        Support::Supported(Source::GithubDirect {
+            owner,
+            repo,
+            tag,
+            pattern,
+        }) => github_rows(owner, repo, tag, pattern),
         Support::Supported(Source::Zsync { url }) => vec![
             (gettext("Provider"), text("zsync")),
             (gettext("URL"), mono(url)),
@@ -246,6 +240,22 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
         Support::Unavailable => vec![(gettext("Provider"), text(&gettext("In-app updater")))],
         Support::Unknown => vec![(gettext("Provider"), text(&gettext("Unknown")))],
     }
+}
+
+fn github_rows(owner: &str, repo: &str, tag: &Tag, pattern: &str) -> Vec<(String, gtk::Widget)> {
+    let provider = hbox(4);
+    provider.append(&gtk::Label::new(Some("GitHub Releases ·")));
+    provider.append(&mono(&format!("{owner}/{repo}")));
+    let channel = match tag {
+        Tag::Latest => gettext("Stable"),
+        Tag::LatestPre => gettext("Pre-release"),
+        Tag::Named(t) => t.clone(),
+    };
+    vec![
+        (gettext("Provider"), provider.upcast()),
+        (gettext("Channel"), label(&channel, &[]).upcast()),
+        (gettext("Asset"), mono(pattern)),
+    ]
 }
 
 fn verification(ctx: &Ctx) -> gtk::Widget {

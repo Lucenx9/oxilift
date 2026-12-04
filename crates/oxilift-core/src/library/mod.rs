@@ -5,15 +5,16 @@
 //! Each mutating method saves the library and re-applies desktop integration
 //! before returning, so callers never have to sequence those steps.
 
+mod install;
 mod record;
 mod removal;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub use record::{AppRecord, AppSettings, Integration, KeptVersion, LaunchOptions};
 pub use removal::{RemovalItem, RemovalKind, RemovalPlan};
 
-use crate::appimage::{self, AppImageInfo, InspectError};
+use crate::appimage::{self, InspectError};
 use crate::paths::Paths;
 use crate::{fsutil, integration, launcher};
 
@@ -136,69 +137,6 @@ impl Library {
         found
     }
 
-    /// Installs `info`, or installs it as an update when its app id is
-    /// already in the library (the old file is kept for rollback).
-    pub fn install(&mut self, info: &AppImageInfo, opts: &InstallOptions) -> Result<&AppRecord> {
-        let existing = self.apps.iter().position(|a| a.id == info.app_id);
-        let settings = opts
-            .settings
-            .clone()
-            .or_else(|| existing.map(|i| self.apps[i].settings.clone()))
-            .unwrap_or_default();
-
-        let mut versions = existing
-            .map(|i| self.apps[i].versions.clone())
-            .unwrap_or_default();
-        // Rolling back: the file comes out of the kept versions.
-        versions.retain(|v| v.path != info.path);
-        let old = existing.map(|i| self.apps[i].clone());
-        if let Some(old) = old
-            .as_ref()
-            .filter(|o| o.path != info.path && launcher::is_running(&o.path))
-        {
-            return Err(LibraryError::Running(old.name.clone()));
-        }
-        if let Some(old) = old.as_ref().filter(|o| o.path != info.path) {
-            versions.insert(0, self.keep_version(old)?);
-        }
-
-        let dest = self.place(info, opts.mode).inspect_err(|_| {
-            // Put the previous version back where it was.
-            if let (Some(old), Some(kept)) = (&old, versions.first()) {
-                if kept.path != old.path {
-                    let _ = fsutil::move_file(&kept.path, &old.path);
-                }
-            }
-        })?;
-        prune_versions(&mut versions, opts.keep_versions);
-
-        let mut record = AppRecord::from_info(info, dest, settings);
-        record.versions = versions;
-        if let Some(old) = &old {
-            record.installed_at = fsutil::now();
-            record.last_used = old.last_used;
-        }
-        integration::store_metadata(
-            &self.paths,
-            &record.id,
-            info.desktop_entry.as_ref(),
-            info.icon.as_ref(),
-        )
-        .map_err(LibraryError::io("saving app metadata"))?;
-        let idx = match existing {
-            Some(i) => {
-                self.apps[i] = record;
-                i
-            }
-            None => {
-                self.apps.push(record);
-                self.apps.len() - 1
-            }
-        };
-        self.integrate_and_save(idx)?;
-        Ok(&self.apps[idx])
-    }
-
     /// Changes an app's settings, then re-integrates and saves.
     pub fn update_settings(
         &mut self,
@@ -303,98 +241,6 @@ impl Library {
         fsutil::write_atomic(&file, &json)
             .map_err(LibraryError::io(format!("writing {}", file.display())))
     }
-
-    /// Moves the current file of `old` into its versions folder.
-    fn keep_version(&self, old: &AppRecord) -> Result<KeptVersion> {
-        let name = old
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let short = old.sha256.get(..12).unwrap_or(&old.sha256);
-        let dest = self
-            .paths
-            .versions_dir(&old.id)
-            .join(format!("{short}-{name}"));
-        fsutil::move_file(&old.path, &dest)
-            .map_err(LibraryError::io("keeping previous version"))?;
-        Ok(KeptVersion {
-            version: old.version.clone(),
-            path: dest,
-            sha256: old.sha256.clone(),
-            size: old.size,
-            installed_at: old.installed_at,
-        })
-    }
-
-    /// File name to install under; strips the hash prefix kept versions get.
-    fn original_name(&self, info: &AppImageInfo) -> String {
-        let name = info
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "app.AppImage".into());
-        if info.path.starts_with(self.paths.versions_dir(&info.app_id)) {
-            if let Some((_, rest)) = name.split_once('-') {
-                return rest.to_owned();
-            }
-        }
-        name
-    }
-
-    /// Puts the AppImage in its final place and makes it executable.
-    fn place(&self, info: &AppImageInfo, mode: InstallMode) -> Result<PathBuf> {
-        let dest = match mode {
-            InstallMode::InPlace => info.path.clone(),
-            InstallMode::Move | InstallMode::Copy => {
-                let dest = free_name(&self.paths.apps_dir, &info.path, &self.original_name(info));
-                let op = if mode == InstallMode::Move {
-                    fsutil::move_file
-                } else {
-                    fsutil::copy_file
-                };
-                op(&info.path, &dest).map_err(LibraryError::io(format!(
-                    "installing to {}",
-                    dest.display()
-                )))?;
-                dest
-            }
-        };
-        fsutil::set_executable(&dest)
-            .map_err(LibraryError::io("making the AppImage executable"))?;
-        Ok(dest)
-    }
 }
-
-/// `dir/<file name of src>`, or `name (2).AppImage`… if taken by another file.
-fn free_name(dir: &Path, src: &Path, name: &str) -> PathBuf {
-    let candidate = dir.join(name);
-    if !candidate.exists() || same_file(&candidate, src) {
-        return candidate;
-    }
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) => (s.to_owned(), format!(".{e}")),
-        None => (name.to_owned(), String::new()),
-    };
-    (2..)
-        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
-        .find(|p| !p.exists())
-        .unwrap_or(candidate)
-}
-
-fn same_file(a: &Path, b: &Path) -> bool {
-    matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
-}
-
-/// Keeps the newest `keep` versions; deletes the files of the rest.
-fn prune_versions(versions: &mut Vec<KeptVersion>, keep: u32) {
-    let keep = usize::try_from(keep).unwrap_or(usize::MAX);
-    for old in versions.drain(keep.min(versions.len())..) {
-        if let Err(e) = fsutil::remove_path(&old.path) {
-            tracing::warn!("could not delete old version {}: {e}", old.path.display());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;
