@@ -1,0 +1,197 @@
+use sha1::Sha1;
+
+use super::*;
+
+const BLOCK: usize = 256;
+
+#[tokio::test]
+async fn reconstructs_shifted_blocks_and_coalesces_adjacent_missing_ranges() {
+    for weak_bytes in 2..=4 {
+        let sample = Sample::with_weak_bytes(weak_bytes).await;
+        let (updater, mut events) = sample.updater();
+        updater.enqueue(sample.update.clone());
+        let saved = delta_progress(&mut events).await;
+        let history = updater.history();
+        assert!(history[0].ok && history[0].delta);
+        assert!(saved > sample.target.len() as u64 / 2);
+        assert_eq!(
+            history[0].bytes_downloaded + saved,
+            sample.target.len() as u64
+        );
+        assert!(sample.server.ranges().contains(&sample.changed_range));
+        assert_eq!(
+            sample.server.requests().len(),
+            sample.server.ranges().len() + 1
+        );
+        sample.assert_installed();
+    }
+}
+
+#[tokio::test]
+async fn corrupted_delta_falls_back_to_full_download() {
+    let sample = Sample::new().await;
+    sample.server.corrupt_range(ID);
+    let (updater, mut events) = sample.updater();
+    updater.enqueue(sample.update.clone());
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    let history = updater.history();
+    assert!(history[0].ok && !history[0].delta);
+    assert!(history[0].bytes_downloaded > sample.target.len() as u64);
+    assert!(!sample.server.ranges().is_empty());
+    assert_eq!(
+        sample.server.requests().len(),
+        sample.server.ranges().len() + 2
+    );
+    sample.assert_installed();
+}
+
+#[tokio::test]
+async fn malformed_zsync_control_falls_back_without_range_requests() {
+    let sample = Sample::new().await;
+    sample.server.body("/update.zsync", "invalid control file");
+    let (updater, mut events) = sample.updater();
+    updater.enqueue(sample.update.clone());
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert!(!updater.history()[0].delta);
+    assert_eq!(
+        updater.history()[0].bytes_downloaded,
+        sample.target.len() as u64
+    );
+    assert!(sample.server.ranges().is_empty());
+    sample.assert_installed();
+}
+
+#[tokio::test]
+async fn verifies_published_checksum_even_when_reconstructed_sha1_matches() {
+    let sample = Sample::new().await;
+    let mut update = sample.update.clone();
+    update.checksum = Some(Checksum::Sha256("ab".repeat(32)));
+    let (updater, mut events) = sample.updater();
+    updater.enqueue(update);
+    let outcome = terminal(&mut events).await;
+    assert!(
+        matches!(outcome, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+    );
+    assert!(!updater.history()[0].ok);
+    assert_eq!(
+        sample.server.requests().len(),
+        sample.server.ranges().len() + 2
+    );
+    assert_eq!(sample.harness.app(), sample.old);
+    assert_eq!(std::fs::read(&sample.old.path).unwrap(), sample.seed);
+    sample.harness.assert_no_temps();
+}
+
+struct Sample {
+    harness: Harness,
+    old: AppRecord,
+    server: Server,
+    update: Available,
+    seed: Vec<u8>,
+    target: Vec<u8>,
+    changed_range: String,
+}
+
+impl Sample {
+    async fn new() -> Self {
+        Self::with_weak_bytes(2).await
+    }
+
+    async fn with_weak_bytes(weak_bytes: usize) -> Self {
+        let harness = Harness::empty();
+        let mut seed = fixture(ID, "1.0").bytes();
+        let mut target = fixture(ID, "2.0").bytes();
+        let padding = seed.len().max(target.len()).div_ceil(BLOCK) * BLOCK;
+        seed.resize(padding, 0);
+        target.resize(padding, 0);
+
+        // A shared tail shifted by a few bytes, two adjacent changed blocks,
+        // and a short final block whose checksum includes zero padding.
+        let tail = (0..5 * BLOCK + 17)
+            .map(|i| (i * 13 + (i / 41) * 31) as u8)
+            .collect::<Vec<_>>();
+        target.extend_from_slice(&tail);
+        seed.extend_from_slice(b"shift");
+        seed.extend_from_slice(&tail[..BLOCK]);
+        seed.extend(std::iter::repeat_n(0xff, 2 * BLOCK));
+        seed.extend_from_slice(&tail[3 * BLOCK..]);
+
+        harness.install_bytes(ID, "1.0", &seed);
+        let old = harness.app();
+        let server = Server::start().await;
+        let mut update = server.update(ID, &target);
+        update.zsync_url = Some(format!("{}/update.zsync", server.base));
+        server.body(
+            "/update.zsync",
+            control(&target, &format!("{ID}.AppImage"), weak_bytes),
+        );
+        let changed_range = format!("bytes={}-{}", padding + BLOCK, padding + 3 * BLOCK - 1);
+        Self {
+            harness,
+            old,
+            server,
+            update,
+            seed,
+            target,
+            changed_range,
+        }
+    }
+
+    fn updater(&self) -> (Updater, mpsc::UnboundedReceiver<UpdateEvent>) {
+        let (updater, events) = self.harness.updater();
+        updater.set_config(UpdaterConfig { delta: true, ..CFG });
+        (updater, events)
+    }
+
+    fn assert_installed(&self) {
+        let app = self.harness.app();
+        assert_installed(&app, &self.old, &self.target);
+        assert_eq!(std::fs::read(&app.versions[0].path).unwrap(), self.seed);
+        self.harness.assert_no_temps();
+    }
+}
+
+async fn delta_progress(events: &mut mpsc::UnboundedReceiver<UpdateEvent>) -> u64 {
+    let mut saved = 0;
+    loop {
+        match tokio::time::timeout(TIMEOUT, events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            UpdateEvent::Progress { delta_saved, .. } => saved = delta_saved,
+            UpdateEvent::State {
+                state: JobState::Installed,
+                ..
+            } => return saved,
+            UpdateEvent::State {
+                state: JobState::Failed(error),
+                ..
+            } => panic!("{error}"),
+            _ => {}
+        }
+    }
+}
+
+fn control(bytes: &[u8], filename: &str, weak_bytes: usize) -> Vec<u8> {
+    let sha1 = hex::encode(Sha1::digest(bytes));
+    let mut out = format!(
+        "zsync: 0.6.2\nFilename: {filename}\nMTime: Fri, 04 Dec 2026 10:00:00 +0000\nBlocksize: {BLOCK}\nLength: {}\nHash-Lengths: 2,{weak_bytes},6\nURL: {filename}\nSHA-1: {sha1}\n\n",
+        bytes.len()
+    ).into_bytes();
+    for block in bytes.chunks(BLOCK) {
+        let rolling_b: usize = block
+            .iter()
+            .enumerate()
+            .map(|(i, &byte)| (BLOCK - i) * usize::from(byte))
+            .sum();
+        let rolling_a: u32 = block.iter().map(|&byte| u32::from(byte)).sum();
+        let rolling = ((rolling_a << 16) | (rolling_b as u32 & 0xffff)).to_be_bytes();
+        out.extend_from_slice(&rolling[4 - weak_bytes..]);
+        let mut padded = [0; BLOCK];
+        padded[..block.len()].copy_from_slice(block);
+        let md4 = md4::Md4::digest(padded);
+        out.extend_from_slice(&md4[..6]);
+    }
+    out
+}

@@ -1,0 +1,866 @@
+use std::collections::HashMap;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, Semaphore};
+
+use super::client::same_version;
+use super::source::glob;
+use super::*;
+use crate::appimage;
+use crate::library::{AppRecord, AppSettings, InstallOptions, Integration, Library};
+use crate::paths::Paths;
+use crate::testing::Fixture;
+
+mod delta;
+
+const ID: &str = "org.test.Demo";
+const SOURCE: &str = "github|someone|demo|Demo-*.AppImage";
+const RELEASES: &str = "/repos/someone/demo/releases";
+const TIMEOUT: Duration = Duration::from_secs(8);
+
+#[test]
+fn source_round_trips() {
+    for s in [
+        SOURCE,
+        "gh-releases-zsync|someone|demo|latest|*.AppImage.zsync",
+        "gh-releases-zsync|someone|demo|latest-pre|*.AppImage.zsync",
+        "gh-releases-zsync|someone|demo|release/v1.2|*.AppImage.zsync",
+        "zsync|https://example.test/download.zsync?edition=main",
+    ] {
+        let source = Source::parse(s).unwrap();
+        assert_eq!(source.to_string(), s);
+        assert_eq!(Source::parse(&source.to_string()).unwrap(), source);
+    }
+    for s in [
+        "",
+        "other|test",
+        "zsync|file:///tmp/x",
+        "zsync|not-a-url",
+        "zsync|https://x|extra",
+        "github|a|b",
+        "github||b|a",
+        "github|a|../b|a",
+        "github|a|b|",
+        "gh-releases-zsync|a|b||*.zsync",
+    ] {
+        assert!(
+            matches!(Source::parse(s), Err(UpdateError::InvalidSource(_))),
+            "{s}"
+        );
+    }
+}
+
+#[test]
+fn classify_prefers_override_and_self_updater() {
+    let h = Harness::new();
+    let mut app = h.app();
+    assert_eq!(
+        classify(&app),
+        Support::Supported(Source::parse(SOURCE).unwrap())
+    );
+    app.settings.update_source = Some("zsync|http://example.test/update.zsync".into());
+    assert_eq!(
+        classify(&app),
+        Support::Supported(Source::parse(app.update_source().unwrap()).unwrap())
+    );
+    app.settings.update_source = Some("invalid".into());
+    assert_eq!(classify(&app), Support::Unknown);
+    app.self_updating = true;
+    assert_eq!(classify(&app), Support::Unavailable);
+    app.self_updating = false;
+    app.settings.update_source = None;
+    app.update_info = None;
+    assert_eq!(classify(&app), Support::Unknown);
+}
+
+#[test]
+fn globs_match_complete_asset_names() {
+    for (pattern, name, matches) in [
+        ("Demo-*.AppImage", "Demo-2.AppImage", true),
+        ("D?m*e", "Démo-2.AppImage", true),
+        ("a*b*?d", "abd", false),
+        ("a*b*?d", "aabbcd", true),
+        ("a**b", "ab", true),
+        ("a*b", "a", false),
+        ("*", "", true),
+        ("ab", "zab", false),
+        ("foo", "foobar", false),
+        ("?", "", false),
+    ] {
+        assert_eq!(glob(pattern, name), matches, "{pattern} against {name}");
+    }
+}
+
+#[test]
+fn versions_compare_numeric_segments_and_keep_prereleases_distinct() {
+    for (a, b) in [
+        ("v01.002.0", "1.2"),
+        ("v1.2.0-rc.3", "V1.02-rc.3"),
+        ("2025.10", "2025.10.0.0"),
+        ("nightly", "nightly"),
+    ] {
+        assert!(same_version(a, b), "{a} vs {b}");
+    }
+    for (a, b) in [
+        ("1.2", "1.20"),
+        ("2.0-rc", "2.0"),
+        ("1.2.1", "1.2"),
+        ("1.2-a", "1.2-b"),
+    ] {
+        assert!(!same_version(a, b), "{a} vs {b}");
+    }
+}
+
+#[tokio::test]
+async fn latest_release_prefers_digest_and_uses_digest_if_current_version_unknown() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    let hash = "ab".repeat(32);
+    let primary = server.asset("Demo-2.AppImage", Some(&hash.to_uppercase()));
+    server.json(
+        &format!("{RELEASES}/latest"),
+        release(
+            "v2.0",
+            &[primary, server.asset("Demo-2.AppImage.sha256", None)],
+        ),
+    );
+    let client = server.client();
+    let update = available(client.check(&app).await.unwrap());
+    assert_eq!(update.current_version.as_deref(), Some("1.0"));
+    assert_eq!(update.new_version.as_deref(), Some("2.0"));
+    assert_eq!(update.size, Some(123));
+    assert_eq!(update.source_label, "GitHub · someone/demo");
+    assert_eq!(update.checksum, Some(Checksum::Sha256(hash.clone())));
+    assert_eq!(server.requests(), [format!("{RELEASES}/latest")]);
+    app.version = None;
+    app.sha256 = hash;
+    assert_eq!(client.check(&app).await.unwrap(), CheckOutcome::UpToDate);
+    app.version = Some("v02.0.0".into());
+    assert_eq!(client.check(&app).await.unwrap(), CheckOutcome::UpToDate);
+}
+
+#[tokio::test]
+async fn prerelease_skips_drafts_and_reads_only_matching_sha256sums_entry() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    app.settings.update_source =
+        Some("gh-releases-zsync|someone|demo|latest-pre|Demo-?.AppImage.zsync".into());
+    let name = "Demo-2.AppImage";
+    let next = release(
+        "v2.0-rc.1",
+        &[
+            server.asset(name, None),
+            server.asset("Demo-2.AppImage.zsync", None),
+            server.asset("SHA256SUMS.txt", None),
+        ],
+    );
+    server.json(
+        RELEASES,
+        json!([{"draft":true,"tag_name":"v3","assets":[]}, next]),
+    );
+    let hash = "af".repeat(32);
+    server.body(
+        "/assets/SHA256SUMS.txt",
+        format!(
+            "{}  other.File\n{} *./{name}\n",
+            "ff".repeat(32),
+            hash.to_uppercase()
+        ),
+    );
+    let update = available(server.client().check(&app).await.unwrap());
+    assert_eq!(update.new_version.as_deref(), Some("2.0-rc.1"));
+    assert_eq!(update.checksum, Some(Checksum::Sha256(hash)));
+    assert_eq!(update.url, format!("{}/assets/{name}", server.base));
+    assert_eq!(
+        update.zsync_url,
+        Some(format!("{}/assets/{name}.zsync", server.base))
+    );
+}
+
+#[tokio::test]
+async fn named_release_encodes_tag_and_falls_back_to_zsync_sha1() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    app.settings.update_source = Some("gh-releases-zsync|someone|demo|legacy/v2|*.zsync".into());
+    server.json(
+        &format!("{RELEASES}/tags/legacy%2Fv2"),
+        release(
+            "v2.0",
+            &[
+                server.asset("Demo-2.AppImage", None),
+                server.asset("Demo-2.AppImage.zsync", None),
+            ],
+        ),
+    );
+    let hash = "ab".repeat(20);
+    server.body(
+        "/assets/Demo-2.AppImage.zsync",
+        format!("zsync: 0.6.2\r\nSHA-1: {}\r\n\r\n", hash.to_uppercase()),
+    );
+    let update = available(server.client().check(&app).await.unwrap());
+    assert_eq!(update.checksum, Some(Checksum::Sha1(hash)));
+}
+
+#[tokio::test]
+async fn direct_zsync_resolves_relative_urls_and_compares_local_sha1() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    app.settings.update_source = Some(format!("zsync|{}/downloads/update.zsync", server.base));
+    let control = |hash| {
+        format!("zsync: 0.6.2\nFilename: Demo.AppImage\nLength: {}\nURL: Demo.AppImage\nSHA-1: {hash}\n\n", app.size)
+    };
+    let hash = hex::encode(sha1::Sha1::digest(std::fs::read(&app.path).unwrap()));
+    server.body("/downloads/update.zsync", control(hash));
+    let client = server.client();
+    assert_eq!(client.check(&app).await.unwrap(), CheckOutcome::UpToDate);
+    server.body("/downloads/update.zsync", control("ab".repeat(20)));
+    let update = available(client.check(&app).await.unwrap());
+    assert_eq!(
+        update.url,
+        format!("{}/downloads/Demo.AppImage", server.base)
+    );
+    assert_eq!(update.size, Some(app.size));
+    assert_eq!(update.source_label, "zsync · 127.0.0.1");
+}
+
+#[tokio::test]
+async fn suggests_first_repo_with_a_host_appimage() {
+    let server = Server::start().await;
+    let host = match appimage::Arch::host() {
+        appimage::Arch::X86_64 => "x86_64",
+        appimage::Arch::Aarch64 => "aarch64",
+        appimage::Arch::Armhf => "armhf",
+        appimage::Arch::I686 => "i686",
+        appimage::Arch::Other(_) => return,
+    };
+    let other = if host == "aarch64" {
+        "x86_64"
+    } else {
+        "aarch64"
+    };
+    server.json(
+        "/search/repositories?q=Demo+Tool+in%3Aname&per_page=10",
+        json!({
+            "items": [{"full_name": "a/empty"}, {"full_name":"a/foreign"}, {"full_name":"b/demo"}]
+        }),
+    );
+    server.json(
+        "/repos/a/foreign/releases/latest",
+        release(
+            "v1",
+            &[server.asset(&format!("Demo-{other}.AppImage"), None)],
+        ),
+    );
+    server.json(
+        "/repos/b/demo/releases/latest",
+        release(
+            "v1",
+            &[server.asset(&format!("Demo-{host}.AppImage"), None)],
+        ),
+    );
+    assert_eq!(
+        server.client().suggest_github("Demo Tool").await.unwrap(),
+        Some(("b".into(), "demo".into()))
+    );
+}
+
+#[tokio::test]
+async fn full_download_installs_keeps_old_version_and_persists_history() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let bytes = fixture(ID, "2.0").bytes();
+    let update = server.update(ID, &bytes);
+    let (updater, mut events) = h.updater();
+    updater.enqueue(update.clone());
+    updater.enqueue(update);
+    let states = states_until(&mut events, JobState::Installed).await;
+    assert_eq!(
+        states,
+        [
+            JobState::Queued,
+            JobState::Downloading,
+            JobState::Verifying,
+            JobState::Installed
+        ]
+    );
+    assert_installed(&h.app(), &old, &bytes);
+    assert_eq!(server.requests(), [format!("/{ID}.AppImage")]);
+    let history = updater.history();
+    assert_eq!(history.len(), 1);
+    let entry = &history[0];
+    assert!(entry.ok && !entry.delta);
+    assert_eq!(entry.bytes_downloaded, bytes.len() as u64);
+    assert_eq!(entry.from.as_deref(), Some("1.0"));
+    assert_eq!(entry.to.as_deref(), Some("2.0"));
+    assert_eq!(entry.name, old.name);
+    let (reopened, _) = h.updater();
+    assert_eq!(reopened.history(), history);
+    h.assert_no_temps();
+}
+
+#[tokio::test]
+async fn checksum_mismatch_removes_temp_and_preserves_installed_bytes() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let original = std::fs::read(&old.path).unwrap();
+    let mut update = server.update(ID, &fixture(ID, "2.0").bytes());
+    update.checksum = Some(Checksum::Sha256("ab".repeat(32)));
+    let (updater, mut events) = h.updater();
+    updater.enqueue(update);
+    let state = terminal(&mut events).await;
+    assert!(
+        matches!(state, JobState::Failed(message) if message.starts_with("checksum mismatch:"))
+    );
+    assert_eq!(h.app(), old);
+    assert_eq!(std::fs::read(&old.path).unwrap(), original);
+    assert!(!updater.history()[0].ok);
+    h.assert_no_temps();
+}
+
+#[tokio::test]
+async fn checksum_policy_can_refuse_or_record_unverified_installs() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut update = server.update(ID, &fixture(ID, "2.0").bytes());
+    update.checksum = None;
+    let (updater, mut events) = h.updater();
+    updater.enqueue(update.clone());
+    assert_eq!(
+        terminal(&mut events).await,
+        JobState::Failed("no published checksum".into())
+    );
+    assert!(server.requests().is_empty());
+    assert_eq!(h.app().version.as_deref(), Some("1.0"));
+    updater.set_config(UpdaterConfig {
+        require_checksum: false,
+        ..CFG
+    });
+    updater.enqueue(update);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    let history = updater.history();
+    assert_eq!(history[0].note, "unverified");
+    assert!(history[0].ok && !history[1].ok);
+    h.assert_no_temps();
+}
+
+#[tokio::test]
+async fn cancellation_interrupts_a_stalled_download_and_cleans_up() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let update = server.update(ID, &fixture(ID, "2.0").bytes());
+    let _gate = server.block(ID);
+    let (updater, mut events) = h.updater();
+    updater.enqueue(update);
+    server.wait_requests(1).await;
+    updater.cancel(ID);
+    assert_eq!(terminal(&mut events).await, JobState::Cancelled);
+    assert_eq!(updater.history()[0].note, "cancelled");
+    assert_eq!(h.app(), old);
+    h.assert_no_temps();
+}
+
+#[tokio::test]
+async fn pausing_stops_stream_until_resumed() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let bytes = fixture(ID, "2.0").bytes();
+    let update = server.update(ID, &bytes);
+    let gate = server.block(ID);
+    let (updater, mut events) = h.updater();
+    updater.enqueue(update);
+    server.wait_requests(1).await;
+    updater.pause(ID);
+    states_until(&mut events, JobState::Paused).await;
+    gate.add_permits(1);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), events.recv())
+            .await
+            .is_err()
+    );
+    assert_eq!(h.app(), old);
+    updater.resume(ID);
+    assert_eq!(
+        states_until(&mut events, JobState::Installed).await,
+        [
+            JobState::Downloading,
+            JobState::Verifying,
+            JobState::Installed,
+        ]
+    );
+    assert_installed(&h.app(), &old, &bytes);
+}
+
+#[tokio::test]
+async fn stages_running_app_until_forced_check_after_it_exits() {
+    staged_update(true).await;
+}
+
+#[tokio::test]
+async fn polls_staged_app_after_it_exits() {
+    staged_update(false).await;
+}
+
+async fn staged_update(force_check: bool) {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    std::fs::copy("/bin/sleep", &old.path).unwrap();
+    let fake_app = std::fs::read(&old.path).unwrap();
+    let mut process = Command::new(&old.path).arg("10").spawn().unwrap();
+    assert!(crate::launcher::is_running(&old.path));
+    let bytes = fixture(ID, "2.0").bytes();
+    let (updater, mut events) = h.updater();
+    updater.enqueue(server.update(ID, &bytes));
+    states_until(&mut events, JobState::Staged).await;
+    assert_eq!(h.app(), old);
+    assert_eq!(std::fs::read(&old.path).unwrap(), fake_app);
+    assert_eq!(h.paths.staging_dir().read_dir().unwrap().count(), 1);
+    assert!(updater.history().is_empty());
+    process.kill().unwrap();
+    process.wait().unwrap();
+    if force_check {
+        updater.apply_staged();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), terminal(&mut events))
+                .await
+                .unwrap(),
+            JobState::Installed
+        );
+    } else {
+        assert_eq!(terminal(&mut events).await, JobState::Installed);
+    }
+    assert_installed(&h.app(), &old, &bytes);
+    assert_eq!(h.paths.staging_dir().read_dir().unwrap().count(), 0);
+    h.assert_no_temps();
+}
+
+#[tokio::test]
+async fn concurrency_limits_requests_and_accepts_live_changes() {
+    let h = Harness::new();
+    let second = "org.test.Second";
+    let third = "org.test.Third";
+    h.install(second, "1.0");
+    h.install(third, "1.0");
+    let server = Server::start().await;
+    let first_update = server.update(ID, &fixture(ID, "2.0").bytes());
+    let second_update = server.update(second, &fixture(second, "2.0").bytes());
+    let third_update = server.update(third, &fixture(third, "2.0").bytes());
+    let first_gate = server.block(ID);
+    let second_gate = server.block(second);
+    let (updater, mut events) = h.updater();
+    updater.enqueue(first_update);
+    server.wait_requests(1).await;
+    updater.enqueue(second_update);
+    server.assert_no_more_requests(2).await;
+    updater.set_config(UpdaterConfig {
+        concurrency: 2,
+        ..CFG
+    });
+    server.wait_requests(2).await;
+    updater.set_config(CFG);
+    updater.enqueue(third_update);
+    first_gate.add_permits(1);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    server.assert_no_more_requests(3).await;
+    second_gate.add_permits(1);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert_eq!(
+        server.requests(),
+        [ID, second, third].map(|id| format!("/{id}.AppImage"))
+    );
+}
+
+fn available(outcome: CheckOutcome) -> Available {
+    match outcome {
+        CheckOutcome::Available(update) => update,
+        other => panic!("expected an available update, got {other:?}"),
+    }
+}
+
+fn assert_installed(new: &AppRecord, old: &AppRecord, bytes: &[u8]) {
+    assert_eq!(new.version.as_deref(), Some("2.0"));
+    assert_eq!(std::fs::read(&new.path).unwrap(), bytes);
+    assert_eq!(new.versions.len(), 1);
+    assert_eq!(new.versions[0].version, old.version);
+    assert!(new.versions[0].path.is_file());
+    assert_eq!(new.settings, old.settings);
+}
+
+fn fixture(id: &str, version: &str) -> Fixture {
+    Fixture::app(id, "Demo", version).update_info(SOURCE)
+}
+
+const CFG: UpdaterConfig = UpdaterConfig {
+    concurrency: 1,
+    delta: false,
+    require_checksum: true,
+    keep_versions: 2,
+};
+
+struct Harness {
+    _root: tempfile::TempDir,
+    paths: Paths,
+    library: Arc<Mutex<Library>>,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let this = Self::empty();
+        this.install(ID, "1.0");
+        this
+    }
+
+    fn empty() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
+        Self {
+            _root: root,
+            paths,
+            library,
+        }
+    }
+
+    fn install(&self, id: &str, version: &str) {
+        self.install_bytes(id, version, &fixture(id, version).bytes());
+    }
+
+    fn install_bytes(&self, id: &str, version: &str, bytes: &[u8]) {
+        let input = self.paths.home.join(format!("{id}-{version}.AppImage"));
+        std::fs::write(&input, bytes).unwrap();
+        let info = appimage::inspect(&input).unwrap();
+        let settings = AppSettings {
+            integration: Integration::NONE,
+            ..Default::default()
+        };
+        self.library
+            .lock()
+            .unwrap()
+            .install(
+                &info,
+                &InstallOptions {
+                    settings: Some(settings),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+
+    fn app(&self) -> AppRecord {
+        self.library.lock().unwrap().get(ID).unwrap().clone()
+    }
+
+    fn updater(&self) -> (Updater, mpsc::UnboundedReceiver<UpdateEvent>) {
+        Updater::new(
+            Client::new(None).unwrap(),
+            self.library.clone(),
+            self.paths.clone(),
+            CFG,
+        )
+    }
+
+    fn assert_no_temps(&self) {
+        assert!(self.paths.apps_dir.read_dir().unwrap().all(|entry| {
+            let name = entry.unwrap().file_name();
+            !name.to_string_lossy().starts_with(".oxilift-update-")
+        }));
+    }
+}
+
+fn state(event: UpdateEvent) -> Option<JobState> {
+    match event {
+        UpdateEvent::State { state, .. } => Some(state),
+        UpdateEvent::Progress { .. } => None,
+    }
+}
+
+async fn terminal(events: &mut mpsc::UnboundedReceiver<UpdateEvent>) -> JobState {
+    loop {
+        let event = tokio::time::timeout(TIMEOUT, events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if let Some(state @ (JobState::Installed | JobState::Failed(_) | JobState::Cancelled)) =
+            state(event)
+        {
+            return state;
+        }
+    }
+}
+
+async fn states_until(
+    events: &mut mpsc::UnboundedReceiver<UpdateEvent>,
+    target: JobState,
+) -> Vec<JobState> {
+    let mut states = Vec::new();
+    loop {
+        let event = tokio::time::timeout(TIMEOUT, events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if let Some(state) = state(event) {
+            let found = state == target;
+            assert!(
+                found
+                    || !matches!(
+                        state,
+                        JobState::Installed | JobState::Failed(_) | JobState::Cancelled
+                    ),
+                "stopped at {state:?}, wanted {target:?}"
+            );
+            states.push(state);
+            if found {
+                return states;
+            }
+        }
+    }
+}
+
+struct Server {
+    base: String,
+    shared: Arc<ServerState>,
+}
+
+#[derive(Default)]
+struct ServerState {
+    routes: Mutex<HashMap<String, Reply>>,
+    requests: Mutex<Vec<Request>>,
+    arrived: tokio::sync::Notify,
+}
+
+#[derive(Clone)]
+struct Request {
+    path: String,
+    range: Option<String>,
+}
+
+#[derive(Clone, Default)]
+struct Reply {
+    body: Vec<u8>,
+    gate: Option<Arc<Semaphore>>,
+    corrupt_range: bool,
+}
+
+impl Server {
+    async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let shared = Arc::new(ServerState::default());
+        let state = shared.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(state.clone().respond(stream));
+            }
+        });
+        Self { base, shared }
+    }
+
+    fn body(&self, path: &str, body: impl Into<Vec<u8>>) {
+        self.shared.routes.lock().unwrap().insert(
+            path.into(),
+            Reply {
+                body: body.into(),
+                ..Reply::default()
+            },
+        );
+    }
+
+    fn json(&self, path: &str, body: Value) {
+        self.body(path, serde_json::to_vec(&body).unwrap());
+    }
+
+    fn client(&self) -> Client {
+        Client::new(None).unwrap().with_api_base(&self.base)
+    }
+
+    fn asset(&self, name: &str, digest: Option<&str>) -> Value {
+        json!({
+            "name": name, "browser_download_url": format!("{}/assets/{name}", self.base),
+            "size": 123, "digest": digest.map(|digest| format!("sha256:{digest}")),
+        })
+    }
+
+    fn update(&self, id: &str, bytes: &[u8]) -> Available {
+        let path = format!("/{id}.AppImage");
+        self.body(&path, bytes);
+        Available {
+            app_id: id.into(),
+            current_version: Some("1.0".into()),
+            new_version: Some("2.0".into()),
+            url: format!("{}{path}", self.base),
+            size: Some(bytes.len() as u64),
+            checksum: Some(Checksum::Sha256(hex::encode(Sha256::digest(bytes)))),
+            zsync_url: None,
+            source_label: "test · localhost".into(),
+        }
+    }
+
+    fn block(&self, id: &str) -> Arc<Semaphore> {
+        let gate = Arc::new(Semaphore::new(0));
+        self.shared
+            .routes
+            .lock()
+            .unwrap()
+            .get_mut(&format!("/{id}.AppImage"))
+            .unwrap()
+            .gate = Some(gate.clone());
+        gate
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.shared
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|record| record.path.clone())
+            .collect()
+    }
+
+    fn ranges(&self) -> Vec<String> {
+        self.shared
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|record| record.range.clone())
+            .collect()
+    }
+
+    fn corrupt_range(&self, id: &str) {
+        self.shared
+            .routes
+            .lock()
+            .unwrap()
+            .get_mut(&format!("/{id}.AppImage"))
+            .unwrap()
+            .corrupt_range = true;
+    }
+
+    async fn wait_requests(&self, total: usize) {
+        tokio::time::timeout(TIMEOUT, self.await_requests(total))
+            .await
+            .unwrap();
+    }
+
+    async fn assert_no_more_requests(&self, total: usize) {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), self.await_requests(total))
+                .await
+                .is_err()
+        );
+    }
+
+    async fn await_requests(&self, total: usize) {
+        loop {
+            let arrival = self.shared.arrived.notified();
+            if self.shared.requests.lock().unwrap().len() >= total {
+                return;
+            }
+            arrival.await;
+        }
+    }
+}
+
+impl ServerState {
+    async fn respond(self: Arc<Self>, stream: TcpStream) -> std::io::Result<()> {
+        let mut stream = BufReader::new(stream);
+        let Some(request) = read_request(&mut stream).await? else {
+            return Ok(());
+        };
+        let reply = self.routes.lock().unwrap().get(&request.path).cloned();
+        let range = request.range.clone();
+        self.requests.lock().unwrap().push(request);
+        self.arrived.notify_waiters();
+
+        let (status, reply) = reply.map_or(("404 Not Found", Reply::default()), |reply| {
+            ("200 OK", reply)
+        });
+        write_reply(stream.get_mut(), status, reply, range).await
+    }
+}
+
+async fn read_request(stream: &mut BufReader<TcpStream>) -> std::io::Result<Option<Request>> {
+    let mut line = String::new();
+    if stream.read_line(&mut line).await? == 0 {
+        return Ok(None);
+    }
+    let mut request = line.split_whitespace();
+    assert_eq!(request.next(), Some("GET"));
+    let path = request.next().unwrap().to_owned();
+    let mut range = None;
+    loop {
+        line.clear();
+        if stream.read_line(&mut line).await? == 0 || line == "\r\n" {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("range") {
+                range = Some(value.trim().to_owned());
+            }
+        }
+    }
+    Ok(Some(Request { path, range }))
+}
+
+async fn write_reply(
+    stream: &mut TcpStream,
+    mut status: &str,
+    mut reply: Reply,
+    range: Option<String>,
+) -> std::io::Result<()> {
+    let mut content_range = String::new();
+    if let Some(range) = range {
+        let (start, end) = range
+            .strip_prefix("bytes=")
+            .unwrap()
+            .split_once('-')
+            .unwrap();
+        let (start, end) = (
+            start.parse::<usize>().unwrap(),
+            end.parse::<usize>().unwrap(),
+        );
+        content_range = format!(
+            "Content-Range: bytes {start}-{end}/{}\r\n",
+            reply.body.len()
+        );
+        reply.body = reply.body[start..=end].to_vec();
+        if reply.corrupt_range {
+            reply.body[0] ^= 0xff;
+        }
+        status = "206 Partial Content";
+    }
+    let headers = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_range}Connection: close\r\n\r\n",
+        reply.body.len()
+    );
+    stream.write_all(headers.as_bytes()).await?;
+    if let Some(gate) = reply.gate {
+        let first = reply.body.len().min(128);
+        stream.write_all(&reply.body[..first]).await?;
+        gate.acquire().await.unwrap().forget();
+        stream.write_all(&reply.body[first..]).await?;
+    } else {
+        stream.write_all(&reply.body).await?;
+    }
+    stream.shutdown().await
+}
+
+fn release(tag: &str, assets: &[Value]) -> Value {
+    json!({ "tag_name": tag, "assets": assets })
+}

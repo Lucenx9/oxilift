@@ -338,7 +338,7 @@ fn name_from_filename(stem: &str) -> String {
     name_and_version_from_filename(stem).0
 }
 
-fn version_from_filename(stem: &str) -> Option<String> {
+pub(crate) fn version_from_filename(stem: &str) -> Option<String> {
     name_and_version_from_filename(stem).1
 }
 
