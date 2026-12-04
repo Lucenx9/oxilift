@@ -87,11 +87,13 @@ reloaded when the system scheme changes. Component styles live in
 stylesheet from disk instead of the embedded one; `OXILIFT_DUMP_CSS=<file>` writes
 the generated palette.
 
-## D15 — GTK base-theme overrides
-GTK's base theme gives `gridview > child box` 8 px spacing and 12 px margins, which
-leak into every box inside a grid card; `style.css` resets them and re-applies the
-card's own spacing. ColumnView row height is set on the cell (`44px`), and the
-list's side margins on the ColumnView itself (margins on rows overflow the header).
+## D15 — Styling on top of libadwaita
+ColumnView row height is set on the cell (`44px`), and the list's side margins on
+the ColumnView itself (margins on rows overflow the header). libadwaita draws
+labels on buttons bold and pads text buttons to ~34 px; `style.css` sets weight
+500 (400 in tabs and filter chips) and drops the vertical padding so controls are
+the design's 30 px. Screenshots must run without `GTK_THEME` in the environment:
+even an empty value makes GTK load its fallback theme instead of libadwaita's.
 
 ## D16 — CodeScene: accepted "string-heavy arguments" in `widgets`
 `widgets.rs` wraps GTK label/button construction (`label(text, css_classes)`);
@@ -113,3 +115,21 @@ sends one HTTP Range request per span. It verifies the reconstructed SHA-1 and
 any published asset checksum before installation. Errors discard the partial
 image and restart with a full download. History counts payload bytes received
 during both attempts and marks successful delta transfers.
+
+## D17 — Grid cards open details
+List rows launch on Enter/double-click as the spec says; grid cards already have
+their own Launch button, so activating a card opens its details (unmanaged files,
+which have none, launch).
+
+## D18 — Details page owns per-app changes
+The details page calls the backend directly for integration switches, launch
+options, update-source overrides and rollback, then asks the window to reload the
+library. Switches save on toggle and snap back with a toast if saving fails; the
+page re-renders only when what it shows changed, so keyboard focus stays put.
+Removal goes through one dialog (`remove_dialog`) shared by the page and the
+library's Delete key.
+
+## D19 — Launch options as text
+Arguments are edited as one shell-like line (quotes group words, backslash
+escapes; nothing is expanded) and the environment as `KEY=value` lines; both
+round-trip losslessly (`details/launch.rs` tests).

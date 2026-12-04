@@ -11,8 +11,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use anyhow::{anyhow, Context, Result};
 use oxilift_core::appimage;
 use oxilift_core::config::Config;
-use oxilift_core::library::{AppRecord, InstallMode, InstallOptions, Library};
+use oxilift_core::library::{
+    AppRecord, AppSettings, InstallMode, InstallOptions, Library, LibraryError, RemovalPlan,
+};
 use oxilift_core::paths::Paths;
+use oxilift_core::updates::{self, Source, Support};
 use oxilift_core::{integration, launcher};
 
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -153,6 +156,55 @@ impl Backend {
         .await?
     }
 
+    /// Changes an app's settings (re-integrates) and returns the new record.
+    pub async fn update_settings(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut AppSettings) + Send + 'static,
+    ) -> Result<AppRecord> {
+        self.with_app(id, move |lib, id| lib.update_settings(id, change))
+            .await
+    }
+
+    /// Makes the kept version with `sha256` current again.
+    pub async fn rollback(&self, id: &str, sha256: String) -> Result<AppRecord> {
+        let keep = self.config.borrow().storage.keep_versions;
+        self.with_app(id, move |lib, id| lib.rollback(id, &sha256, keep))
+            .await
+    }
+
+    /// Everything removing `id` would delete; user data pre-ticked per settings.
+    pub async fn removal_plan(&self, id: &str) -> Result<RemovalPlan> {
+        let library = self.library.clone();
+        let id = id.to_owned();
+        let select_user_data = self.config.borrow().storage.remove_app_data;
+        blocking(move || Ok(lock(&library).removal_plan(&id, select_user_data)?)).await?
+    }
+
+    /// Deletes the plan's selected items; returns bytes freed.
+    pub async fn remove(&self, plan: RemovalPlan) -> Result<u64> {
+        let library = self.library.clone();
+        blocking(move || Ok(lock(&library).remove(&plan)?)).await?
+    }
+
+    /// Runs a library change for `id` on the worker and returns the record after it.
+    async fn with_app(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Library, &str) -> Result<(), LibraryError> + Send + 'static,
+    ) -> Result<AppRecord> {
+        let library = self.library.clone();
+        let id = id.to_owned();
+        blocking(move || -> Result<AppRecord> {
+            let mut lib = lock(&library);
+            change(&mut lib, &id)?;
+            lib.get(&id)
+                .cloned()
+                .ok_or_else(|| anyhow!("{id} is no longer in the library"))
+        })
+        .await?
+    }
+
     pub async fn launch(&self, entry: &Entry) -> Result<()> {
         let library = self.library.clone();
         let paths = self.paths.clone();
@@ -161,7 +213,7 @@ impl Backend {
         blocking(move || -> Result<()> {
             match record {
                 Some(r) => {
-                    launcher::launch(&paths.launcher(&r.id), &Default::default(), &[])?;
+                    launcher::launch(&paths.launcher(&r.id), &r.settings.launch, &[])?;
                     lock(&library).mark_launched(&r.id)?;
                 }
                 None => {
@@ -181,11 +233,11 @@ pub fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
 }
 
 pub fn source_kind(record: &AppRecord) -> SourceKind {
-    match record.update_source() {
-        Some(s) if s.starts_with("gh-releases") || s.starts_with("github|") => SourceKind::GitHub,
-        Some(s) if s.starts_with("zsync|") => SourceKind::Zsync,
-        _ if record.self_updating => SourceKind::InApp,
-        _ => SourceKind::Unknown,
+    match updates::classify(record) {
+        Support::Supported(Source::GithubReleases { .. }) => SourceKind::GitHub,
+        Support::Supported(Source::Zsync { .. }) => SourceKind::Zsync,
+        Support::Unavailable => SourceKind::InApp,
+        Support::Unknown => SourceKind::Unknown,
     }
 }
 

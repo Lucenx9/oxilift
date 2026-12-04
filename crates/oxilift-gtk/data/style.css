@@ -110,12 +110,6 @@ columnview.ox-library > listview > row > cell { padding: 0 6px; }
 /* Grid */
 gridview.ox-grid { background: transparent; padding: 4px 16px; }
 gridview.ox-grid > child { padding: 6px; background: transparent; }
-/* GTK's base theme gives every box in a grid child 12px margins and 8px
- * spacing (`gridview > child box`); reset it and set our own rhythm. */
-gridview.ox-grid > child box { margin: 0; border-spacing: 0; }
-gridview.ox-grid > child box.ox-card { border-spacing: 12px; }
-gridview.ox-grid > child box.ox-card-text { border-spacing: 2px; }
-gridview.ox-grid > child box.ox-integrated { border-spacing: 6px; }
 .ox-card { background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; padding: 14px; }
 gridview.ox-grid > child:selected .ox-card { border-color: @ox_border_strong; background: @ox_surface_raised; }
 
@@ -171,3 +165,64 @@ button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus
 .ox-tint-4 { background: #0f7a5c; } .ox-tint-5 { background: #1d4a55; }
 .ox-tint-6 { background: #2d6fb0; } .ox-tint-7 { background: #4b4e55; }
 .ox-rail-dot { background: @ox_accent_text; box-shadow: 0 0 0 2px @ox_bg_sidebar; margin: 4px; min-width: 7px; min-height: 7px; }
+
+/* ---- Details (Details.dc.html) ---- */
+.ox-hero { padding: 18px 24px 14px; }
+.ox-meta {
+  padding: 2px 7px; border: 1px solid @ox_border; border-radius: 5px;
+  font-family: monospace; font-size: 11px; color: @ox_text_muted;
+}
+.ox-meta.integrated { background: @ox_success_subtle; color: @ox_success; border-color: transparent; font-family: inherit; }
+.ox-meta.plain { font-family: inherit; }
+.ox-meta .ox-dot { min-width: 6px; min-height: 6px; border-radius: 3px; }
+button.ox-outline { background: @ox_surface_raised; border: 1px solid @ox_border_strong; padding: 0 14px; min-height: 32px; font-weight: 500; }
+button.ox-outline:hover { background: alpha(@ox_text, 0.08); }
+.ox-hero button.suggested-action { min-height: 32px; padding: 0 14px; }
+menubutton.ox-more > button { min-width: 32px; min-height: 32px; padding: 0; border: 1px solid @ox_border; background: transparent; }
+.ox-tabs { padding: 0 24px; border-bottom: 1px solid @ox_border; }
+.ox-tabs > button {
+  background: none; border: none; border-radius: 0; box-shadow: none;
+  padding: 0 0 10px; margin-right: 20px; min-height: 0;
+  color: @ox_text_subtle; font-weight: 400;
+}
+.ox-tabs > button:hover { color: @ox_text; background: none; }
+.ox-tabs > button:checked { color: @ox_text; font-weight: 500; box-shadow: inset 0 -2px 0 @ox_accent_text; }
+.ox-tabs > button:active { transform: none; }
+
+.ox-panel { background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; }
+.ox-panel-header { padding: 11px 14px 0 14px; min-height: 24px; }
+.ox-panel-header.divided { padding-bottom: 11px; border-bottom: 1px solid @ox_border; }
+.ox-panel-body { padding: 4px 14px; }
+.ox-panel-body.plain { padding: 10px 14px 12px 14px; }
+.ox-pref-row { min-height: 38px; }
+.ox-pref-row + .ox-pref-row { border-top: 1px solid @ox_border; }
+.ox-version-row { min-height: 36px; font-size: 12px; }
+.ox-version-row + .ox-version-row { border-top: 1px solid @ox_border; }
+.ox-version-row.available .ox-version { color: @ox_accent_text; }
+.ox-file-row { min-height: 28px; }
+.ox-kv { font-size: 12px; }
+button.ox-small { min-height: 24px; padding: 0 9px; font-size: 12px; border-radius: 6px; border: 1px solid @ox_border_strong; background: transparent; }
+button.ox-link { min-height: 24px; padding: 0 6px; font-size: 12px; color: @ox_accent_text; }
+.ox-code {
+  font-family: monospace; font-size: 11.5px; padding: 8px 10px;
+  background: @ox_bg_sidebar; border: 1px solid @ox_border; border-radius: 6px; color: @ox_text_muted;
+}
+.ox-code-input { font-size: 12px; padding: 8px 10px; border: 1px solid @ox_border_strong; border-radius: 7px; }
+.ox-code-input textview, .ox-code-input text { background: transparent; }
+.ox-code-text { font-size: 12px; }
+.ox-env-key { color: @ox_accent_text; }
+.ox-ok { color: @ox_success; }
+.ox-warn { color: @ox_warning; }
+.ox-error-text { color: @ox_danger; font-size: 12px; }
+.ox-danger-panel { padding: 12px 14px; border-color: alpha(@ox_danger, 0.30); }
+button.ox-danger-outline { background: transparent; border: 1px solid alpha(@ox_danger, 0.50); color: @ox_danger; font-weight: 500; padding: 0 12px; }
+button.ox-danger-outline:hover { background: alpha(@ox_danger, 0.08); }
+switch:checked { background: @ox_accent; }
+switch:checked > slider { background: #FFFFFF; }
+/* libadwaita makes button labels bold; the design uses 500 (and 400 in tabs/chips). */
+button { font-weight: 500; }
+.ox-segmented > button, .ox-tabs > button { font-weight: 400; }
+.ox-segmented > button:checked { font-weight: 500; }
+/* 30 px controls (tokens size.control): drop libadwaita's vertical padding. */
+button.text-button { padding: 0 12px; }
+.ox-tabs > button.text-button { padding: 0 0 10px; }

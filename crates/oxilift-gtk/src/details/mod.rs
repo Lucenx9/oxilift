@@ -1,0 +1,316 @@
+//! Application details (`Details.dc.html`): hero, tabs and the cards that
+//! change an installed app's integration, launch options and versions.
+//!
+//! The page talks to the backend itself for per-app changes and tells the
+//! window through [`DetailsAction`] when the library needs reloading.
+
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+
+use crate::backend::{Backend, Entry, Status};
+use crate::i18n::{fill, gettext};
+use crate::widgets::{hbox, icon_button, label, vbox};
+
+mod files;
+mod hero;
+mod launch;
+mod launch_tab;
+mod overview;
+mod parts;
+mod versions;
+
+#[derive(Debug, Clone)]
+pub enum DetailsAction {
+    Back,
+    Launch(Entry),
+    Remove(Entry),
+    OpenUpdates,
+    /// Something changed on disk; the window reloads the library.
+    Changed,
+    Toast(String),
+}
+
+type Emit = Rc<dyn Fn(DetailsAction)>;
+
+pub struct DetailsPage {
+    root: adw::ToolbarView,
+    crumb: gtk::Label,
+    hero: gtk::Box,
+    tab_buttons: Vec<(&'static str, gtk::ToggleButton)>,
+    columns: gtk::Box,
+    left: gtk::Box,
+    right: gtk::Box,
+    versions: gtk::Box,
+    launch: gtk::Box,
+    files: gtk::Box,
+    shown: RefCell<Option<Entry>>,
+    backend: Rc<Backend>,
+    emit: Emit,
+    weak: Weak<Self>,
+}
+
+impl DetailsPage {
+    pub fn new(backend: Rc<Backend>, emit: Emit) -> Rc<Self> {
+        Rc::new_cyclic(|weak: &Weak<Self>| {
+            let (header, crumb) = header(&emit);
+            let hero = hbox(16);
+            hero.add_css_class("ox-hero");
+            let columns = hbox(14);
+            columns.set_homogeneous(true);
+            let (left, right) = (vbox(14), vbox(14));
+            columns.append(&left);
+            columns.append(&right);
+            let (versions, launch, files) = (vbox(14), vbox(14), vbox(14));
+
+            let tabs = gtk::Stack::new();
+            tabs.set_vexpand(true);
+            tabs.set_transition_type(gtk::StackTransitionType::None);
+            for (child, name) in [
+                (&columns, "overview"),
+                (&versions, "versions"),
+                (&launch, "launch"),
+                (&files, "files"),
+            ] {
+                tabs.add_named(&tab_scroller(child), Some(name));
+            }
+            let (strip, tab_buttons) = tab_strip(&tabs);
+            let body = vbox(0);
+            body.append(&hero);
+            body.append(&strip);
+            body.append(&tabs);
+            let root = adw::ToolbarView::new();
+            root.add_css_class("ox-content");
+            root.add_top_bar(&header);
+            root.set_content(Some(&body));
+            install_shortcuts(&root, &emit);
+
+            Self {
+                root,
+                crumb,
+                hero,
+                tab_buttons,
+                columns,
+                left,
+                right,
+                versions,
+                launch,
+                files,
+                shown: RefCell::new(None),
+                backend,
+                emit,
+                weak: weak.clone(),
+            }
+        })
+    }
+
+    pub fn widget(&self) -> gtk::Widget {
+        self.root.clone().upcast()
+    }
+
+    /// The app on screen, if any.
+    pub fn app_id(&self) -> Option<String> {
+        self.shown
+            .borrow()
+            .as_ref()
+            .and_then(|e| e.id().map(str::to_owned))
+    }
+
+    /// Shows `entry` (a managed app). Re-renders only when what is on screen
+    /// would change, so a toggled switch keeps keyboard focus.
+    pub fn show(&self, entry: Entry) {
+        let Some(record) = entry.record.clone() else {
+            return;
+        };
+        let unchanged = self.shown.borrow().as_ref().is_some_and(|old| {
+            old.record.as_ref() == Some(&record)
+                && old.running == entry.running
+                && old.update == entry.update
+        });
+        if unchanged {
+            return;
+        }
+        let first = self.app_id().as_deref() != Some(record.id.as_str());
+        *self.shown.borrow_mut() = Some(entry.clone());
+        self.crumb.set_text(&record.name);
+        let ctx = parts::Ctx {
+            backend: self.backend.clone(),
+            entry,
+            record,
+            emit: self.emit.clone(),
+            page: self.weak.clone(),
+        };
+        self.render(&ctx);
+        if first {
+            self.select_tab("overview");
+        }
+    }
+
+    /// Records a change made from this page without re-rendering it.
+    fn remember(&self, record: oxilift_core::library::AppRecord) {
+        if let Some(e) = self.shown.borrow_mut().as_mut() {
+            e.status = if record.settings.integration.is_integrated() {
+                Status::Integrated
+            } else {
+                Status::NotIntegrated
+            };
+            e.record = Some(record);
+        }
+    }
+
+    fn select_tab(&self, name: &str) {
+        if let Some((_, b)) = self.tab_buttons.iter().find(|(n, _)| *n == name) {
+            b.set_active(true);
+        }
+    }
+
+    /// One column below 820 px (`DESIGN.md`, Window & layout).
+    pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
+        bp.add_setter(
+            &self.columns,
+            "orientation",
+            Some(&gtk::Orientation::Vertical.to_value()),
+        );
+        bp.add_setter(&self.columns, "homogeneous", Some(&false.to_value()));
+    }
+
+    fn render(&self, ctx: &parts::Ctx) {
+        fill_box(&self.hero, hero::hero(ctx));
+        fill_box(
+            &self.left,
+            [
+                overview::integration(ctx),
+                overview::launch_summary(ctx),
+                overview::remove(ctx),
+            ],
+        );
+        fill_box(
+            &self.right,
+            [
+                overview::update_source(ctx),
+                versions::versions(ctx),
+                files::file(ctx),
+            ],
+        );
+        fill_box(
+            &self.versions,
+            [versions::versions(ctx), versions::versions_note(ctx)],
+        );
+        fill_box(&self.launch, [launch_tab::editor(ctx)]);
+        fill_box(&self.files, [files::file(ctx), files::installed_files(ctx)]);
+        let n = ctx.record.versions.len() + 1;
+        if let Some((_, b)) = self.tab_buttons.iter().find(|(n, _)| *n == "versions") {
+            b.set_label(&fill("Versions {}", &[&n.to_string()]));
+        }
+    }
+}
+
+/// Left-packed text tabs (`Details.dc.html`); a plain StackSwitcher would
+/// stretch them across the width.
+fn tab_strip(stack: &gtk::Stack) -> (gtk::Box, Vec<(&'static str, gtk::ToggleButton)>) {
+    let strip = hbox(0);
+    strip.add_css_class("ox-tabs");
+    strip.update_property(&[gtk::accessible::Property::Label(&gettext("Sections"))]);
+    let mut buttons: Vec<(&'static str, gtk::ToggleButton)> = Vec::new();
+    for (name, title) in [
+        ("overview", gettext("Overview")),
+        ("versions", gettext("Versions")),
+        ("launch", gettext("Launch options")),
+        ("files", gettext("Files & data")),
+    ] {
+        let b = gtk::ToggleButton::with_label(&title);
+        if let Some((_, first)) = buttons.first() {
+            b.set_group(Some(first));
+        }
+        let stack = stack.clone();
+        b.connect_toggled(move |b| {
+            if b.is_active() {
+                stack.set_visible_child_name(name);
+            }
+        });
+        strip.append(&b);
+        buttons.push((name, b));
+    }
+    (strip, buttons)
+}
+
+fn fill_box(target: &gtk::Box, children: impl IntoIterator<Item = gtk::Widget>) {
+    while let Some(child) = target.first_child() {
+        target.remove(&child);
+    }
+    for child in children {
+        target.append(&child);
+    }
+}
+
+fn tab_scroller(child: &gtk::Box) -> gtk::ScrolledWindow {
+    child.set_margin_start(24);
+    child.set_margin_end(24);
+    child.set_margin_top(16);
+    child.set_margin_bottom(24);
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_child(Some(child));
+    scroll
+}
+
+fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Label) {
+    let bar = adw::HeaderBar::new();
+    bar.set_show_start_title_buttons(false);
+    bar.set_title_widget(Some(&hbox(0)));
+    let back = icon_button("go-previous-symbolic", &gettext("Back to Library"));
+    let e = emit.clone();
+    back.connect_clicked(move |_| e(DetailsAction::Back));
+    let crumbs = hbox(8);
+    crumbs.append(&back);
+    crumbs.append(&label(&gettext("Library"), &["ox-subtle"]));
+    crumbs.append(&label("/", &["ox-subtle"]));
+    let crumb = label("", &["ox-label"]);
+    crumbs.append(&crumb);
+    bar.pack_start(&crumbs);
+    (bar, crumb)
+}
+
+/// Escape and Alt+Left go back to the library.
+fn install_shortcuts(root: &adw::ToolbarView, emit: &Emit) {
+    let keys = gtk::EventControllerKey::new();
+    let e = emit.clone();
+    keys.connect_key_pressed(move |_, key, _, state| {
+        let back = key == gdk::Key::Escape
+            || (key == gdk::Key::Left && state.contains(gdk::ModifierType::ALT_MASK));
+        if back {
+            e(DetailsAction::Back);
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    root.add_controller(keys);
+}
+
+/// Copies `text` to the clipboard.
+fn copy(widget: &impl IsA<gtk::Widget>, text: &str) {
+    widget.as_ref().clipboard().set_text(text);
+}
+
+/// Opens the folder containing `path`, with the file selected.
+fn reveal(widget: &impl IsA<gtk::Widget>, path: &std::path::Path) {
+    let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
+    let window = widget.as_ref().root().and_downcast::<gtk::Window>();
+    launcher.open_containing_folder(window.as_ref(), gio::Cancellable::NONE, |r| {
+        if let Err(e) = r {
+            tracing::warn!("cannot open file manager: {e}");
+        }
+    });
+}
+
+/// "18 Nov" for a Unix timestamp.
+fn short_date(ts: u64) -> String {
+    i64::try_from(ts)
+        .ok()
+        .and_then(|t| glib::DateTime::from_unix_local(t).ok())
+        .and_then(|d| d.format("%e %b").ok())
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default()
+}

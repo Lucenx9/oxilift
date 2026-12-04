@@ -74,7 +74,6 @@ impl Sort {
 
 /// What the user asked the library to do; the window carries it out.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // Details/Remove payloads are consumed in Milestone 4
 pub enum Action {
     Launch(Entry),
     Details(Entry),

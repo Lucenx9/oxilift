@@ -180,6 +180,7 @@ fn row_actions(e: &Entry, emit: Emit) -> gtk::Widget {
 }
 
 fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
+    let card_emit = emit.clone();
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_bind(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
@@ -188,10 +189,22 @@ fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
         let card = item
             .item()
             .and_then(|o| entry_of(&o))
-            .map(|e| grid_card(&e, emit.clone()));
+            .map(|e| grid_card(&e, card_emit.clone()));
         item.set_child(card.as_ref());
     });
     let grid = gtk::GridView::new(Some(selection.clone()), Some(factory));
+    // Cards have their own Launch button; activating a card opens details
+    // (unmanaged files have none, so they launch).
+    let sel = selection.clone();
+    grid.connect_activate(move |_, pos| {
+        if let Some(e) = sel.item(pos).and_then(|o| entry_of(&o)) {
+            emit(if e.record.is_some() {
+                Action::Details(e)
+            } else {
+                Action::Launch(e)
+            });
+        }
+    });
     grid.add_css_class("ox-grid");
     grid.set_max_columns(4);
     grid.set_min_columns(2);

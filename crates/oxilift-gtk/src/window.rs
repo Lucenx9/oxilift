@@ -11,6 +11,7 @@ use gtk::{gdk, gio, glib};
 use oxilift_core::library::InstallMode;
 
 use crate::backend::{Backend, Entry};
+use crate::details::{DetailsAction, DetailsPage};
 use crate::i18n::{fill, gettext, plural};
 use crate::library_page::{self, LibraryPage};
 use crate::sidebar::{Page, Sidebar, SidebarAction};
@@ -26,6 +27,7 @@ pub struct Ui {
     stack: gtk::Stack,
     sidebar: Rc<Sidebar>,
     library: Rc<LibraryPage>,
+    details: Rc<DetailsPage>,
 }
 
 impl Ui {
@@ -43,9 +45,19 @@ impl Ui {
                     ui.on_sidebar(a);
                 }
             }));
+            let w = weak.clone();
+            let details = DetailsPage::new(
+                backend.clone(),
+                Rc::new(move |a| {
+                    if let Some(ui) = w.upgrade() {
+                        ui.on_details(a);
+                    }
+                }),
+            );
             let stack = gtk::Stack::new();
             stack.set_hexpand(true);
             stack.add_named(&library.widget(), Some("library"));
+            stack.add_named(&details.widget(), Some("details"));
             for (name, title) in [
                 ("updates", "Updates"),
                 ("import", "Import"),
@@ -71,15 +83,7 @@ impl Ui {
             toasts.set_child(Some(&overlay));
             window.set_content(Some(&toasts));
 
-            let compact = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-                adw::BreakpointConditionLengthType::MaxWidth,
-                900.0,
-                adw::LengthUnit::Sp,
-            ));
-            compact.add_setter(&sidebar.root, "visible", Some(&false.to_value()));
-            compact.add_setter(&sidebar.rail, "visible", Some(&true.to_value()));
-            library.add_compact_setters(&compact);
-            window.add_breakpoint(compact);
+            add_breakpoints(&window, &sidebar, &library, &details);
 
             let ui = Self {
                 window,
@@ -89,6 +93,7 @@ impl Ui {
                 stack,
                 sidebar,
                 library,
+                details,
             };
             ui.install_drop(&overlay, weak.clone());
             ui.install_actions(weak.clone());
@@ -148,6 +153,7 @@ impl Ui {
 
     fn apply_snapshot(&self, snap: &crate::backend::Snapshot) {
         self.library.set_snapshot(snap);
+        self.refresh_details(snap);
         let backend = self.backend.clone();
         self.sidebar.set_snapshot(snap, move |p| backend.display(p));
         let disk = gio::File::for_path(&self.backend.paths.home)
@@ -161,6 +167,70 @@ impl Ui {
             "",
             &self.backend.display(&self.backend.paths.apps_dir),
         );
+    }
+
+    /// Keeps an open details page in step with the library; leaves it if
+    /// the app is gone.
+    fn refresh_details(&self, snap: &crate::backend::Snapshot) {
+        let Some(id) = self.details.app_id() else {
+            return;
+        };
+        match snap.entries.iter().find(|e| e.id() == Some(id.as_str())) {
+            Some(entry) => self.details.show(entry.clone()),
+            None if self.stack.visible_child_name().as_deref() == Some("details") => {
+                self.navigate(Page::Library);
+            }
+            None => {}
+        }
+    }
+
+    fn show_details(&self, entry: Entry) {
+        if entry.record.is_none() {
+            return;
+        }
+        self.details.show(entry);
+        self.stack.set_visible_child_name("details");
+        self.sidebar.select(Page::Library);
+    }
+
+    fn on_details(self: &Rc<Self>, action: DetailsAction) {
+        match action {
+            DetailsAction::Back => self.navigate(Page::Library),
+            DetailsAction::Launch(entry) => self.launch(entry),
+            DetailsAction::Remove(entry) => self.confirm_remove(entry),
+            DetailsAction::OpenUpdates => self.navigate(Page::Updates),
+            DetailsAction::Changed => self.reload(),
+            DetailsAction::Toast(text) => self.toast(&text),
+        }
+    }
+
+    /// Remove dialog → delete the ticked items → report what was freed.
+    fn confirm_remove(self: &Rc<Self>, entry: Entry) {
+        let Some(record) = entry.record else {
+            return;
+        };
+        let ui = self.clone();
+        glib::spawn_future_local(async move {
+            let plan = match ui.backend.removal_plan(&record.id).await {
+                Ok(plan) => plan,
+                Err(e) => return ui.toast(&format!("{e:#}")),
+            };
+            let Some(plan) = crate::remove_dialog::choose(&ui.window, &record.name, plan).await
+            else {
+                return;
+            };
+            match ui.backend.remove(plan).await {
+                Ok(freed) => ui.toast(&fill(
+                    "{} removed · {} freed",
+                    &[&record.name, &widgets::human_size(freed)],
+                )),
+                Err(e) => ui.toast(&fill(
+                    "Couldn’t remove {}: {}",
+                    &[&record.name, &format!("{e:#}")],
+                )),
+            }
+            ui.reload();
+        });
     }
 
     fn on_sidebar(self: &Rc<Self>, action: SidebarAction) {
@@ -189,7 +259,9 @@ impl Ui {
                 self.backend.config.borrow_mut().appearance.view = view;
                 self.backend.save_config();
             }
-            Action::Details(_) | Action::Remove(_) | Action::CheckUpdates => {}
+            Action::Details(entry) => self.show_details(entry),
+            Action::Remove(entry) => self.confirm_remove(entry),
+            Action::CheckUpdates => self.navigate(Page::Updates),
         }
     }
 
@@ -389,6 +461,35 @@ fn describe_drop(value: Option<&glib::Value>) -> String {
         }
         many => plural("{n} file", "{n} files", many.len()),
     }
+}
+
+/// Below 900 px: icon rail and compact library. Below 820 px: also a single
+/// details column. Only one breakpoint applies at a time (the last matching
+/// one), so the narrow one repeats the compact setters.
+fn add_breakpoints(
+    window: &adw::ApplicationWindow,
+    sidebar: &Sidebar,
+    library: &LibraryPage,
+    details: &DetailsPage,
+) {
+    let compact = breakpoint(900.0);
+    let narrow = breakpoint(820.0);
+    for bp in [&compact, &narrow] {
+        bp.add_setter(&sidebar.root, "visible", Some(&false.to_value()));
+        bp.add_setter(&sidebar.rail, "visible", Some(&true.to_value()));
+        library.add_compact_setters(bp);
+    }
+    details.add_narrow_setters(&narrow);
+    window.add_breakpoint(compact);
+    window.add_breakpoint(narrow);
+}
+
+fn breakpoint(max_width: f64) -> adw::Breakpoint {
+    adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        max_width,
+        adw::LengthUnit::Sp,
+    ))
 }
 
 fn placeholder(title: &str) -> gtk::Widget {

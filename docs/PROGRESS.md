@@ -38,3 +38,21 @@
 - Source classification in the sidebar is a temporary heuristic in `backend::source_kind` until `updates::classify` lands.
 - Drop/Add installs directly; the 4-step import flow replaces this in Milestone 5.
 - No UI tests; layout was verified by screenshots under Xvfb.
+- Screenshots up to this point were taken with an empty `GTK_THEME`, i.e. without libadwaita's stylesheet; re-checked under libadwaita in Milestone 4 (D15).
+
+## Milestone 4 — Details screen ✅
+**Works** (checked in the running app against the demo `$HOME`, dark and light, 1100 px and 800 px)
+- Opens from the list's chevron or by activating a grid card (D17); Back, Escape and Alt+Left return to the library; the page follows library reloads and leaves if the app disappears.
+- Hero: 56 px icon, name, meta chips (version, arch, size, type · compression, integration state), Launch, *Update to x.y.z* when an update is known, overflow menu (Show in File Manager, Copy Path, Remove…).
+- Tabs: Overview · Versions *n* · Launch options · Files & data. Overview is two columns, one column below 820 px.
+- Desktop integration switches (menu entry, icon, URL/file handlers, add to PATH) save on toggle and re-integrate; verified on disk (PATH link created, `.desktop` rewritten).
+- Launch arguments & environment: summary card + editor with validation (bad variable names and unclosed quotes are reported, nothing is saved); saved options reach `library.json`, the menu entry's `Exec` (quoted) and Launch in Oxilift (launch now passes them — it ignored them before).
+- Update source card from `updates::classify` (GitHub Releases owner/repo, channel, asset pattern, zsync delta; zsync URL; in-app; unknown) with verification status (SHA-256 policy, signature presence) and a validated *Set/Change source…* override.
+- Versions & rollback card (current, kept versions with Roll back, available update row); File card (location, SHA-256, App ID, data folders with sizes, copy path, show in file manager); installed-files list.
+- Remove dialog (shared with the library's Delete key): grouped items with every path listed, user data unticked by default, total freed in the destructive button; verified end to end (AppImage, menu entry, icon, PATH link and record removed, toast with bytes freed).
+- Core fix: removal plans counted kept versions twice (file + their folder); covered by a test.
+
+**Stubbed / not yet wired**
+- "Checked … ago" shows *Not checked yet* and *Install*/*Update to* jump to the Updates page, which is still a placeholder (Milestone 6).
+- Rollback is exercised by core tests; the demo apps have no kept versions, so the button was not clicked in the running app.
+- The SHA-256 line states the policy, not a per-file result; per-download verification results come with the Updates screen.

@@ -1,0 +1,110 @@
+//! Versions & rollback: available, current and kept versions.
+
+use adw::prelude::*;
+use gtk::glib;
+use oxilift_core::library::KeptVersion;
+
+use super::parts::{caption, panel, small_button, Ctx};
+use super::{short_date, DetailsAction};
+use crate::i18n::{fill, gettext, plural};
+use crate::widgets::{self, hbox, label};
+
+pub(super) fn versions(ctx: &Ctx) -> gtk::Widget {
+    let keep = ctx.backend.config.borrow().storage.keep_versions;
+    let keep = usize::try_from(keep).unwrap_or(usize::MAX);
+    let (card, body) = panel(
+        &gettext("Versions & rollback"),
+        Some(&caption(&plural(
+            "Keeps {n} previous",
+            "Keeps {n} previous",
+            keep,
+        ))),
+        true,
+    );
+    if let Some(next) = &ctx.entry.update {
+        let install = small_button(&gettext("Install"));
+        let emit = ctx.emit.clone();
+        install.connect_clicked(move |_| emit(DetailsAction::OpenUpdates));
+        body.append(&row(
+            next,
+            &gettext("Available"),
+            &install.upcast(),
+            "available",
+        ));
+    }
+    let r = &ctx.record;
+    let current_note = fill("Current · installed {}", &[&short_date(r.installed_at)]);
+    let in_use: gtk::Widget = if ctx.entry.running {
+        label(&gettext("In use"), &["ox-ok", "ox-label"]).upcast()
+    } else {
+        gtk::Box::new(gtk::Orientation::Horizontal, 0).upcast()
+    };
+    body.append(&row(
+        r.version.as_deref().unwrap_or("—"),
+        &current_note,
+        &in_use,
+        "current",
+    ));
+    let mut kept: Vec<&KeptVersion> = r.versions.iter().collect();
+    kept.sort_by(|a, b| b.installed_at.cmp(&a.installed_at));
+    for v in kept {
+        body.append(&kept_row(ctx, v));
+    }
+    card.upcast()
+}
+
+fn kept_row(ctx: &Ctx, v: &KeptVersion) -> gtk::Box {
+    let version = v.version.as_deref().unwrap_or("—");
+    let button = small_button(&gettext("Roll back"));
+    button.set_tooltip_text(Some(&fill("Make {} current again", &[version])));
+    let (c, sha, name) = (ctx.clone(), v.sha256.clone(), version.to_owned());
+    button.connect_clicked(move |b| {
+        b.set_sensitive(false);
+        rollback(&c, sha.clone(), name.clone());
+    });
+    row(
+        version,
+        &fill("Kept · {}", &[&widgets::human_size(v.size)]),
+        &button.upcast(),
+        "kept",
+    )
+}
+
+fn row(version: &str, note: &str, trailing: &gtk::Widget, class: &str) -> gtk::Box {
+    let row = hbox(10);
+    row.add_css_class("ox-version-row");
+    row.add_css_class(class);
+    let v = label(version, &["ox-mono", "ox-version"]);
+    v.set_size_request(64, -1);
+    row.append(&v);
+    let n = label(note, &["ox-muted", "ox-label"]);
+    n.set_hexpand(true);
+    row.append(&n);
+    trailing.set_valign(gtk::Align::Center);
+    row.append(trailing);
+    row
+}
+
+fn rollback(ctx: &Ctx, sha256: String, version: String) {
+    let ctx = ctx.clone();
+    glib::spawn_future_local(async move {
+        match ctx.backend.rollback(&ctx.record.id, sha256).await {
+            Ok(_) => {
+                ctx.toast(fill("{} is back on {}", &[&ctx.record.name, &version]));
+                (ctx.emit)(DetailsAction::Changed);
+            }
+            Err(e) => ctx.fail(&gettext("Couldn’t roll back"), &e),
+        }
+    });
+}
+
+pub(super) fn versions_note(ctx: &Ctx) -> gtk::Widget {
+    let keep = ctx.backend.config.borrow().storage.keep_versions;
+    let text = fill(
+        "When {} updates, the version it replaces is kept so you can roll back. Oxilift keeps the newest {} and deletes older ones; change this in Settings → Storage. Rolling back keeps the current version too.",
+        &[&ctx.record.name, &keep.to_string()],
+    );
+    let l = label(&text, &["ox-muted"]);
+    l.set_wrap(true);
+    l.upcast()
+}

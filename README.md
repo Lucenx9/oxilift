@@ -8,7 +8,7 @@
 Oxilift is a fast, lightweight, native AppImage manager for Linux, written in Rust.
 It installs, integrates, updates and removes AppImages — a modern alternative to Gear Lever and AppImageLauncher.
 
-> **Status:** in development — see [`docs/PROGRESS.md`](docs/PROGRESS.md). Milestones 1–3 (inspection, library, desktop integration, app shell and Library screen) are done.
+> **Status:** in development — see [`docs/PROGRESS.md`](docs/PROGRESS.md). Milestones 1–4 (inspection, library, desktop integration, app shell, Library and Details screens) are done; the update engine is in, its UI is next.
 
 ## Features (planned)
 
