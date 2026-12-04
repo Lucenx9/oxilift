@@ -31,11 +31,13 @@ pub async fn choose(
 
     let plan = Rc::new(RefCell::new(plan));
     let update_label = {
-        let dialog = dialog.clone();
+        let dialog = dialog.downgrade();
         let plan = plan.clone();
         move || {
             let total = widgets::human_size(plan.borrow().total_selected());
-            dialog.set_response_label(REMOVE, &fill("Remove · {}", &[&total]));
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.set_response_label(REMOVE, &fill("Remove · {}", &[&total]));
+            }
         }
     };
     update_label();

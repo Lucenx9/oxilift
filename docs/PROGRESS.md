@@ -68,5 +68,15 @@
 **Stubbed / not yet wired**
 - *Change…* next to the install location opens Settings, still a placeholder (D28, Milestone 7).
 - The release checksum isn't compared at import time (D27).
-- An external review of Milestones 3–4 found 10 UI issues (stale details after a switch, reload race, compact search, Delete while searching, leaks, focus); they are fixed in the next commit, not in this one.
+- An external review of Milestones 3–4 found 10 UI issues; fixed in the following commit (see *Review fixes after Milestone 5*).
+
+### Review fixes after Milestone 5
+From an external review of the GTK app (Milestones 3–4), all fixed:
+- Details: a toggled switch now refreshes the hero status and file lists (it left them stale), ignores saves that finish after another app was opened, and keeps keyboard focus on the switch; leaving Details forgets the app so reopening starts fresh; *Roll back* re-enables after a failure; the environment editor lets Tab move focus and is labelled for screen readers; *Set source…* explains why a string is invalid.
+- Library: compact mode (below 900 px) has a search bar under the header (Ctrl+K works there) and an icon sort menu, as in `Compact.dc.html`; Delete while typing in search no longer opens the Remove dialog.
+- Window: only the latest reload applies its result; disk size, `config.toml` writes and the installed-files scan run off the GTK thread; decoded icons are cached between list binds.
+- Leaks: menu actions and dialogs no longer hold strong references to their own widgets.
+- Rail: the Updates button says how many updates there are; the active page is exposed as selected.
+
+Verified in the running app: compact search filters and Delete in the field is ignored; turning off Krita's menu entry flips the hero chip to *Not integrated* and removes the `.desktop` file.
 

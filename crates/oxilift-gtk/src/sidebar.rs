@@ -100,11 +100,13 @@ impl Sidebar {
             None => self.nav.unselect_all(),
         }
         for (p, b) in &self.rail_buttons {
-            if *p == page {
+            let active = *p == page;
+            if active {
                 b.add_css_class("active");
             } else {
                 b.remove_css_class("active");
             }
+            b.update_state(&[gtk::accessible::State::Selected(Some(active))]);
         }
     }
 
@@ -132,6 +134,16 @@ impl Sidebar {
                 n,
             ))]);
         self.rail_dot.set_visible(n > 0);
+        // The rail shows only a dot; say the count in words.
+        let rail_label = if n > 0 {
+            plural("Updates, {n} available", "Updates, {n} available", n)
+        } else {
+            gettext("Updates")
+        };
+        if let Some((_, b)) = self.rail_buttons.iter().find(|(p, _)| *p == Page::Updates) {
+            b.set_tooltip_text(Some(&rail_label));
+            b.update_property(&[gtk::accessible::Property::Label(&rail_label)]);
+        }
     }
 
     pub fn set_snapshot(&self, snap: &Snapshot, display: impl Fn(&std::path::Path) -> String) {

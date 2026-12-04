@@ -29,6 +29,7 @@ pub struct Ui {
     library: Rc<LibraryPage>,
     details: Rc<DetailsPage>,
     import: Rc<ImportPage>,
+    reload_generation: std::cell::Cell<u64>,
 }
 
 impl Ui {
@@ -77,6 +78,7 @@ impl Ui {
                 library,
                 details,
                 import,
+                reload_generation: std::cell::Cell::new(0),
             };
             ui.install_drop(&overlay, weak.clone());
             ui.install_actions(weak.clone());
@@ -105,19 +107,25 @@ impl Ui {
             Page::Settings => "settings",
         };
         self.stack.set_visible_child_name(name);
+        self.details.forget();
         self.sidebar.select(page);
         self.sidebar
             .set_import_step((page == Page::Import).then(|| self.import.step()));
     }
 
     /// Re-reads the library and folders and refreshes every screen.
+    /// Only the latest reload applies its result: an older, slower one
+    /// would otherwise overwrite newer data.
     pub fn reload(self: &Rc<Self>) {
+        let generation = self.reload_generation.get() + 1;
+        self.reload_generation.set(generation);
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
             let progress_ui = ui.clone();
             let ticker = glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
-                if let Some((done, total)) = rx.try_iter().last() {
+                let latest = progress_ui.reload_generation.get() == generation;
+                if let Some((done, total)) = rx.try_iter().last().filter(|_| latest) {
                     progress_ui.library.set_loading(done, total);
                 }
                 glib::ControlFlow::Continue
@@ -129,6 +137,9 @@ impl Ui {
                 })
                 .await;
             ticker.remove();
+            if ui.reload_generation.get() != generation {
+                return;
+            }
             match result {
                 Ok(snap) => ui.apply_snapshot(&snap),
                 Err(e) => ui.library.set_error(&format!("{e:#}")),
@@ -137,16 +148,13 @@ impl Ui {
     }
 
     fn apply_snapshot(&self, snap: &crate::backend::Snapshot) {
+        widgets::forget_icons();
         self.library.set_snapshot(snap);
         self.refresh_details(snap);
         let backend = self.backend.clone();
         self.sidebar.set_snapshot(snap, move |p| backend.display(p));
-        let disk = gio::File::for_path(&self.backend.paths.home)
-            .query_filesystem_info("filesystem::size", gio::Cancellable::NONE)
-            .ok()
-            .map(|i| i.attribute_uint64("filesystem::size"));
         self.sidebar
-            .set_storage(snap.storage.0, snap.storage.1, disk);
+            .set_storage(snap.storage.0, snap.storage.1, snap.disk);
         self.library.set_footer(
             &gettext("Not checked yet"),
             "",

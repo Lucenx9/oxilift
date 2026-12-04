@@ -83,21 +83,24 @@ fn setting_switch(
     sw.set_active(active);
     sw.update_property(&[gtk::accessible::Property::Label(name)]);
     let ctx = ctx.clone();
+    // While a save runs, further toggles are ignored; the switch stays
+    // sensitive so keyboard focus stays on it.
+    let busy = Rc::new(std::cell::Cell::new(false));
     sw.connect_state_set(move |sw, on| {
-        if !sw.is_sensitive() {
-            return glib::Propagation::Proceed; // our own revert below
+        if busy.get() {
+            return glib::Propagation::Stop;
         }
-        sw.set_sensitive(false);
-        let sw = sw.clone();
+        busy.set(true);
+        let (weak, busy) = (sw.downgrade(), busy.clone());
         ctx.save(
             move |s| apply(s, on),
             true,
             move |ok| {
-                if !ok {
-                    sw.set_active(!on);
+                if let Some(sw) = weak.upgrade() {
+                    sw.set_state(if ok { on } else { !on });
+                    sw.set_active(sw.state());
                 }
-                sw.set_state(sw.is_active());
-                sw.set_sensitive(true);
+                busy.set(false);
             },
         );
         glib::Propagation::Stop
@@ -288,21 +291,42 @@ fn source_dialog(ctx: &Ctx, parent: &gtk::Button) {
     entry.set_placeholder_text(ctx.record.update_info.as_deref());
     entry.set_activates_default(true);
     entry.update_property(&[gtk::accessible::Property::Label(&gettext("Update string"))]);
-    let d = dialog.clone();
+    let error = label("", &["ox-error-text"]);
+    error.set_wrap(true);
+    error.set_xalign(0.0);
+    error.set_visible(false);
+    error.set_accessible_role(gtk::AccessibleRole::Alert);
+    let d = dialog.downgrade();
+    let err = error.downgrade();
     entry.connect_changed(move |e| {
         let text = e.text();
-        let ok = text.trim().is_empty() || Source::parse(text.trim()).is_ok();
-        d.set_response_enabled("save", ok);
-        if ok {
-            e.remove_css_class("error");
-        } else {
+        let problem = match text.trim() {
+            "" => None,
+            t => Source::parse(t).err().map(|e| e.to_string()),
+        };
+        if let Some(d) = d.upgrade() {
+            d.set_response_enabled("save", problem.is_none());
+        }
+        if let Some(err) = err.upgrade() {
+            err.set_text(problem.as_deref().unwrap_or(""));
+            err.set_visible(problem.is_some());
+        }
+        if problem.is_some() {
             e.add_css_class("error");
+        } else {
+            e.remove_css_class("error");
         }
     });
-    dialog.set_extra_child(Some(&entry));
+    let body = vbox(6);
+    body.append(&entry);
+    body.append(&error);
+    dialog.set_extra_child(Some(&body));
     let ctx = ctx.clone();
-    let entry = Rc::new(entry);
+    let entry = entry.downgrade();
     dialog.connect_response(Some("save"), move |_, _| {
+        let Some(entry) = entry.upgrade() else {
+            return;
+        };
         let text = entry.text().trim().to_owned();
         let value = (!text.is_empty()).then_some(text);
         ctx.save(move |s| s.update_source = value, false, |_| {});

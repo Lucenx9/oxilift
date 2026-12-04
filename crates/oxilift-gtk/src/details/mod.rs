@@ -135,28 +135,48 @@ impl DetailsPage {
         let first = self.app_id().as_deref() != Some(record.id.as_str());
         *self.shown.borrow_mut() = Some(entry.clone());
         self.crumb.set_text(&record.name);
-        let ctx = parts::Ctx {
-            backend: self.backend.clone(),
-            entry,
-            record,
-            emit: self.emit.clone(),
-            page: self.weak.clone(),
-        };
-        self.render(&ctx);
+        let ctx = self.ctx(entry, record);
+        self.render(&ctx, true);
         if first {
             self.select_tab("overview");
         }
     }
 
-    /// Records a change made from this page without re-rendering it.
+    /// Records a change made from this page and refreshes everything that
+    /// shows it, except the integration card whose switch has focus.
+    /// Ignored when another app is on screen by now.
     fn remember(&self, record: oxilift_core::library::AppRecord) {
-        if let Some(e) = self.shown.borrow_mut().as_mut() {
+        let ctx = {
+            let mut shown = self.shown.borrow_mut();
+            let Some(e) = shown
+                .as_mut()
+                .filter(|e| e.id() == Some(record.id.as_str()))
+            else {
+                return;
+            };
             e.status = if record.settings.integration.is_integrated() {
                 Status::Integrated
             } else {
                 Status::NotIntegrated
             };
-            e.record = Some(record);
+            e.record = Some(record.clone());
+            self.ctx(e.clone(), record)
+        };
+        self.render(&ctx, false);
+    }
+
+    /// Forgets the app on screen, so opening it again starts fresh.
+    pub fn forget(&self) {
+        self.shown.borrow_mut().take();
+    }
+
+    fn ctx(&self, entry: Entry, record: oxilift_core::library::AppRecord) -> parts::Ctx {
+        parts::Ctx {
+            backend: self.backend.clone(),
+            entry,
+            record,
+            emit: self.emit.clone(),
+            page: self.weak.clone(),
         }
     }
 
@@ -176,16 +196,20 @@ impl DetailsPage {
         bp.add_setter(&self.columns, "homogeneous", Some(&false.to_value()));
     }
 
-    fn render(&self, ctx: &parts::Ctx) {
+    /// Builds the page for `ctx`. `with_integration: false` leaves the
+    /// overview's integration card (and its focused switch) alone.
+    fn render(&self, ctx: &parts::Ctx, with_integration: bool) {
         fill_box(&self.hero, hero::hero(ctx));
-        fill_box(
-            &self.left,
-            [
-                overview::integration(ctx),
-                overview::launch_summary(ctx),
-                overview::remove(ctx),
-            ],
-        );
+        if with_integration {
+            fill_box(
+                &self.left,
+                [
+                    overview::integration(ctx),
+                    overview::launch_summary(ctx),
+                    overview::remove(ctx),
+                ],
+            );
+        }
         fill_box(
             &self.right,
             [

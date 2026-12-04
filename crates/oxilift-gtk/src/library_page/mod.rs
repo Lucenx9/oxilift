@@ -172,9 +172,15 @@ impl LibraryPage {
         self.root.clone().upcast()
     }
 
+    /// Focuses search: the header field, or in compact mode the bar that
+    /// drops down under the header.
     pub fn focus_search(&self) {
-        self.header.search.set_visible(true);
-        self.header.search.grab_focus();
+        if self.header.search_box.is_visible() {
+            self.header.search.grab_focus();
+        } else {
+            self.header.search_bar.set_search_mode(true);
+            self.header.compact_search.grab_focus();
+        }
     }
 
     pub fn set_view(&self, view: LibraryView) {
@@ -272,6 +278,8 @@ impl LibraryPage {
         }
         for obj in [
             self.header.search_toggle.clone().upcast::<glib::Object>(),
+            self.header.search_bar.clone().upcast(),
+            self.header.sort_icon.clone().upcast(),
             self.header.add_icon.clone().upcast(),
         ] {
             bp.add_setter(&obj, "visible", Some(&true.to_value()));
@@ -401,12 +409,13 @@ impl LibraryPage {
         let root = adw::ToolbarView::new();
         root.add_css_class("ox-content");
         root.add_top_bar(&header.bar);
+        root.add_top_bar(&header.search_bar);
         root.set_content(Some(&body));
         root.add_bottom_bar(&footer.bar);
 
         chrome::install_sort_action(&root, &a, &toolbar.sort_button);
         chrome::connect_search(&header, &a);
-        install_delete_key(&root, &a.selection, emit, &header.search);
+        install_delete_key(&root, &a.selection, emit, &header);
 
         Self {
             root,
@@ -431,13 +440,19 @@ fn install_delete_key(
     root: &adw::ToolbarView,
     selection: &gtk::SingleSelection,
     emit: Emit,
-    search: &gtk::SearchEntry,
+    header: &chrome::Header,
 ) {
     let keys = gtk::EventControllerKey::new();
     let sel = selection.clone();
-    let search = search.clone();
+    let search = header.search.clone();
+    let compact = header.compact_search.clone();
     keys.connect_key_pressed(move |_, key, _, _| {
-        let selected = (key == gtk::gdk::Key::Delete && !search.has_focus())
+        // The entry's inner text widget holds focus, so check focus-within.
+        let typing = search.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN)
+            || compact
+                .state_flags()
+                .contains(gtk::StateFlags::FOCUS_WITHIN);
+        let selected = (key == gtk::gdk::Key::Delete && !typing)
             .then(|| sel.selected_item().and_then(|o| entry_of(&o)))
             .flatten();
         match selected {

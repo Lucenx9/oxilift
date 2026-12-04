@@ -89,6 +89,8 @@ pub struct Snapshot {
     pub locations: Vec<(PathBuf, usize)>,
     /// Bytes of current AppImages and of kept versions.
     pub storage: (u64, u64),
+    /// Size of the filesystem holding the apps folder, when known.
+    pub disk: Option<u64>,
     /// AppImages in the user's Downloads folder (for the empty state).
     pub in_downloads: Vec<PathBuf>,
 }
@@ -117,10 +119,23 @@ impl Backend {
         })
     }
 
+    /// Writes `config.toml` on a worker thread. Saves are numbered so a
+    /// slower, older one never lands after a newer one.
     pub fn save_config(&self) {
-        if let Err(e) = self.config.borrow().save(&self.paths.config_file()) {
-            tracing::error!("{e}");
-        }
+        static WRITTEN: Mutex<u64> = Mutex::new(0);
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (config, file) = (self.config.borrow().clone(), self.paths.config_file());
+        runtime().spawn_blocking(move || {
+            let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+            if seq < *written {
+                return;
+            }
+            *written = seq;
+            if let Err(e) = config.save(&file) {
+                tracing::error!("{e}");
+            }
+        });
     }
 
     pub fn display(&self, path: &Path) -> String {
@@ -258,6 +273,14 @@ pub struct ReviewedInstall {
     pub settings: AppSettings,
 }
 
+fn disk_size(path: &Path) -> Option<u64> {
+    use gtk::gio::prelude::FileExt;
+    gtk::gio::File::for_path(path)
+        .query_filesystem_info("filesystem::size", gtk::gio::Cancellable::NONE)
+        .ok()
+        .map(|i| i.attribute_uint64("filesystem::size"))
+}
+
 /// An inspected file and the installed app with the same id, if any.
 #[derive(Debug, Clone)]
 pub struct Inspected {
@@ -387,6 +410,7 @@ fn build_snapshot(
         entries,
         locations,
         storage: (current, kept),
+        disk: disk_size(&lib.paths().home),
         in_downloads,
     }
 }

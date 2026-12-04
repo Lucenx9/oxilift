@@ -30,6 +30,8 @@ pub(super) fn editor(ctx: &Ctx) -> gtk::Widget {
     env.add_css_class("ox-code-text");
     env.set_monospace(true);
     env.set_wrap_mode(gtk::WrapMode::WordChar);
+    env.set_accepts_tab(false);
+    env.update_property(&[gtk::accessible::Property::Label(&gettext("Environment"))]);
     // A wrapped TextView asks for its height at minimum width; a fixed-height
     // scroller keeps the form from growing with every line.
     let env_scroll = gtk::ScrolledWindow::new();

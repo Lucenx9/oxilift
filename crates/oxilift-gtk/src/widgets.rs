@@ -45,8 +45,27 @@ pub fn vbox(spacing: i32) -> gtk::Box {
 
 /// App icon clipped to the design's rounded square, or a tinted monogram.
 pub fn app_tile(name: &str, icon: Option<&Path>, size: i32) -> gtk::Widget {
-    let texture = icon.and_then(|p| gtk::gdk::Texture::from_filename(p).ok());
-    tile(name, texture, size)
+    tile(name, icon.and_then(cached_texture), size)
+}
+
+thread_local! {
+    static TEXTURES: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, gtk::gdk::Texture>> =
+        std::cell::RefCell::default();
+}
+
+/// Decoded icons, so list rows don't re-read files on every bind.
+fn cached_texture(path: &Path) -> Option<gtk::gdk::Texture> {
+    if let Some(t) = TEXTURES.with(|c| c.borrow().get(path).cloned()) {
+        return Some(t);
+    }
+    let texture = gtk::gdk::Texture::from_filename(path).ok()?;
+    TEXTURES.with(|c| c.borrow_mut().insert(path.to_path_buf(), texture.clone()));
+    Some(texture)
+}
+
+/// Drops cached icons; call after the library changes (icons may be new).
+pub fn forget_icons() {
+    TEXTURES.with(|c| c.borrow_mut().clear());
 }
 
 /// Same, from icon bytes read out of an AppImage (PNG or SVG).

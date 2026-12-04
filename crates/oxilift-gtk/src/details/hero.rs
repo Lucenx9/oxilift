@@ -103,11 +103,19 @@ fn more_menu(ctx: &Ctx) -> gtk::Widget {
 
     let group = gio::SimpleActionGroup::new();
     let path = ctx.record.path.clone();
-    let w = button.clone();
-    add_action(&group, "reveal", move || reveal(&w, &path));
+    let w = button.downgrade();
+    add_action(&group, "reveal", move || {
+        if let Some(w) = w.upgrade() {
+            reveal(&w, &path);
+        }
+    });
     let path = ctx.record.path.display().to_string();
-    let w = button.clone();
-    add_action(&group, "copy-path", move || copy(&w, &path));
+    let w = button.downgrade();
+    add_action(&group, "copy-path", move || {
+        if let Some(w) = w.upgrade() {
+            copy(&w, &path);
+        }
+    });
     let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
     add_action(&group, "remove", move || {
         emit(DetailsAction::Remove(entry.clone()));

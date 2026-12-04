@@ -19,6 +19,11 @@ pub(super) struct Header {
     pub search: gtk::SearchEntry,
     pub search_box: gtk::Box,
     pub search_toggle: gtk::Button,
+    /// Compact mode: search drops down under the header.
+    pub search_bar: gtk::SearchBar,
+    pub compact_search: gtk::SearchEntry,
+    /// Compact mode: sort as an icon button ("Filter and sort").
+    pub sort_icon: gtk::MenuButton,
 }
 
 pub(super) fn header(emit: &Emit) -> Header {
@@ -65,10 +70,13 @@ pub(super) fn header(emit: &Emit) -> Header {
     search_box.append(&kbd);
     let search_toggle = icon_button("system-search-symbolic", &gettext("Search (Ctrl+K)"));
     search_toggle.set_visible(false);
+    let (search_bar, compact_search) = compact_search_bar(&search);
+    let sort_icon = compact_sort_button();
 
     bar.pack_end(&add_button);
     bar.pack_end(&check);
     bar.pack_end(&search_box);
+    bar.pack_end(&sort_icon);
     bar.pack_end(&search_toggle);
     Header {
         bar,
@@ -78,7 +86,43 @@ pub(super) fn header(emit: &Emit) -> Header {
         search,
         search_box,
         search_toggle,
+        search_bar,
+        compact_search,
+        sort_icon,
     }
+}
+
+/// Compact mode's search: a bar under the header whose field mirrors the
+/// header's (one query, two places to type it).
+fn compact_search_bar(search: &gtk::SearchEntry) -> (gtk::SearchBar, gtk::SearchEntry) {
+    let compact_search = gtk::SearchEntry::new();
+    compact_search.set_placeholder_text(Some(&gettext("Search apps")));
+    compact_search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
+    compact_search.set_hexpand(true);
+    compact_search
+        .bind_property("text", search, "text")
+        .bidirectional()
+        .build();
+    let search_bar = gtk::SearchBar::new();
+    search_bar.set_child(Some(&compact_search));
+    search_bar.connect_entry(&compact_search);
+    search_bar.set_show_close_button(true);
+    search_bar.set_visible(false);
+    (search_bar, compact_search)
+}
+
+/// Compact mode's "Filter and sort" icon button (same menu as the toolbar).
+fn compact_sort_button() -> gtk::MenuButton {
+    let sort_icon = gtk::MenuButton::new();
+    sort_icon.set_icon_name("view-sort-descending-symbolic");
+    sort_icon.set_menu_model(Some(&sort_menu()));
+    sort_icon.set_valign(gtk::Align::Center);
+    sort_icon.set_tooltip_text(Some(&gettext("Sort")));
+    sort_icon.update_property(&[gtk::accessible::Property::Label(&gettext(
+        "Filter and sort",
+    ))]);
+    sort_icon.set_visible(false);
+    sort_icon
 }
 
 /// Emits a fixed action when `button` is clicked.
@@ -186,12 +230,16 @@ fn sort_button() -> gtk::MenuButton {
     button.set_hexpand(true);
     button.set_halign(gtk::Align::End);
     button.set_label(&fill("Sort: {}", &[&Sort::RecentlyUsed.title()]));
+    button.set_menu_model(Some(&sort_menu()));
+    button
+}
+
+fn sort_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     for (_, id, title) in Sort::ALL {
         menu.append(Some(&gettext(title)), Some(&format!("lib.sort::{id}")));
     }
-    button.set_menu_model(Some(&menu));
-    button
+    menu
 }
 
 fn view_toggle(icon: &str, name: &str) -> gtk::ToggleButton {

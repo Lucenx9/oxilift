@@ -60,7 +60,7 @@ fn kept_row(ctx: &Ctx, v: &KeptVersion) -> gtk::Box {
     let (c, sha, name) = (ctx.clone(), v.sha256.clone(), version.to_owned());
     button.connect_clicked(move |b| {
         b.set_sensitive(false);
-        rollback(&c, sha.clone(), name.clone());
+        rollback(&c, sha.clone(), name.clone(), b.clone());
     });
     row(
         version,
@@ -85,7 +85,7 @@ fn row(version: &str, note: &str, trailing: &gtk::Widget, class: &str) -> gtk::B
     row
 }
 
-fn rollback(ctx: &Ctx, sha256: String, version: String) {
+fn rollback(ctx: &Ctx, sha256: String, version: String, button: gtk::Button) {
     let ctx = ctx.clone();
     glib::spawn_future_local(async move {
         match ctx.backend.rollback(&ctx.record.id, sha256).await {
@@ -93,7 +93,10 @@ fn rollback(ctx: &Ctx, sha256: String, version: String) {
                 ctx.toast(fill("{} is back on {}", &[&ctx.record.name, &version]));
                 (ctx.emit)(DetailsAction::Changed);
             }
-            Err(e) => ctx.fail(&gettext("Couldn’t roll back"), &e),
+            Err(e) => {
+                button.set_sensitive(true);
+                ctx.fail(&gettext("Couldn’t roll back"), &e);
+            }
         }
     });
 }
