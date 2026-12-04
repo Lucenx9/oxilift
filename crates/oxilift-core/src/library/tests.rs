@@ -776,6 +776,8 @@ fn failed_first_install_restores_overwritten_desktop_artifacts() {
 
 #[test]
 fn failed_first_install_preserves_an_existing_icon_for_an_iconless_image() {
+    use std::os::unix::fs::MetadataExt;
+
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
     let mut info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
@@ -784,11 +786,17 @@ fn failed_first_install_preserves_an_existing_icon_for_an_iconless_image() {
     std::fs::create_dir_all(&icons).unwrap();
     let original = icons.join(format!("oxilift-{}.png", info.app_id));
     std::fs::write(&original, b"existing icon").unwrap();
+    let linked = env.downloads.join("linked-icon.png");
+    std::fs::hard_link(&original, &linked).unwrap();
     std::fs::create_dir_all(env.paths.library_file()).unwrap();
 
     lib.install(&info, &InstallOptions::default()).unwrap_err();
 
-    assert_eq!(std::fs::read(original).unwrap(), b"existing icon");
+    assert_eq!(std::fs::read(&original).unwrap(), b"existing icon");
+    assert_eq!(
+        original.metadata().unwrap().ino(),
+        linked.metadata().unwrap().ino()
+    );
 }
 
 #[test]

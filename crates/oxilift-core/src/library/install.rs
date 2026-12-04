@@ -1,6 +1,6 @@
 //! Placement, integration, and rollback of an install attempt.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -75,7 +75,7 @@ impl Library {
             rollback_placement(info, &dest, opts.mode);
             restore_previous(replaced, kept.as_ref());
             if let Some(before) = desktop_before {
-                before.restore(&self.paths, &record);
+                before.restore(&self.paths);
             }
             return Err(error);
         }
@@ -106,12 +106,14 @@ impl Library {
             })
             .map_err(LibraryError::io("saving app metadata"))
             .and_then(|()| {
-                *desktop_before = Some(
+                let backup = desktop_before.insert(
                     DesktopBackup::take(&self.paths, record)
                         .map_err(LibraryError::io("saving desktop integration"))?,
                 );
-                integration::apply(&self.paths, record)
-                    .map_err(LibraryError::io(format!("integrating {}", record.name)))
+                integration::apply_recording(&self.paths, record, |path| {
+                    backup.changed.insert(path.to_owned());
+                })
+                .map_err(LibraryError::io(format!("integrating {}", record.name)))
             })
             .and_then(|()| self.save_record_at(idx, record.clone()));
         if result.is_err() {
@@ -172,29 +174,33 @@ impl Library {
     }
 }
 
-struct DesktopBackup(BTreeMap<PathBuf, SavedFile>);
+struct DesktopBackup {
+    originals: BTreeMap<PathBuf, SavedFile>,
+    changed: BTreeSet<PathBuf>,
+}
 
 impl DesktopBackup {
     fn take(paths: &crate::paths::Paths, app: &AppRecord) -> io::Result<Self> {
-        integration::desktop_artifacts(paths, app)
+        let originals = integration::desktop_artifacts(paths, app)
             .into_iter()
             .map(|path| SavedFile::read(&path).map(|file| (path, file)))
-            .collect::<io::Result<_>>()
-            .map(Self)
+            .collect::<io::Result<_>>()?;
+        Ok(Self {
+            originals,
+            changed: BTreeSet::new(),
+        })
     }
 
-    fn restore(self, paths: &crate::paths::Paths, app: &AppRecord) {
-        for path in integration::desktop_artifacts(paths, app)
-            .into_iter()
-            .filter(|path| !self.0.contains_key(path))
-        {
-            undo(
-                fsutil::remove_file(&path),
-                "removing uncommitted integration",
-            );
-        }
-        for (path, file) in self.0 {
-            undo(file.restore(&path), "restoring previous integration");
+    fn restore(mut self, paths: &crate::paths::Paths) {
+        for path in self.changed {
+            if let Some(original) = self.originals.remove(&path) {
+                undo(original.restore(&path), "restoring previous integration");
+            } else {
+                undo(
+                    fsutil::remove_file(&path),
+                    "removing uncommitted integration",
+                );
+            }
         }
         integration::refresh_caches(paths);
     }

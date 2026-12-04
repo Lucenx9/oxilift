@@ -51,32 +51,41 @@ pub fn icon_path(paths: &Paths, id: &str) -> Option<PathBuf> {
 /// Makes the desktop match `app.settings.integration`. Always (re)points the
 /// launcher link at the current AppImage.
 pub fn apply(paths: &Paths, app: &AppRecord) -> io::Result<()> {
+    apply_recording(paths, app, |_| {})
+}
+
+pub(crate) fn apply_recording(
+    paths: &Paths,
+    app: &AppRecord,
+    mut changed: impl FnMut(&Path),
+) -> io::Result<()> {
     let launcher = paths.launcher(&app.id);
     fsutil::symlink_atomic(&app.path, &launcher)?;
+    changed(&launcher);
     let wanted = app.settings.integration;
 
     let icon_name = if wanted.icon {
-        install_icon(paths, &app.id)?
+        install_icon(paths, &app.id, &mut changed)?
     } else {
+        remove_icons(paths, &app.id, &mut changed)?;
         None
     };
-    if !wanted.icon {
-        remove_icons(paths, &app.id)?;
-    }
 
     let desktop = paths.desktop_file(&app.id);
     if wanted.menu_entry {
         let entry = desktop_entry(paths, app, &launcher, icon_name.as_deref());
         fsutil::write_atomic(&desktop, entry.to_string().as_bytes())?;
+        changed(&desktop);
     } else {
-        fsutil::remove_file(&desktop)?;
+        remove_artifact(&desktop, &mut changed)?;
     }
 
     let link = paths.bin_dir.join(app.command_name());
     if wanted.add_to_path {
         link_command(&launcher, &link)?;
+        changed(&link);
     } else if points_to(&link, &launcher) {
-        fsutil::remove_file(&link)?;
+        remove_artifact(&link, &mut changed)?;
     }
     refresh_caches(paths);
     Ok(())
@@ -240,7 +249,11 @@ fn icon_name(id: &str) -> String {
     format!("oxilift-{id}")
 }
 
-fn install_icon(paths: &Paths, id: &str) -> io::Result<Option<String>> {
+fn install_icon(
+    paths: &Paths,
+    id: &str,
+    changed: &mut impl FnMut(&Path),
+) -> io::Result<Option<String>> {
     let Some(src) = icon_path(paths, id) else {
         return Ok(None);
     };
@@ -248,7 +261,7 @@ fn install_icon(paths: &Paths, id: &str) -> io::Result<Option<String>> {
     let Some(icon) = Icon::from_bytes(bytes) else {
         return Ok(None);
     };
-    remove_icons(paths, id)?;
+    remove_icons(paths, id, changed)?;
     let dir = match icon.format {
         IconFormat::Svg => "scalable".to_owned(),
         IconFormat::Png => {
@@ -263,6 +276,7 @@ fn install_icon(paths: &Paths, id: &str) -> io::Result<Option<String>> {
         .join("apps")
         .join(format!("{name}.{}", icon.extension()));
     fsutil::write_atomic(&dest, &icon.bytes)?;
+    changed(&dest);
     Ok(Some(name))
 }
 
@@ -285,10 +299,21 @@ fn icon_files(paths: &Paths, id: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-fn remove_icons(paths: &Paths, id: &str) -> io::Result<()> {
+fn remove_icons(paths: &Paths, id: &str, changed: &mut impl FnMut(&Path)) -> io::Result<()> {
     icon_files(paths, id)
         .iter()
-        .try_for_each(|p| fsutil::remove_file(p))
+        .try_for_each(|p| remove_artifact(p, changed))
+}
+
+fn remove_artifact(path: &Path, changed: &mut impl FnMut(&Path)) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => {
+            changed(path);
+            Ok(())
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn points_to(link: &Path, target: &Path) -> bool {
