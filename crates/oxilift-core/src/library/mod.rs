@@ -102,7 +102,9 @@ impl Library {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(LibraryError::io(format!("reading {}", file.display()))(e)),
         };
-        Ok(Self { paths, apps })
+        let mut library = Self { paths, apps };
+        library.recover_removals()?;
+        Ok(library)
     }
 
     pub fn paths(&self) -> &Paths {
@@ -219,18 +221,29 @@ impl Library {
         if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
             return Err(LibraryError::Changed(app.name.clone()));
         }
-        let app = self.apps.remove(idx);
+        self.apps[idx].removing = true;
         if let Err(error) = self.save() {
-            self.apps.insert(idx, app);
+            self.apps[idx].removing = false;
             return Err(error);
         }
-        let result = remove_files(plan, &app);
-        if result.is_err() {
-            self.apps.insert(idx, app);
-            self.save()?;
+        let result = remove_files(plan, &self.apps[idx]);
+        if result.is_ok() {
+            self.apps.remove(idx);
+        } else {
+            self.apps[idx].removing = false;
         }
+        self.save()?;
         integration::refresh_caches(&self.paths);
         result
+    }
+
+    fn recover_removals(&mut self) -> Result<()> {
+        if self.apps.iter().any(|app| app.removing) {
+            self.apps
+                .retain_mut(|app| recover_removal(&self.paths, app));
+            self.save()?;
+        }
+        Ok(())
     }
 
     fn index(&self, id: &str) -> Result<usize> {
@@ -258,6 +271,39 @@ impl Library {
             .map_err(LibraryError::io(format!("writing {}", file.display())))
     }
 }
+
+fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
+    if !std::mem::take(&mut app.removing) {
+        return true;
+    }
+    if app
+        .path
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return false;
+    }
+    if let Err(error) = restore_desktop(paths, app) {
+        tracing::warn!(%error, app_id = %app.id, "could not restore integration after interrupted removal");
+    }
+    true
+}
+
+fn restore_desktop(paths: &Paths, app: &AppRecord) -> Result<()> {
+    let info = appimage::inspect(&app.path)?;
+    if info.sha256 != app.sha256 || info.app_id != app.id {
+        return Err(LibraryError::Changed(app.name.clone()));
+    }
+    integration::store_metadata(
+        paths,
+        &app.id,
+        info.desktop_entry.as_ref(),
+        info.icon.as_ref(),
+    )
+    .and_then(|()| integration::apply(paths, app))
+    .map_err(LibraryError::io("restoring desktop integration"))
+}
+
 fn remove_files(plan: &RemovalPlan, app: &AppRecord) -> Result<u64> {
     let freed = plan.remove_selected_artifacts()?;
     if removal::FileStamp::of(&app.path) != plan.file {

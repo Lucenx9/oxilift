@@ -331,10 +331,11 @@ exceeds 10 pt. The Updates page measures its own content area before
 showing the side-by-side history. The versions and download size wrap
 as one label with the target version in bold.
 
-## D43 — Commit library removal before deleting files
+## D43 — Record pending removal before deleting files
 
-Removal saves the library without the app before deleting anything. If
-cleanup fails, it restores the record. The current AppImage is deleted
-last. A recorded older version is eligible for deletion only while its
-SHA-256 matches. The versions directory sweep skips all recorded version
-paths so it cannot bypass this check.
+Removal saves the record as pending before deleting anything. The current
+AppImage is deleted last. If Oxilift is interrupted, it restores the
+record and desktop integration when the image is still present. A recorded
+older version is eligible for deletion only while its SHA-256 matches.
+The versions directory is removed only when empty, so unrecorded files
+stay in place.

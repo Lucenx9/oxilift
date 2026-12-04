@@ -212,7 +212,17 @@ pub fn rewrite_exec(exec: &str, launcher: &Path, launch: &LaunchOptions) -> Stri
                 .map(|(k, v)| quote_arg(&format!("{k}={v}"))),
         );
     }
-    parts.push(quote_arg(&launcher.to_string_lossy()));
+    let launcher = launcher.to_string_lossy();
+    if launcher.contains('%') {
+        // GIO probes the executable before expanding field codes. Put the
+        // path in an argument and forward it without shell interpolation.
+        parts.extend([
+            "/bin/sh".into(),
+            "-c".into(),
+            quote_arg(r#"exec "$0" "$@""#),
+        ]);
+    }
+    parts.push(quote_arg(&launcher));
     parts.extend(launch.args.iter().map(|a| quote_arg(a)));
     if !rest.is_empty() {
         parts.push(rest.to_owned());
@@ -237,28 +247,34 @@ fn split_arg(exec: &str) -> (&str, &str) {
     (&exec[..end], exec[end..].trim_start())
 }
 
-fn after_env_options(mut args: &str) -> &str {
+fn after_env_options(args: &str) -> &str {
+    let mut args = skip_env_flags(args);
+    loop {
+        let (arg, rest) = split_arg(args);
+        if !arg.contains('=') {
+            return args;
+        }
+        args = rest;
+    }
+}
+
+fn skip_env_flags(mut args: &str) -> &str {
     loop {
         let (arg, rest) = split_arg(args);
         let arg = arg.trim_matches('"');
         args = match arg {
-            "-" | "-i" | "--ignore-environment" | "--" => rest,
+            "--" => return rest,
+            "-" | "-i" | "--ignore-environment" => rest,
             "-u" | "--unset" | "-C" | "--chdir" => split_arg(rest).1,
-            _ if arg.starts_with("--unset=") || arg.starts_with("--chdir=") => rest,
-            _ if env_assignment(arg) => rest,
+            _ if ["-u", "-C", "--unset=", "--chdir="]
+                .iter()
+                .any(|option| arg.starts_with(option)) =>
+            {
+                rest
+            }
             _ => return args,
         };
     }
-}
-
-fn env_assignment(arg: &str) -> bool {
-    arg.split_once('=').is_some_and(|(key, _)| {
-        !key.is_empty()
-            && key
-                .bytes()
-                .enumerate()
-                .all(|(i, b)| b.is_ascii_alphabetic() || b == b'_' || (i > 0 && b.is_ascii_digit()))
-    })
 }
 
 /// Quotes per the Desktop Entry spec, then escapes for the string level.
@@ -412,6 +428,25 @@ mod tests {
             ),
             "/usr/bin/env -u FOO -- BAR=1 /test/launcher %F"
         );
+        assert_eq!(
+            rewrite_exec(
+                r#"/usr/bin/env -uFOO "APP.SETTING=1" /original %F"#,
+                launcher,
+                &LaunchOptions::default()
+            ),
+            r#"/usr/bin/env -uFOO "APP.SETTING=1" /test/launcher %F"#
+        );
+    }
+
+    #[test]
+    fn exec_rewrite_passes_percent_paths_as_arguments() {
+        let exec = rewrite_exec(
+            "oxilift %F",
+            Path::new("/test/50% off/oxilift"),
+            &LaunchOptions::default(),
+        );
+        assert!(exec.starts_with("/bin/sh -c "));
+        assert!(exec.ends_with(r#""/test/50%% off/oxilift" %F"#));
     }
 
     #[test]

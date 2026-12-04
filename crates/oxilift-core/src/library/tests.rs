@@ -656,10 +656,13 @@ fn removal_handles_a_replaced_versions_directory() {
         };
         assert_eq!(
             [old_item(&rec.versions[0].path), old_item(&versions)],
-            [0, versions.symlink_metadata().unwrap().len()]
+            [0, 0]
         );
         assert_eq!(lib.remove(&plan).unwrap(), plan.total_selected());
-        assert!(elsewhere.join(old_name).exists());
+        assert!(
+            versions.symlink_metadata().is_ok() && elsewhere.join(old_name).exists(),
+            "both the replacement entry and the displaced version survive"
+        );
     }
 }
 
@@ -728,6 +731,97 @@ fn removal_preserves_bytes_at_a_replaced_version_path() {
         }
         lib.remove(&plan).unwrap();
         assert_eq!(std::fs::read(&kept).unwrap(), b"unrelated file");
+    }
+}
+
+#[test]
+fn uninstall_keeps_replacements_left_behind_by_pruning() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let opts = InstallOptions {
+        keep_versions: 1,
+        ..Default::default()
+    };
+    let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&old, &opts).unwrap();
+    let next = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    let kept = lib.install(&next, &opts).unwrap().versions[0].path.clone();
+    std::fs::write(&kept, b"unrelated file").unwrap();
+    let current = fixture(&env, "Obsidian-3.0.AppImage", "3.0");
+    let record = lib.install(&current, &opts).unwrap();
+    assert_eq!(record.versions.len(), 1);
+    assert_ne!(record.versions[0].path, kept);
+
+    let plan = lib.removal_plan(&current.app_id, false).unwrap();
+    lib.remove(&plan).unwrap();
+
+    assert_eq!(std::fs::read(&kept).unwrap(), b"unrelated file");
+}
+
+#[test]
+fn failed_removal_of_a_kept_version_keeps_the_library_record() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let next = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    let record = lib
+        .install(&next, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let plan = lib.removal_plan(&record.id, false).unwrap();
+    let versions = env.paths.versions_dir(&record.id);
+    let metadata = versions.metadata().unwrap();
+    if metadata.uid() == 0 {
+        return;
+    }
+    let permissions = metadata.permissions();
+    std::fs::set_permissions(&versions, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let outcome = lib.remove(&plan);
+    std::fs::set_permissions(versions, permissions).unwrap();
+
+    assert!(matches!(outcome, Err(LibraryError::Io { .. })));
+    assert!(
+        record.path.is_file() && record.versions[0].path.is_file(),
+        "both the installed and retained AppImages survive"
+    );
+    assert_eq!(
+        Library::open(env.paths).unwrap().get(&record.id),
+        Some(&record)
+    );
+}
+
+#[test]
+fn reopening_reconciles_an_interrupted_removal() {
+    for image_deleted in [false, true] {
+        let env = env();
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        let info = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+        let record = lib
+            .install(&info, &InstallOptions::default())
+            .unwrap()
+            .clone();
+        lib.apps[0].removing = true;
+        lib.save().unwrap();
+        let desktop = env.paths.desktop_file(&record.id);
+        std::fs::remove_file(&desktop).unwrap();
+        if image_deleted {
+            std::fs::remove_file(&record.path).unwrap();
+        }
+        drop(lib);
+
+        let reopened = Library::open(env.paths.clone()).unwrap();
+
+        assert_eq!(
+            reopened.get(&record.id),
+            (!image_deleted).then_some(&record)
+        );
+        assert_eq!(desktop.exists(), !image_deleted);
+        assert!(!std::fs::read_to_string(env.paths.library_file())
+            .unwrap()
+            .contains("\"removing\""));
     }
 }
 

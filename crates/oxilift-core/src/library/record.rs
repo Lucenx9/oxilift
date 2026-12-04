@@ -95,6 +95,8 @@ pub struct AppRecord {
     pub versions: Vec<KeptVersion>,
     pub installed_at: u64,
     pub last_used: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) removing: bool,
 }
 
 impl AppRecord {
@@ -120,6 +122,7 @@ impl AppRecord {
             versions: Vec::new(),
             installed_at: crate::fsutil::now(),
             last_used: None,
+            removing: false,
         }
     }
 

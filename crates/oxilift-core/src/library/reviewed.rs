@@ -14,6 +14,7 @@
 //! re-checked at staging, but a rewrite of that same file between staging
 //! and install isn't caught (D29).
 
+use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -192,12 +193,14 @@ impl Library {
 }
 
 impl Leftover {
-    pub(super) fn remove_kept(path: &Path, sha256: &str) -> u64 {
-        let Ok(meta) = path.symlink_metadata() else {
-            return 0;
+    pub(super) fn remove_kept(path: &Path, sha256: &str) -> io::Result<u64> {
+        let meta = match path.symlink_metadata() {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(error),
         };
         if !meta.is_file() {
-            return 0;
+            return Ok(0);
         }
         Self {
             source: Source {
@@ -217,62 +220,67 @@ impl Leftover {
     /// name and is left alone. One still being written through an open
     /// handle after the check isn't caught.
     pub fn remove(self) {
-        self.remove_counted(0);
+        let path = self.source.path.clone();
+        if let Err(error) = self.remove_counted(0) {
+            tracing::warn!(%error, path = %path.display(), "could not remove the reviewed original");
+        }
     }
 
-    fn remove_counted(self, size: u64) -> u64 {
+    fn remove_counted(self, size: u64) -> io::Result<u64> {
         let path = &self.source.path;
-        let Some(parent) = path.parent() else {
-            return 0;
-        };
-        let aside = match tempfile::Builder::new()
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("missing parent"))?;
+        let mut aside = tempfile::Builder::new()
             .prefix(".oxilift-removing-")
-            .tempfile_in(parent)
-        {
-            Ok(f) => f.into_temp_path(),
-            Err(e) => {
-                tracing::warn!("couldn't remove {}: {e}", path.display());
-                return 0;
+            .tempfile_in(parent)?
+            .into_temp_path();
+        match std::fs::rename(path, &aside) {
+            Ok(()) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
+                ) =>
+            {
+                return Ok(0)
             }
-        };
-        if std::fs::rename(path, &aside).is_err() {
-            return 0; // gone already, or not ours to move
+            Err(error) => return Err(error),
         }
-        if self.is_reviewed(&aside) {
-            return aside.close().map(|()| size).unwrap_or_else(|e| {
-                tracing::warn!("couldn't remove {}: {e}", path.display());
-                0
-            });
-        }
-        tracing::info!("{} changed after the review; keeping it", path.display());
-        // Put it back without replacing anything that appeared meanwhile
-        // (a no-replace rename, so filesystems without hard links work).
-        if let Err(e) = aside.persist_noclobber(path) {
-            match e.path.keep() {
-                Ok(kept) => tracing::warn!(
-                    "couldn't restore {} ({}); it is at {}",
-                    path.display(),
-                    e.error,
-                    kept.display()
-                ),
-                Err(k) => tracing::warn!("couldn't restore {}: {k}", path.display()),
+        let deletion = self.is_reviewed(&aside).and_then(|reviewed| {
+            if reviewed {
+                std::fs::remove_file(&aside).map(|()| Some(size))
+            } else {
+                Ok(None)
             }
+        });
+        if let Ok(Some(freed)) = deletion {
+            aside.disable_cleanup(true);
+            return Ok(freed);
         }
-        0
+        restore_aside(aside, path)?;
+        deletion.map(|_| 0)
     }
 
     /// Whether `file` is the reviewed original: the same directory entry
     /// and, unless it is a symlink (whose target was copied), the same bytes.
-    fn is_reviewed(&self, file: &Path) -> bool {
-        let Ok(meta) = std::fs::symlink_metadata(file) else {
-            return false;
-        };
-        Some((meta.dev(), meta.ino())) == self.source.id
-            && (meta.file_type().is_symlink()
-                || crate::fsutil::open_regular(file)
-                    .and_then(|file| appimage::sha256_at(&file))
-                    .ok()
-                    .as_ref()
-                    == Some(&self.sha256))
+    fn is_reviewed(&self, file: &Path) -> io::Result<bool> {
+        let meta = std::fs::symlink_metadata(file)?;
+        if Some((meta.dev(), meta.ino())) != self.source.id {
+            return Ok(false);
+        }
+        if meta.file_type().is_symlink() {
+            return Ok(true);
+        }
+        let file = crate::fsutil::open_regular(file)?;
+        Ok(appimage::sha256_at(&file)? == self.sha256)
     }
+}
+
+fn restore_aside(aside: tempfile::TempPath, path: &Path) -> io::Result<()> {
+    aside.persist_noclobber(path).map_err(|mut failure| {
+        failure.path.disable_cleanup(true);
+        tracing::warn!(path = %path.display(), saved = %failure.path.display(), "could not put the file back");
+        failure.error
+    })
 }

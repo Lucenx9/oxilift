@@ -84,7 +84,10 @@ impl Library {
             "removing previous PATH command",
         );
         for version in pruned {
-            Leftover::remove_kept(&version.path, &version.sha256);
+            undo(
+                Leftover::remove_kept(&version.path, &version.sha256).map(|_| ()),
+                "pruning a previous version",
+            );
         }
         Ok(&self.apps[idx])
     }

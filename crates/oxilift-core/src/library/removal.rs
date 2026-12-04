@@ -81,17 +81,18 @@ impl RemovalPlan {
                 ..item(RemovalKind::OldVersion, path.clone(), true, false)
             })
         }));
-        if versions_dir.symlink_metadata().is_ok() {
-            // Recorded version paths are handled individually, even when
-            // their current contents do not belong to Oxilift.
-            let recorded: u64 = versions
-                .keys()
-                .filter(|path| path.parent() == Some(versions_dir))
-                .map(|path| item_size(RemovalKind::OldVersion, path, &owned))
-                .sum();
-            let mut dir = item(RemovalKind::OldVersion, versions_dir.clone(), true, false);
-            dir.size = dir.size.saturating_sub(recorded);
-            items.push(dir);
+        if versions_dir
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_dir())
+        {
+            items.push(RemovalItem {
+                kind: RemovalKind::OldVersion,
+                path: versions_dir.clone(),
+                size: 0,
+                selected: true,
+                required: false,
+                folder: true,
+            });
         }
         items.extend(
             integration::artifacts(paths, app)
@@ -142,12 +143,15 @@ impl RemovalPlan {
         if let Some(sha256) = self.versions.get(path) {
             if let Some(dir) = containing_dir(path, &self.owned) {
                 return with_flat_file(dir, path, |dir, name| {
-                    Ok(Leftover::remove_kept(&dir.entry_path(name), sha256))
+                    Leftover::remove_kept(&dir.entry_path(name), sha256)
                 });
             }
-            return Ok(Leftover::remove_kept(path, sha256));
+            return Leftover::remove_kept(path, sha256);
         }
-        if self.owned.contains(path) {
+        if path == &self.owned[0] {
+            return remove_empty_versions_dir(path);
+        }
+        if path == &self.owned[1] {
             return remove_flat_dir(path, keep);
         }
         if let Some(dir) = containing_dir(path, &self.owned) {
@@ -239,6 +243,23 @@ fn flat_size(path: &Path) -> io::Result<u64> {
     dir.file_names()?
         .iter()
         .try_fold(0, |size, name| Ok(size + dir.size(name)?.unwrap_or(0)))
+}
+
+fn remove_empty_versions_dir(path: &Path) -> io::Result<u64> {
+    match std::fs::remove_dir(path) {
+        Ok(()) => Ok(0),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::DirectoryNotEmpty
+                    | io::ErrorKind::NotFound
+                    | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(0)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 fn remove_flat_dir(path: &Path, keep: &[&Path]) -> io::Result<u64> {
