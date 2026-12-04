@@ -90,27 +90,60 @@ pub fn remove_path(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes a folder that should hold only files: its files and links go,
-/// anything else in it (a folder put there) stays, and so does the folder
-/// then. Never deletes recursively. A missing folder is fine.
-pub fn remove_flat_dir(path: &Path) -> io::Result<()> {
-    let entries = match std::fs::read_dir(path) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    for entry in entries {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            tracing::warn!("left {} alone: it is a folder", entry.path().display());
-        } else {
-            remove_file(&entry.path())?;
-        }
+/// Removes a folder that should hold only files: its files and links go
+/// (except those in `keep`), anything else in it (a folder put there)
+/// stays, and so does the folder then. Never deletes recursively. A link
+/// or file found in the folder's place is removed itself, never followed.
+/// A missing folder is fine.
+pub fn remove_flat_dir(path: &Path, keep: &[&Path]) -> io::Result<()> {
+    if !is_real_dir(path)? {
+        return remove_file(path);
+    }
+    for entry in std::fs::read_dir(path)? {
+        remove_flat_entry(&entry?, keep)?;
     }
     if let Err(e) = std::fs::remove_dir(path) {
         tracing::warn!("kept {}: {e}", path.display());
     }
     Ok(())
+}
+
+/// A folder, not a link to one; a missing path isn't.
+fn is_real_dir(path: &Path) -> io::Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) => Ok(m.is_dir()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn remove_flat_entry(entry: &std::fs::DirEntry, keep: &[&Path]) -> io::Result<()> {
+    let file = entry.path();
+    if entry.file_type()?.is_dir() {
+        tracing::warn!("left {} alone: it is a folder", file.display());
+        Ok(())
+    } else if keep.contains(&file.as_path()) {
+        Ok(())
+    } else {
+        remove_file(&file)
+    }
+}
+
+/// What [`remove_flat_dir`] frees: the files and links directly in `path`
+/// (0 unless it is a real folder).
+pub fn flat_size(path: &Path) -> u64 {
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+        return 0;
+    }
+    std::fs::read_dir(path)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+                .map(|e| disk_usage(&e.path()))
+                .sum()
+        })
+        .unwrap_or(0)
 }
 
 /// Removes a file (never a directory); a missing one is fine.

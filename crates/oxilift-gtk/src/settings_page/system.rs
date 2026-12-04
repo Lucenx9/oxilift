@@ -34,9 +34,9 @@ pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
         ));
     };
     // A list that can't be read can't be put back: change nothing.
-    let before: Vec<(PathBuf, Option<Vec<u8>>)> = mimeapps_lists()
+    let before: Vec<Snapshot> = mimeapps_lists()
         .into_iter()
-        .map(|f| read_list(&f).map(|text| (f, text)))
+        .map(Snapshot::take)
         .collect::<std::io::Result<_>>()
         .map_err(|e| e.to_string())?;
     make_default(&ours).map_err(|why| match restore(&before) {
@@ -54,19 +54,49 @@ fn read_list(file: &Path) -> std::io::Result<Option<Vec<u8>>> {
     }
 }
 
-/// Puts back the lists that changed (removing ones that didn't exist).
-/// Untouched lists, symlinks included, are left as they are.
-fn restore(lists: &[(PathBuf, Option<Vec<u8>>)]) -> std::io::Result<()> {
-    for (file, before) in lists {
-        if read_list(file)? == *before {
-            continue;
+/// A MIME list as it was: its bytes, and where it pointed if it was a
+/// symlink (GIO replaces a link it writes through with a file).
+struct Snapshot {
+    file: PathBuf,
+    text: Option<Vec<u8>>,
+    link: Option<PathBuf>,
+}
+
+impl Snapshot {
+    fn take(file: PathBuf) -> std::io::Result<Self> {
+        Ok(Self {
+            text: read_list(&file)?,
+            link: std::fs::read_link(&file).ok(),
+            file,
+        })
+    }
+
+    /// Puts the list back if it changed: the link if it was one (its
+    /// target is untouched), else the bytes, or no file if there was none.
+    fn restore(&self) -> std::io::Result<()> {
+        let now_link = std::fs::read_link(&self.file).ok();
+        if now_link == self.link && read_list(&self.file)? == self.text {
+            return Ok(());
         }
-        match before {
-            Some(text) => oxilift_core::fsutil::write_atomic(file, text)?,
-            None => oxilift_core::fsutil::remove_file(file)?,
+        match (&self.link, &self.text) {
+            (Some(target), _) => relink(target, &self.file),
+            (None, Some(text)) => oxilift_core::fsutil::write_atomic(&self.file, text),
+            (None, None) => oxilift_core::fsutil::remove_file(&self.file),
         }
     }
-    Ok(())
+}
+
+/// Replaces `file` with a symlink to `target`, atomically.
+fn relink(target: &Path, file: &Path) -> std::io::Result<()> {
+    let temp = file.with_extension("oxilift-link");
+    oxilift_core::fsutil::remove_file(&temp)?;
+    std::os::unix::fs::symlink(target, &temp)?;
+    std::fs::rename(&temp, file)
+}
+
+/// Puts back the lists that changed; untouched ones are left as they are.
+fn restore(lists: &[Snapshot]) -> std::io::Result<()> {
+    lists.iter().try_for_each(Snapshot::restore)
 }
 
 /// Whether Oxilift opens AppImage files now. Blocking.
@@ -332,25 +362,24 @@ pub(super) fn check_row(ctx: &std::rc::Rc<Ctx>) -> (String, gtk::Box) {
     (title, row)
 }
 
-/// An update source with what may be a credential left out. From the
-/// first field that looks like a URL, the rest of the source is taken as
-/// one URL (it may itself contain `|`): its query, fragment and user info
-/// are hidden, or all of it if it doesn't parse.
+/// An update source with what may be a credential left out. GitHub
+/// sources (owner, repo, tag, file pattern) are shown as they are; in any
+/// other, everything after the type is taken as one URL (it may contain
+/// `|`) with its query, fragment and user info hidden, or all of it if it
+/// doesn't parse.
 fn redact_source(source: &str) -> String {
-    let fields: Vec<&str> = source.split('|').collect();
-    let url_like = |f: &&str| f.contains("://") || f.contains(['?', '#', '@']);
-    let Some(start) = fields.iter().position(url_like) else {
-        return source.to_owned();
-    };
-    let mut shown: Vec<String> = fields[..start].iter().map(|f| (*f).to_owned()).collect();
-    shown.push(redact_url(&fields[start..].join("|")));
-    shown.join("|")
+    const GITHUB: [&str; 3] = ["github", "gh-releases-zsync", "gh-releases-direct"];
+    match source.split_once('|') {
+        Some((kind, _)) if GITHUB.contains(&kind) => source.to_owned(),
+        Some((kind, rest)) => format!("{kind}|{}", redact_url(rest)),
+        None => redact_url(source),
+    }
 }
 
 fn redact_url(text: &str) -> String {
     match reqwest::Url::parse(text) {
         Ok(url) if url.has_host() => without_secrets(url),
-        _ => "(unreadable URL, hidden)".to_owned(),
+        _ => "(unreadable, hidden)".to_owned(),
     }
 }
 
@@ -444,7 +473,7 @@ mod tests {
             "zsync|updates.example/app.zsync?token=secret",
             "zsync|updates.example/app.zsync?token=id|secret",
         ] {
-            assert_eq!(redact_source(malformed), "zsync|(unreadable URL, hidden)");
+            assert_eq!(redact_source(malformed), "zsync|(unreadable, hidden)");
         }
         assert_eq!(
             redact_source("zsync|https://example.com/a?token=id|secret"),
@@ -454,6 +483,11 @@ mod tests {
             redact_source("zsync|https://tokenprefix|rest@example.org/a"),
             "zsync|https://example.org/a (parts hidden)"
         );
+        assert_eq!(
+            redact_source("zsync|//tokenprefix|rest@example.org/a"),
+            "zsync|(unreadable, hidden)"
+        );
+        assert_eq!(redact_source("invalid"), "(unreadable, hidden)");
         let plain = "gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync";
         assert_eq!(redact_source(plain), plain);
     }

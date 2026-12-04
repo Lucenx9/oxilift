@@ -35,11 +35,12 @@ impl RemovalItem {
     /// Deletes the item; returns the bytes freed. A folder found where a
     /// file was isn't ours: it is left alone (and if one appears after
     /// this look, removing the file just fails).
-    pub(super) fn remove(&self) -> std::io::Result<u64> {
+    /// `keep`: unticked items, which a folder being removed may hold.
+    pub(super) fn remove(&self, keep: &[&std::path::Path]) -> std::io::Result<u64> {
         if self.folder && self.kind == RemovalKind::UserData {
             fsutil::remove_path(&self.path)?;
         } else if self.folder {
-            fsutil::remove_flat_dir(&self.path)?;
+            fsutil::remove_flat_dir(&self.path, keep)?;
         } else if is_folder(&self.path) {
             tracing::warn!("left {} alone: it is a folder", self.path.display());
             return Ok(0);
@@ -66,11 +67,16 @@ impl RemovalPlan {
         let meta_dir = paths.app_meta_dir(&app.id);
         let versions_dir = paths.versions_dir(&app.id);
         let item = |kind, path: PathBuf, selected, required| {
-            let folder = kind == RemovalKind::UserData || path == meta_dir || path == versions_dir;
+            let flat = path == meta_dir || path == versions_dir;
+            let folder = kind == RemovalKind::UserData || flat;
             RemovalItem {
                 kind,
-                // A folder where a file should be is skipped: it frees nothing.
-                size: if folder || !is_folder(&path) {
+                // Sized as removal treats it: Oxilift's folders lose only
+                // their files, and a folder where a file should be is
+                // skipped.
+                size: if flat {
+                    fsutil::flat_size(&path)
+                } else if folder || !is_folder(&path) {
                     fsutil::disk_usage(&path)
                 } else {
                     0
@@ -97,7 +103,8 @@ impl RemovalPlan {
             let listed: u64 = app
                 .versions
                 .iter()
-                .filter(|v| v.path.starts_with(&versions_dir))
+                .filter(|v| v.path.parent() == Some(versions_dir.as_path()))
+                .filter(|v| !is_folder(&v.path))
                 .map(|v| fsutil::disk_usage(&v.path))
                 .sum();
             let mut dir = item(RemovalKind::OldVersion, versions_dir.clone(), true, false);
@@ -109,7 +116,6 @@ impl RemovalPlan {
                 .into_iter()
                 .map(|p| item(RemovalKind::UserData, p, select_user_data, false)),
         );
-        protect_folders(&mut items);
         Self {
             id: app.id.clone(),
             sha256: app.sha256.clone(),
@@ -165,23 +171,6 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> Vec<PathBuf> {
     dirs.sort();
     dirs.dedup();
     dirs
-}
-
-/// A folder holding a folder found where a file should be (e.g. a kept
-/// version replaced by a folder) stays after removal: count it as freeing
-/// nothing.
-fn protect_folders(items: &mut [RemovalItem]) {
-    let skipped: Vec<PathBuf> = items
-        .iter()
-        .filter(|i| !i.folder && is_folder(&i.path))
-        .map(|i| i.path.clone())
-        .collect();
-    for item in items
-        .iter_mut()
-        .filter(|i| i.folder && skipped.iter().any(|s| s.starts_with(&i.path)))
-    {
-        item.size = 0;
-    }
 }
 
 /// A real folder (not a link to one: links are removed as files).

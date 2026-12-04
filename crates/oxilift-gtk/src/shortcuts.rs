@@ -1,6 +1,7 @@
 //! Keyboard shortcuts window (Ctrl+?), from the accelerators in `app.rs`.
 
 use crate::i18n::gettext;
+use gtk::prelude::*;
 
 /// (group, [(title, accelerator)])
 fn groups() -> Vec<(String, Vec<(String, &'static str)>)> {
@@ -53,5 +54,17 @@ pub fn window() -> gtk::ShortcutsWindow {
         .property("modal", true)
         .build();
     window.add_section(&section);
+    // It isn't one of the app's windows, so app shortcuts don't reach it.
+    let quit = gtk::ShortcutController::new();
+    quit.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("<Control>q"),
+        Some(gtk::CallbackAction::new(|_, _| {
+            if let Some(app) = gtk::gio::Application::default() {
+                app.quit();
+            }
+            gtk::glib::Propagation::Stop
+        })),
+    ));
+    window.add_controller(quit);
     window
 }

@@ -591,6 +591,36 @@ fn removal_keeps_the_versions_folder_holding_a_folder_put_there() {
 }
 
 #[test]
+fn removal_keeps_unticked_versions_and_never_follows_a_linked_folder() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let rec = lib
+        .install(&new, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let kept = rec.versions[0].path.clone();
+    // The metadata folder is now a link to someone else's files.
+    let elsewhere = env.downloads.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("theirs"), b"x").unwrap();
+    let meta = env.paths.app_meta_dir(&rec.id);
+    std::fs::remove_dir_all(&meta).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &meta).unwrap();
+    let mut plan = lib.removal_plan(&rec.id, false).unwrap();
+    plan.set_selected(&kept, false);
+    lib.remove(&plan).unwrap();
+    assert!(kept.exists(), "the unticked version was kept");
+    assert!(
+        elsewhere.join("theirs").exists(),
+        "the link wasn't followed"
+    );
+    assert!(meta.symlink_metadata().is_err(), "the link itself went");
+}
+
+#[test]
 fn a_removal_plan_is_stale_after_an_update() {
     let env = env();
     let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");

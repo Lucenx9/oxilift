@@ -227,3 +227,11 @@ From an external review of the import flow (15 findings), all fixed:
 - A failed enable restores only the lists that changed, so untouched lists (symlinks included) stay as they are; if a list can't be read beforehand, nothing is changed.
 - The report takes everything from the first URL-like field to the end as one URL, so a credential containing `|` can't leave part of itself in a separate field (test).
 - At shutdown the windows are hidden (and the display synced) before the config write, so quitting never waits with a window on screen, even with a dialog open; Ctrl+Q is a plain quit again.
+
+**Sixth review** (6 findings; all addressed)
+- If Oxilift's metadata or versions folder has become a link (or a file), removal removes that link and never follows it (test).
+- Clearing Oxilift's own folders keeps items unticked in the plan, so a kept version unticked on its own survives (test).
+- Those folders are sized as removal treats them (their files only), so a subfolder left behind isn't counted as freed.
+- A failed handler enable puts a symlinked MIME list back as the same link (GIO replaces a link it writes through with a file).
+- The report shows GitHub sources (owner, repo, tag, pattern) as they are and treats everything after the type of any other source as one URL, so no fragment of a credential is shown whatever it contains (tests, including a scheme-relative URL).
+- Ctrl+Q also works from the Keyboard Shortcuts window, which isn't one of the app's windows. Not verified in the running app: the window didn't open under Xvfb.
