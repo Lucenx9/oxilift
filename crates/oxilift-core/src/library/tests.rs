@@ -826,6 +826,67 @@ fn reopening_reconciles_an_interrupted_removal() {
 }
 
 #[test]
+fn uninstall_restores_integration_if_it_cannot_delete_the_active_image() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let info = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let record = lib
+        .install(&info, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let plan = lib.removal_plan(&record.id, false).unwrap();
+    let dir = record.path.parent().unwrap();
+    let metadata = dir.metadata().unwrap();
+    if metadata.uid() == 0 {
+        return;
+    }
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let error = lib.remove(&plan).unwrap_err();
+    std::fs::set_permissions(dir, metadata.permissions()).unwrap();
+
+    assert!(matches!(error, LibraryError::Io { context, source }
+        if context.contains(&record.path.display().to_string())
+            && source.kind() == std::io::ErrorKind::PermissionDenied));
+    assert!(
+        record.path.is_file() && env.paths.desktop_file(&record.id).is_file(),
+        "the image and menu entry survive a failed removal"
+    );
+    assert_eq!(
+        env.paths.launcher(&record.id).read_link().unwrap(),
+        record.path
+    );
+}
+
+#[test]
+fn failed_startup_recovery_leaves_the_removal_pending_for_retry() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let info = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let record = lib
+        .install(&info, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    lib.apps[0].removing = true;
+    lib.save().unwrap();
+    let applications = env.paths.applications_dir();
+    let desktop = env.paths.desktop_file(&record.id);
+    std::fs::remove_file(&desktop).unwrap();
+    std::fs::rename(&applications, env.downloads.join("blocked-applications")).unwrap();
+    std::fs::write(&applications, b"cannot create desktop entry here").unwrap();
+
+    let blocked = Library::open(env.paths.clone()).unwrap();
+    assert!(blocked.get(&record.id).unwrap().removing);
+    drop(blocked);
+    std::fs::remove_file(applications).unwrap();
+
+    let recovered = Library::open(env.paths.clone()).unwrap();
+    assert_eq!(recovered.get(&record.id), Some(&record));
+    assert!(desktop.is_file());
+}
+
+#[test]
 fn failed_removal_write_preserves_the_installation_and_its_record() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();

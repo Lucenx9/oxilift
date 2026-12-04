@@ -263,8 +263,14 @@ fn skip_env_flags(mut args: &str) -> &str {
         let (arg, rest) = split_arg(args);
         let arg = arg.trim_matches('"');
         args = match arg {
-            "--" => return rest,
-            "-" | "-i" | "--ignore-environment" => rest,
+            "--" => {
+                return match split_arg(rest) {
+                    ("-" | "\"-\"", after_dash) => after_dash,
+                    _ => rest,
+                };
+            }
+            "-" => return rest,
+            "-i" | "--ignore-environment" => rest,
             "-u" | "--unset" | "-C" | "--chdir" => split_arg(rest).1,
             _ if ["-u", "-C", "--unset=", "--chdir="]
                 .iter()
@@ -435,6 +441,14 @@ mod tests {
                 &LaunchOptions::default()
             ),
             r#"/usr/bin/env -uFOO "APP.SETTING=1" /test/launcher %F"#
+        );
+        assert_eq!(
+            rewrite_exec(
+                "env -- - FIXTURE=1 /bin/echo marker",
+                launcher,
+                &LaunchOptions::default()
+            ),
+            "env -- - FIXTURE=1 /test/launcher marker"
         );
     }
 

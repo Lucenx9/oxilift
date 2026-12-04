@@ -334,8 +334,9 @@ as one label with the target version in bold.
 ## D43 — Record pending removal before deleting files
 
 Removal saves the record as pending before deleting anything. The current
-AppImage is deleted last. If Oxilift is interrupted, it restores the
-record and desktop integration when the image is still present. A recorded
+AppImage is deleted last. If removal fails or Oxilift is interrupted, it
+restores desktop integration when the image is still present. If recovery
+fails, the record stays pending for the next startup. A recorded
 older version is eligible for deletion only while its SHA-256 matches.
 The versions directory is removed only when empty, so unrecorded files
 stay in place.

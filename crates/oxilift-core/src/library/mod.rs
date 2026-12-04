@@ -221,20 +221,24 @@ impl Library {
         if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
             return Err(LibraryError::Changed(app.name.clone()));
         }
-        self.apps[idx].removing = true;
+        let was_removing = std::mem::replace(&mut self.apps[idx].removing, true);
         if let Err(error) = self.save() {
-            self.apps[idx].removing = false;
+            self.apps[idx].removing = was_removing;
             return Err(error);
         }
-        let result = remove_files(plan, &self.apps[idx]);
-        if result.is_ok() {
-            self.apps.remove(idx);
-        } else {
-            self.apps[idx].removing = false;
-        }
+        let freed = match remove_files(plan, &self.apps[idx]) {
+            Ok(freed) => freed,
+            Err(error) => {
+                if let Err(recovery) = self.recover_removals() {
+                    tracing::warn!(%recovery, app_id = %plan.id, "could not save removal recovery");
+                }
+                return Err(error);
+            }
+        };
+        self.apps.remove(idx);
         self.save()?;
         integration::refresh_caches(&self.paths);
-        result
+        Ok(freed)
     }
 
     fn recover_removals(&mut self) -> Result<()> {
@@ -273,7 +277,7 @@ impl Library {
 }
 
 fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
-    if !std::mem::take(&mut app.removing) {
+    if !app.removing {
         return true;
     }
     if app
@@ -283,8 +287,11 @@ fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
     {
         return false;
     }
-    if let Err(error) = restore_desktop(paths, app) {
-        tracing::warn!(%error, app_id = %app.id, "could not restore integration after interrupted removal");
+    match restore_desktop(paths, app) {
+        Ok(()) => app.removing = false,
+        Err(error) => {
+            tracing::warn!(%error, app_id = %app.id, "could not restore integration after interrupted removal")
+        }
     }
     true
 }
