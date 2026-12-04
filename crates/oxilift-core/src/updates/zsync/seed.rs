@@ -34,33 +34,39 @@ pub(in crate::updates) fn reuse(
         .saturating_add(control.block_size as u64);
     while pos < length && !index.blocks.is_empty() {
         if pos >= checkpoint {
-            if cancelled() {
-                return Err(UpdateError::Cancelled);
-            }
+            check_cancelled(&cancelled)?;
             checkpoint = pos.saturating_add(32 * 1024);
         }
-        if let Some(matches) = index.find(control, &window, &mut hash_budget)? {
-            for (i, target) in matches.into_iter().enumerate() {
-                if i % 256 == 0 && cancelled() {
-                    return Err(UpdateError::Cancelled);
-                }
-                window.write(output, control.block(target))?;
-                found[target] = true;
-            }
-            pos = pos.saturating_add(control.block_size as u64);
-            if pos < length {
-                window.reset(&mut input, length - pos)?;
-            }
-        } else {
+        let Some(matches) = index.find(control, &window, &mut hash_budget)? else {
             let mut incoming = [0];
             if length - pos > control.block_size as u64 {
                 input.read_exact(&mut incoming)?;
             }
             window.slide(incoming[0]);
             pos += 1;
+            continue;
+        };
+        for (i, target) in matches.into_iter().enumerate() {
+            if i % 256 == 0 {
+                check_cancelled(&cancelled)?;
+            }
+            window.write(output, control.block(target))?;
+            found[target] = true;
+        }
+        pos = pos.saturating_add(control.block_size as u64);
+        if pos < length {
+            window.reset(&mut input, length - pos)?;
         }
     }
     Ok(missing_ranges(control, &found))
+}
+
+fn check_cancelled(cancelled: impl Fn() -> bool) -> Result<(), UpdateError> {
+    if cancelled() {
+        Err(UpdateError::Cancelled)
+    } else {
+        Ok(())
+    }
 }
 
 fn missing_ranges(control: &Control, found: &[bool]) -> Reused {

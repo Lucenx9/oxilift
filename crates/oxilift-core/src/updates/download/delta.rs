@@ -29,8 +29,8 @@ pub(super) async fn download(
             actual: control.length,
         });
     }
-    let (temp, dir) = temporary_file(dir)?;
-    let output = temp.reopen()?;
+    let temp = temporary_file(dir)?;
+    let output = temp.file.reopen()?;
     let seed = seed.to_owned();
     let cancelled = transfer.job.cancellation_check();
     let scan = tokio::task::spawn_blocking(move || {
@@ -56,9 +56,7 @@ pub(super) async fn download(
     output.sync_all().await?;
     drop(output);
     transfer.job.ready(JobState::Verifying).await?;
-    Verified::new(
-        temp,
-        dir,
+    temp.persist(
         &transfer.available.url,
         sha256,
         transfer

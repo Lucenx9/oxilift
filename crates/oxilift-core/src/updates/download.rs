@@ -69,8 +69,8 @@ async fn full(
     control_checksum: Option<&Checksum>,
 ) -> Result<Verified, UpdateError> {
     transfer.job.ready(JobState::Downloading).await?;
-    let (temp, dir) = temporary_file(dir)?;
-    let mut file = tokio::fs::File::from_std(temp.reopen()?);
+    let temp = temporary_file(dir)?;
+    let mut file = tokio::fs::File::from_std(temp.file.reopen()?);
     let response = transfer.client.get(&transfer.available.url)?.send();
     let mut response = transfer
         .job
@@ -104,9 +104,7 @@ async fn full(
     file.sync_all().await?;
     drop(file);
     transfer.job.ready(JobState::Verifying).await?;
-    Verified::new(
-        temp,
-        dir,
+    temp.persist(
         &transfer.available.url,
         hex::encode(sha256.finalize()),
         transfer
@@ -154,12 +152,45 @@ fn private_tempdir(parent: &Path, prefix: &str) -> io::Result<tempfile::TempDir>
         .tempdir_in(parent)
 }
 
-pub(super) fn temporary_file(
-    dir: &Path,
-) -> io::Result<(tempfile::NamedTempFile, tempfile::TempDir)> {
+fn temporary_file(dir: &Path) -> io::Result<TransferFile> {
     let prefix = format!("{TRANSFER_PREFIX}{}-", std::process::id());
     let dir = private_tempdir(dir, &prefix)?;
-    Ok((tempfile::NamedTempFile::new_in(dir.path())?, dir))
+    let file = tempfile::NamedTempFile::new_in(dir.path())?;
+    Ok(TransferFile { file, dir })
+}
+
+struct TransferFile {
+    file: tempfile::NamedTempFile,
+    dir: tempfile::TempDir,
+}
+
+impl TransferFile {
+    fn persist(
+        self,
+        url: &str,
+        sha256: String,
+        checksum: Option<Checksum>,
+    ) -> Result<Verified, UpdateError> {
+        let url = Url::parse(url).ok();
+        let name = url
+            .as_ref()
+            .and_then(|u| u.path_segments()?.next_back())
+            .filter(|name| {
+                name.rsplit_once('.').is_some_and(|(stem, ext)| {
+                    !stem.is_empty() && ext.eq_ignore_ascii_case("appimage")
+                })
+            })
+            .unwrap_or("app.AppImage");
+        let path = self.dir.path().join(name);
+        self.file.persist(&path).map_err(|error| error.error)?;
+        Ok(Verified {
+            path,
+            dir: Some(self.dir),
+            staged: false,
+            sha256,
+            checksum,
+        })
+    }
 }
 
 pub(super) struct Verified {
@@ -171,34 +202,6 @@ pub(super) struct Verified {
 }
 
 impl Verified {
-    pub fn new(
-        temp: tempfile::NamedTempFile,
-        dir: tempfile::TempDir,
-        url: &str,
-        sha256: String,
-        checksum: Option<Checksum>,
-    ) -> Result<Self, UpdateError> {
-        let url = Url::parse(url).ok();
-        let name = url
-            .as_ref()
-            .and_then(|u| u.path_segments()?.next_back())
-            .filter(|name| {
-                name.rsplit_once('.').is_some_and(|(stem, ext)| {
-                    !stem.is_empty() && ext.eq_ignore_ascii_case("appimage")
-                })
-            })
-            .unwrap_or("app.AppImage");
-        let path = dir.path().join(name);
-        temp.persist(&path).map_err(|error| error.error)?;
-        Ok(Self {
-            path,
-            dir: Some(dir),
-            staged: false,
-            sha256,
-            checksum,
-        })
-    }
-
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -334,12 +337,19 @@ impl Meter {
     fn check_length(&self, finished: bool) -> Result<(), UpdateError> {
         let actual = self.downloaded + self.delta_saved;
         check_image_size(actual)?;
-        if let Some(expected) = self.total {
-            if actual > expected || (finished && actual != expected) {
-                return Err(UpdateError::SizeMismatch { expected, actual });
-            }
+        let Some(expected) = self.total else {
+            return Ok(());
+        };
+        let valid = if finished {
+            actual == expected
+        } else {
+            actual <= expected
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(UpdateError::SizeMismatch { expected, actual })
         }
-        Ok(())
     }
 
     fn finish(&mut self, job: &Job) -> Result<(), UpdateError> {

@@ -1,4 +1,4 @@
-use sha1::Sha1;
+use sha1::{Digest, Sha1};
 
 use super::*;
 

@@ -134,6 +134,28 @@ struct Control {
     approval: Approval,
 }
 
+impl Control {
+    fn needs_approval(self, policy: UpdatePolicy) -> bool {
+        policy != UpdatePolicy::Automatic && self.approval != Approval::Granted
+    }
+
+    fn wait_for_approval(&mut self) -> bool {
+        if self.approval != Approval::Pending {
+            return false;
+        }
+        self.approval = Approval::Waiting;
+        true
+    }
+
+    fn begin_applying(&mut self, policy: UpdatePolicy) -> bool {
+        if self.activity != Activity::Active || self.needs_approval(policy) {
+            return false;
+        }
+        self.activity = Activity::Applying;
+        true
+    }
+}
+
 enum Work {
     Download(Box<Available>),
     Recover(Box<staged::Pending>),
@@ -517,14 +539,8 @@ impl Inner {
             return retry_unless_cancelled(pending, flags.activity);
         }
         require_sha256(cfg.require_checksum, pending.image.checksum.as_ref())?;
-        if cfg.policy != UpdatePolicy::Automatic && flags.approval != Approval::Granted {
-            control.send_if_modified(|flags| {
-                if flags.approval != Approval::Pending {
-                    return false;
-                }
-                flags.approval = Approval::Waiting;
-                true
-            });
+        if flags.needs_approval(cfg.policy) {
+            control.send_if_modified(Control::wait_for_approval);
             pending.stage(&self.paths, entry, false)?;
             return Ok(Some((pending, JobState::AwaitingApproval)));
         }
@@ -538,15 +554,7 @@ impl Inner {
         }
         let cfg = lock(&self.config);
         require_sha256(cfg.require_checksum, pending.image.checksum.as_ref())?;
-        if !control.send_if_modified(|state| {
-            if state.activity != Activity::Active
-                || (cfg.policy != UpdatePolicy::Automatic && state.approval != Approval::Granted)
-            {
-                return false;
-            }
-            state.activity = Activity::Applying;
-            true
-        }) {
+        if !control.send_if_modified(|state| state.begin_applying(cfg.policy)) {
             return retry_unless_cancelled(pending, control.borrow().activity);
         }
         let keep_versions = cfg.keep_versions;

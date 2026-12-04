@@ -26,6 +26,30 @@ pub(super) struct Record {
     checksum: Option<Checksum>,
 }
 
+impl Record {
+    fn validate(&self) -> io::Result<()> {
+        if !valid_image_filename(Path::new(&self.filename)) {
+            return Err(invalid_record());
+        }
+        if valid_hash(&self.sha256, 64).is_none() {
+            return Err(invalid_record());
+        }
+        let consistent_checksum = match &self.checksum {
+            Some(Checksum::Sha256(hash)) => hash.eq_ignore_ascii_case(&self.sha256),
+            Some(Checksum::Sha1(hash)) => valid_hash(hash, 40).is_some(),
+            None => true,
+        };
+        consistent_checksum.then_some(()).ok_or_else(invalid_record)
+    }
+}
+
+fn valid_image_filename(path: &Path) -> bool {
+    matches!(path.components().next(), Some(Component::Normal(name)) if name == path.as_os_str())
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("AppImage"))
+}
+
 #[derive(Debug)]
 pub(super) struct Pending {
     pub dir: PathBuf,
@@ -119,19 +143,7 @@ fn read_record(dir: &Path) -> io::Result<Record> {
         return Err(invalid_record());
     }
     let record: Record = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-    let filename = Path::new(&record.filename);
-    let safe_name = matches!(filename.components().next(), Some(Component::Normal(name)) if name == filename.as_os_str())
-        && filename
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("AppImage"));
-    let consistent_checksum = match &record.checksum {
-        Some(Checksum::Sha256(hash)) => hash.eq_ignore_ascii_case(&record.sha256),
-        Some(Checksum::Sha1(hash)) => valid_hash(hash, 40).is_some(),
-        None => true,
-    };
-    if !safe_name || valid_hash(&record.sha256, 64).is_none() || !consistent_checksum {
-        return Err(invalid_record());
-    }
+    record.validate()?;
     Ok(record)
 }
 
@@ -142,21 +154,29 @@ fn invalid_record() -> io::Error {
 fn remove_abandoned_transfers(paths: &Paths) {
     let transfers = download::transfers_dir(paths);
     if std::fs::symlink_metadata(&transfers).is_ok_and(|meta| meta.is_dir()) {
-        for entry in entries(&transfers) {
-            let name = entry.file_name();
-            let Some(suffix) = name
-                .to_str()
-                .and_then(|name| name.strip_prefix(TRANSFER_PREFIX))
-            else {
-                continue;
-            };
-            if !active_writer(suffix) {
-                remove(&entry.path());
-            }
+        remove_private_transfers(&transfers);
+    }
+    remove_legacy_transfers(&paths.apps_dir);
+}
+
+fn remove_private_transfers(transfers: &Path) {
+    for entry in entries(transfers) {
+        let name = entry.file_name();
+        let Some(suffix) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(TRANSFER_PREFIX))
+        else {
+            continue;
+        };
+        if !active_writer(suffix) {
+            remove(&entry.path());
         }
     }
+}
+
+fn remove_legacy_transfers(apps_dir: &Path) {
     // Older versions created transfers next to the installed images.
-    for entry in entries(&paths.apps_dir) {
+    for entry in entries(apps_dir) {
         let name = entry.file_name();
         let legacy = name
             .to_str()
