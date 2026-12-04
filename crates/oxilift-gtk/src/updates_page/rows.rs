@@ -198,10 +198,20 @@ fn controls(id: &str, pending: &Pending, center: &Rc<UpdateCenter>) -> Vec<gtk::
         ],
         Some(JobState::Staged) => vec![checked(pending)],
         Some(JobState::Installed) => vec![state(&gettext("Installed"), "ox-ok")],
-        Some(JobState::Failed(_)) => vec![
+        Some(JobState::Failed(failure)) => vec![
             state(&gettext("Failed"), "ox-error-text"),
-            text_button(&gettext("Retry"), UpdateCenter::update),
+            text_button(&retry_label(failure.reason), UpdateCenter::update),
         ],
+    }
+}
+
+/// Both look for the release again first; a failure that would repeat
+/// says so.
+fn retry_label(reason: oxilift_core::updates::FailureReason) -> String {
+    if reason.is_permanent() {
+        gettext("Check again")
+    } else {
+        gettext("Retry")
     }
 }
 
@@ -264,10 +274,7 @@ pub(super) fn in_app(entry: &Entry) -> gtk::Widget {
     let top = hbox(10);
     let sub = wrapped(&gettext("Updates itself from inside the app"));
     top.append(&lead(entry, &sub.upcast()));
-    let chip = label(
-        &gettext("Unavailable · in-app"),
-        &["ox-chip", "unavailable"],
-    );
+    let chip = label(&gettext("In-app"), &["ox-chip", "unavailable"]);
     chip.set_valign(gtk::Align::Center);
     top.append(&chip);
     row.append(&top);

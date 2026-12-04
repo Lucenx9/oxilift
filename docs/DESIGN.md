@@ -43,7 +43,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 ### 3. Updates (`Updates.dc.html`)
 - Header: last check time, **Check now**, **Update all (n)**.
 - *Available*: per-app current → new version, source, state. States: **Downloading** (progress, size, speed, ETA, pause) · **Queued** · **Verifying** · **Verified, waiting for app to quit** (with *Restart app*) · **Failed** · **Installed**.
-- *Not checked automatically*: **Unavailable · in-app** (app updates itself) and **Unknown** (no update info). For unknown apps, offer a detected match ("Use GitHub") or **Set source…**.
+- *Not checked automatically*: **In-app** (app updates itself) and **Unknown** (no update info). For unknown apps, offer a detected match ("Use GitHub") or **Set source…**.
 - Right pane: history (success/failure, version change, delta size, notes).
 
 ### 4. Import (`Import.dc.html`)

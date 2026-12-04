@@ -304,7 +304,9 @@ pub fn update_error_text(e: &oxilift_core::updates::UpdateError) -> String {
         E::SelfUpdating => gettext("This app updates itself."),
         E::UnknownSource => gettext("No supported update source."),
         E::NoAsset(pattern) => fill("The latest release has no file matching {}.", &[pattern]),
-        E::NoChecksum => gettext("The publisher lists no SHA-256 checksum."),
+        E::NoChecksum => {
+            gettext("The publisher lists no SHA-256 checksum, so the download can’t be verified.")
+        }
         E::ChecksumMismatch { .. } => {
             gettext("The download doesn’t match the publisher’s checksum; it was discarded.")
         }
@@ -314,6 +316,12 @@ pub fn update_error_text(e: &oxilift_core::updates::UpdateError) -> String {
             None => gettext("The server didn’t answer in time."),
         },
         E::Http(r) => match (r.status(), host(r)) {
+            // Unauthenticated API calls are limited to 60 an hour.
+            (Some(status), Some(h))
+                if h == "api.github.com" && matches!(status.as_u16(), 403 | 429) =>
+            {
+                gettext("GitHub’s hourly request limit was reached. Try again later.")
+            }
             (Some(status), Some(h)) => fill("{} answered {}.", &[&h, status.as_str()]),
             (None, Some(h)) => fill("Couldn’t reach {}.", &[&h]),
             _ => gettext("Couldn’t reach the server."),
@@ -329,7 +337,9 @@ pub fn update_error_text(e: &oxilift_core::updates::UpdateError) -> String {
 pub fn update_failure_text(reason: oxilift_core::updates::FailureReason) -> String {
     use oxilift_core::updates::FailureReason as F;
     match reason {
-        F::NoChecksum => gettext("The publisher lists no SHA-256 checksum."),
+        F::NoChecksum => {
+            gettext("The publisher lists no SHA-256 checksum, so the download can’t be verified.")
+        }
         F::ChecksumMismatch => {
             gettext("The download doesn’t match the publisher’s checksum; it was discarded.")
         }

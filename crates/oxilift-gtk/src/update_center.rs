@@ -56,10 +56,21 @@ pub struct Pending {
 impl Pending {
     fn is_idle(&self) -> bool {
         self.available.is_some()
-            && matches!(
-                self.job,
-                None | Some(JobState::Cancelled | JobState::Failed(_))
-            )
+            && match &self.job {
+                None | Some(JobState::Cancelled) => true,
+                Some(JobState::Failed(failure)) => !failure.reason.is_permanent(),
+                Some(_) => false,
+            }
+    }
+
+    /// Takes a check's find; a release that failed for good gets another
+    /// try only once the publisher changes it.
+    fn found(&mut self, available: Available) {
+        let changed = self.available.as_ref() != Some(&available);
+        if changed && matches!(&self.job, Some(JobState::Failed(f)) if f.reason.is_permanent()) {
+            self.job = None;
+        }
+        self.available = Some(available);
     }
 
     fn can_start_without_check(&mut self) -> bool {
@@ -595,7 +606,7 @@ fn merge(pending: &mut BTreeMap<String, Pending>, found: BTreeMap<String, Availa
     for (id, a) in found {
         let p = pending.entry(id).or_default();
         if !in_flight(p) {
-            p.available = Some(a);
+            p.found(a);
         }
     }
 }
@@ -704,6 +715,30 @@ mod tests {
         state.reconcile(std::iter::once(&app));
         assert!(state.idle().is_empty());
         assert!(state.failures.is_empty());
+    }
+
+    #[test]
+    fn checks_retry_a_permanent_failure_only_when_the_release_changes() {
+        let mut state = State::default();
+        let found = |update: Available| Found {
+            available: BTreeMap::from([("example".into(), update)]),
+            ..Found::default()
+        };
+        state.record(found(example_update()), 1, &HashSet::new());
+        state.pending.get_mut("example").unwrap().job = Some(JobState::Failed(UpdateFailure {
+            reason: FailureReason::NoChecksum,
+            detail: String::new(),
+        }));
+        assert!(state.idle().is_empty());
+        assert_eq!(state.actionable().count(), 0);
+
+        state.record(found(example_update()), 2, &HashSet::new());
+        assert!(state.idle().is_empty(), "same release: still fails");
+
+        let mut newer = example_update();
+        newer.new_version = Some("2.0".into());
+        state.record(found(newer), 3, &HashSet::new());
+        assert_eq!(state.idle(), ["example"]);
     }
 
     #[test]

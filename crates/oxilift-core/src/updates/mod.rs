@@ -30,6 +30,16 @@ pub enum FailureReason {
     Other,
 }
 
+impl FailureReason {
+    /// Trying the same release again gives the same result.
+    pub fn is_permanent(self) -> bool {
+        matches!(
+            self,
+            Self::NoChecksum | Self::ImageTooLarge | Self::WrongApp | Self::WrongArchitecture
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateFailure {
     pub reason: FailureReason,

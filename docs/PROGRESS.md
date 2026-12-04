@@ -298,3 +298,5 @@ From an external review of the import flow (15 findings), all fixed:
 - Rollback accepts a kept copy whose filename-derived ID gained the hash prefix, after its SHA-256 matches; the app keeps its ID and name.
 - Adding files after a finished import starts a fresh review instead of reopening the old result screen.
 - Keyboard focus starts on the selected sidebar page and follows it when a shortcut changes pages; a library reload keeps focus on the same folder. *Available* says *Checking…* during a check. Dragging a file reads its size asynchronously. The compact sort button's accessible name is *Sort*.
+- A failed update that would fail the same way again (no published checksum, wrong app or architecture, too large) offers *Check again* instead of *Retry*. *Update all* and automatic checks leave it alone until the publisher changes the release, so periodic checks no longer re-download it or add a failure to the history each time.
+- The in-app updater chip reads *In-app*. A missing checksum explains that the download can't be verified. GitHub's hourly API limit is named instead of showing *answered 403*. README screenshots were retaken from the current app.
