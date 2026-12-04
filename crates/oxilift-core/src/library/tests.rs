@@ -180,6 +180,12 @@ fn removal_plan_lists_everything_and_keeps_user_data_by_default() {
     let kinds = |k| plan.items.iter().filter(move |i| i.kind == k);
     assert_eq!(kinds(RemovalKind::AppImage).count(), 1);
     assert!(kinds(RemovalKind::OldVersion).count() >= 1);
+    let old_bytes: u64 = kinds(RemovalKind::OldVersion).map(|i| i.size).sum();
+    assert_eq!(
+        old_bytes,
+        crate::fsutil::disk_usage(&env.paths.versions_dir(id)),
+        "kept versions are counted once, not again with their folder"
+    );
     assert!(kinds(RemovalKind::Integration).any(|i| i.path == env.paths.desktop_file(id)));
     let data: Vec<_> = kinds(RemovalKind::UserData).collect();
     assert_eq!(data.len(), 1);

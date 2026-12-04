@@ -52,9 +52,18 @@ impl RemovalPlan {
                 .into_iter()
                 .map(|p| item(RemovalKind::Integration, p, true, true)),
         );
+        // The folder also holds the versions listed above: count only the rest.
         let versions_dir = paths.versions_dir(&app.id);
         if versions_dir.exists() {
-            items.push(item(RemovalKind::OldVersion, versions_dir, true, false));
+            let listed: u64 = app
+                .versions
+                .iter()
+                .filter(|v| v.path.starts_with(&versions_dir))
+                .map(|v| fsutil::disk_usage(&v.path))
+                .sum();
+            let mut dir = item(RemovalKind::OldVersion, versions_dir, true, false);
+            dir.size = dir.size.saturating_sub(listed);
+            items.push(dir);
         }
         items.extend(
             user_data_dirs(paths, app)
