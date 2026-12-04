@@ -1,0 +1,309 @@
+use super::*;
+use crate::desktop_entry::DesktopFile;
+use crate::testing::Fixture;
+
+struct Env {
+    _dir: tempfile::TempDir,
+    paths: Paths,
+    downloads: PathBuf,
+}
+
+fn env() -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::under(dir.path());
+    let downloads = dir.path().join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    Env {
+        _dir: dir,
+        paths,
+        downloads,
+    }
+}
+
+fn fixture(env: &Env, file: &str, version: &str) -> AppImageInfo {
+    let path = env.downloads.join(file);
+    Fixture::app("md.obsidian.Obsidian", "Obsidian", version)
+        .update_info("zsync|https://example.com/x.zsync")
+        .file("pad", version.as_bytes())
+        .write_to(&path)
+        .unwrap();
+    appimage::inspect(&path).unwrap()
+}
+
+#[test]
+fn install_moves_integrates_and_persists() {
+    let env = env();
+    let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let rec = lib
+        .install(&info, &InstallOptions::default())
+        .unwrap()
+        .clone();
+
+    assert_eq!(rec.path, env.paths.apps_dir.join("Obsidian-1.7.4.AppImage"));
+    assert!(!info.path.exists(), "moved, not copied");
+    assert_eq!(
+        std::fs::read_link(env.paths.launcher(&rec.id)).unwrap(),
+        rec.path
+    );
+
+    let desktop = std::fs::read_to_string(env.paths.desktop_file(&rec.id)).unwrap();
+    let d = DesktopFile::parse(&desktop);
+    let launcher = env.paths.launcher(&rec.id);
+    assert_eq!(
+        d.main("Exec"),
+        Some(format!("{} %U", launcher.display()).as_str())
+    );
+    assert_eq!(d.main("Icon"), Some("oxilift-md.obsidian.Obsidian"));
+    assert_eq!(d.main("MimeType"), Some("x-scheme-handler/obsidian;"));
+    assert_eq!(d.main("X-Oxilift-AppId"), Some("md.obsidian.Obsidian"));
+    assert!(env
+        .paths
+        .hicolor_dir()
+        .join("48x48/apps/oxilift-md.obsidian.Obsidian.png")
+        .exists());
+
+    let reopened = Library::open(env.paths.clone()).unwrap();
+    assert_eq!(reopened.apps(), lib.apps());
+}
+
+#[test]
+fn copy_mode_keeps_source() {
+    let env = env();
+    let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let opts = InstallOptions {
+        mode: InstallMode::Copy,
+        ..Default::default()
+    };
+    lib.install(&info, &opts).unwrap();
+    assert!(info.path.exists());
+}
+
+#[test]
+fn settings_change_reintegrates() {
+    let env = env();
+    let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(&info, &InstallOptions::default()).unwrap();
+    let id = "md.obsidian.Obsidian";
+
+    lib.update_settings(id, |s| {
+        s.integration.mime_handlers = false;
+        s.integration.add_to_path = true;
+        s.launch.env = vec![("GDK_SCALE".into(), "2".into())];
+        s.menu_name = Some("Notes".into());
+    })
+    .unwrap();
+    let d = DesktopFile::parse(&std::fs::read_to_string(env.paths.desktop_file(id)).unwrap());
+    assert_eq!(d.main("MimeType"), None);
+    assert_eq!(d.main("Name"), Some("Notes"));
+    assert!(d.main("Exec").unwrap().starts_with("env GDK_SCALE=2 "));
+    let link = env.paths.bin_dir.join("obsidian");
+    assert_eq!(std::fs::read_link(&link).unwrap(), env.paths.launcher(id));
+
+    lib.update_settings(id, |s| s.integration = Integration::NONE)
+        .unwrap();
+    assert!(!env.paths.desktop_file(id).exists());
+    assert!(link.symlink_metadata().is_err());
+    assert!(integration::artifacts(&env.paths, lib.get(id).unwrap())
+        .iter()
+        .all(|p| !p.starts_with(env.paths.hicolor_dir())));
+}
+
+#[test]
+fn update_keeps_previous_version_and_rollback_swaps() {
+    let env = env();
+    let id = "md.obsidian.Obsidian";
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let opts = InstallOptions {
+        keep_versions: 1,
+        ..Default::default()
+    };
+    lib.install(&fixture(&env, "Obsidian-1.7.3.AppImage", "1.7.3"), &opts)
+        .unwrap();
+    lib.update_settings(id, |s| s.integration.add_to_path = true)
+        .unwrap();
+    lib.install(&fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4"), &opts)
+        .unwrap();
+
+    let app = lib.get(id).unwrap().clone();
+    assert_eq!(app.version.as_deref(), Some("1.7.4"));
+    assert!(
+        app.settings.integration.add_to_path,
+        "settings survive updates"
+    );
+    assert_eq!(app.versions.len(), 1);
+    assert_eq!(app.versions[0].version.as_deref(), Some("1.7.3"));
+    assert!(app.versions[0].path.starts_with(env.paths.versions_dir(id)));
+    assert!(!env.paths.apps_dir.join("Obsidian-1.7.3.AppImage").exists());
+
+    // A third version prunes the oldest (keep 1).
+    let pruned = app.versions[0].path.clone();
+    lib.install(&fixture(&env, "Obsidian-1.7.5.AppImage", "1.7.5"), &opts)
+        .unwrap();
+    assert!(!pruned.exists());
+    let app = lib.get(id).unwrap().clone();
+    assert_eq!(app.versions[0].version.as_deref(), Some("1.7.4"));
+
+    lib.rollback(id, &app.versions[0].sha256, 1).unwrap();
+    let app = lib.get(id).unwrap();
+    assert_eq!(app.version.as_deref(), Some("1.7.4"));
+    assert_eq!(app.path, env.paths.apps_dir.join("Obsidian-1.7.4.AppImage"));
+    assert_eq!(app.versions[0].version.as_deref(), Some("1.7.5"));
+    assert_eq!(
+        std::fs::read_link(env.paths.launcher(id)).unwrap(),
+        app.path
+    );
+}
+
+#[test]
+fn removal_plan_lists_everything_and_keeps_user_data_by_default() {
+    let env = env();
+    let id = "md.obsidian.Obsidian";
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(
+        &fixture(&env, "Obsidian-1.7.3.AppImage", "1.7.3"),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    lib.install(
+        &fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4"),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    let vault = env.paths.config_home.join("obsidian");
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::write(vault.join("notes.md"), b"keep me").unwrap();
+
+    let plan = lib.removal_plan(id, false).unwrap();
+    let kinds = |k| plan.items.iter().filter(move |i| i.kind == k);
+    assert_eq!(kinds(RemovalKind::AppImage).count(), 1);
+    assert!(kinds(RemovalKind::OldVersion).count() >= 1);
+    assert!(kinds(RemovalKind::Integration).any(|i| i.path == env.paths.desktop_file(id)));
+    let data: Vec<_> = kinds(RemovalKind::UserData).collect();
+    assert_eq!(data.len(), 1);
+    assert!(!data[0].selected);
+    let expected: u64 = plan
+        .items
+        .iter()
+        .filter(|i| i.kind != RemovalKind::UserData)
+        .map(|i| i.size)
+        .sum();
+    assert_eq!(plan.total_selected(), expected);
+
+    let freed = lib.remove(&plan).unwrap();
+    assert_eq!(freed, expected);
+    assert!(lib.get(id).is_none());
+    assert!(vault.join("notes.md").exists(), "user data untouched");
+    assert!(!env.paths.desktop_file(id).exists());
+    assert!(!env.paths.versions_dir(id).exists());
+    assert!(std::fs::read_dir(&env.paths.apps_dir)
+        .unwrap()
+        .next()
+        .is_none());
+}
+
+#[test]
+fn ticking_user_data_deletes_it() {
+    let env = env();
+    let id = "md.obsidian.Obsidian";
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(
+        &fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4"),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    let data = env.paths.data_home.join("Obsidian");
+    std::fs::create_dir_all(&data).unwrap();
+    let mut plan = lib.removal_plan(id, false).unwrap();
+    plan.set_selected(&data.canonicalize().unwrap(), true);
+    lib.remove(&plan).unwrap();
+    assert!(!data.exists());
+}
+
+#[test]
+fn finds_unmanaged_and_adopts_in_place() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    std::fs::create_dir_all(&env.paths.apps_dir).unwrap();
+    let loose = env.paths.apps_dir.join("Loose.AppImage");
+    Fixture::app("org.example.Loose", "Loose", "1.0")
+        .write_to(&loose)
+        .unwrap();
+    std::fs::write(env.downloads.join("notes.txt"), b"x").unwrap();
+    let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+
+    let found = lib.find_unmanaged(std::slice::from_ref(&env.downloads));
+    assert_eq!(found, vec![loose.clone(), info.path.clone()]);
+
+    let loose_info = appimage::inspect(&loose).unwrap();
+    let opts = InstallOptions {
+        mode: InstallMode::InPlace,
+        ..Default::default()
+    };
+    lib.install(&loose_info, &opts).unwrap();
+    assert_eq!(lib.get("org.example.Loose").unwrap().path, loose);
+    assert_eq!(
+        lib.find_unmanaged(std::slice::from_ref(&env.downloads)),
+        vec![info.path]
+    );
+}
+
+#[test]
+fn name_collisions_get_a_suffix() {
+    let env = env();
+    std::fs::create_dir_all(&env.paths.apps_dir).unwrap();
+    std::fs::write(
+        env.paths.apps_dir.join("Obsidian-1.7.4.AppImage"),
+        b"someone else's",
+    )
+    .unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let rec = lib
+        .install(
+            &fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4"),
+            &InstallOptions::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        rec.path,
+        env.paths.apps_dir.join("Obsidian-1.7.4 (2).AppImage")
+    );
+}
+
+#[test]
+fn path_link_never_clobbers_foreign_files() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(
+        &fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4"),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(&env.paths.bin_dir).unwrap();
+    std::fs::write(env.paths.bin_dir.join("obsidian"), b"#!/bin/sh\n").unwrap();
+    let err = lib.update_settings("md.obsidian.Obsidian", |s| s.integration.add_to_path = true);
+    assert!(matches!(err, Err(LibraryError::Io { .. })));
+    assert!(
+        !lib.get("md.obsidian.Obsidian")
+            .unwrap()
+            .settings
+            .integration
+            .add_to_path
+    );
+    assert_eq!(
+        std::fs::read(env.paths.bin_dir.join("obsidian")).unwrap(),
+        b"#!/bin/sh\n"
+    );
+}
+
+#[test]
+fn corrupt_library_is_reported() {
+    let env = env();
+    crate::fsutil::write_atomic(&env.paths.library_file(), b"{nope").unwrap();
+    assert!(matches!(
+        Library::open(env.paths.clone()),
+        Err(LibraryError::Corrupt { .. })
+    ));
+}

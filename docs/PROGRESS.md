@@ -10,3 +10,14 @@
 **Stubbed / limits**
 - Type 1 payloads are not read (see D2).
 - glibc requirement is heuristic (D3).
+
+## Milestone 2 — Library + integration ✅
+**Works** (all covered by tests against a temp `$HOME`)
+- `paths` (XDG), `config` (`config.toml` with defaults for every setting in `Settings.dc.html`, atomic save).
+- `Library`: persistence, install (move / copy / adopt in place), install-as-update when the app id exists (previous file kept for rollback, pruned to *N* versions), rollback, per-app settings (`update_settings`), `find_unmanaged` over the apps folder + watched folders, `mark_launched`.
+- `integration`: `oxilift-<id>.desktop` with `Exec` through the stable launcher link (launch args/env included, field codes kept), icon into hicolor (nearest standard size or scalable), MIME/URL handlers on/off, optional `~/.local/bin` link that never overwrites foreign files, cache refresh when tools exist.
+- Removal: `removal_plan` lists every path with sizes (AppImage, kept versions, integration files, launcher, metadata, user-data candidates unticked by default) and `remove` deletes exactly the selection and reports bytes freed.
+- `launcher`: detached launch with args/env; running detection through `/proc/*/exe` and `APPIMAGE=`; refusing to replace/remove a running app.
+
+**Known issues**
+- User-data detection is a name heuristic (D9).

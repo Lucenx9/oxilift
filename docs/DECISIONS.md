@@ -34,3 +34,31 @@ out of scope; the UI says "signature present", never "signature valid".
 The `.desktop` reader/writer is a key/value API (`get(group, key)`,
 `set(group, key, value)`); string arguments are its domain, and wrapping them in
 newtypes would add ceremony without catching real bugs.
+
+## D7 — Installed layout
+- Current AppImage: `<apps dir>/<original file name>` (default `~/Applications`).
+- Stable launcher: `~/.local/share/oxilift/bin/<app-id>` → current AppImage. Menu
+  entries and PATH links point here, so updates/rollbacks only re-point one symlink.
+- Kept versions: `~/.local/share/oxilift/versions/<app-id>/<sha12>-<file name>`.
+- Saved `.desktop` template + icon: `~/.local/share/oxilift/apps/<app-id>/`, so
+  integration can be re-applied without re-reading the AppImage.
+- Library: `~/.local/share/oxilift/library.json` (JSON, atomic writes).
+
+## D8 — Library is the only writer
+`Library` methods do the filesystem work, re-apply integration and save before
+returning; integration is idempotent (`integration::apply` converges to the switches).
+`Library::install` refuses to replace a running app (`LibraryError::Running`); the
+updates module stages instead.
+
+## D9 — User-data detection is heuristic and opt-in
+The removal plan lists existing `~/.config|.local/share|.cache/<name|id>` and
+`~/.<name>` folders, unticked unless *Remove app data* is enabled in Settings.
+
+## D10 — Icon cache refresh
+`update-desktop-database` runs when present. `gtk-update-icon-cache` runs only if
+the user's hicolor folder has an `index.theme`; creating a cache without one can hide
+icons other tools install later.
+
+## D11 — CodeScene in tests
+"Large assertion blocks" in scenario tests are accepted: each test checks one
+end-to-end outcome whose facts belong together.

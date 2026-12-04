@@ -5,7 +5,13 @@
 //! `async` on tokio.
 
 pub mod appimage;
+pub mod config;
 pub mod desktop_entry;
+mod fsutil;
+pub mod integration;
+pub mod launcher;
+pub mod library;
+pub mod paths;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
