@@ -116,6 +116,7 @@ mod tests {
             sha256: "ab".repeat(32),
             compression: Some("zstd".into()),
             app_id: "a".into(),
+            declared_id: None,
             name: "A".into(),
             version: None,
             summary: None,

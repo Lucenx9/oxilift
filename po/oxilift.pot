@@ -707,6 +707,22 @@ msgid "Use the app’s default name"
 msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/review.rs
+msgid "Keep both applications?"
+msgstr ""
+
+#: crates/oxilift-gtk/src/import_page/review.rs
+msgid "{} uses the same identifier as the installed app {}. You can install it separately or replace the installed app."
+msgstr ""
+
+#: crates/oxilift-gtk/src/import_page/review.rs
+msgid "Replace installed app"
+msgstr ""
+
+#: crates/oxilift-gtk/src/import_page/review.rs
+msgid "Keep both"
+msgstr ""
+
+#: crates/oxilift-gtk/src/import_page/review.rs
 msgid "Register desktop entry (hidden from app menu)"
 msgstr ""
 

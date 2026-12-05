@@ -292,7 +292,11 @@ impl Backend {
         let apps_dir = self.apps_dir();
         blocking(move || -> Result<Inspected> {
             let info = appimage::inspect(&path)?;
-            let existing = lock(&library).get(&info.app_id).cloned();
+            let (existing, ambiguous) = {
+                let library = lock(&library);
+                let (app, ambiguous) = library.import_match(&info);
+                (app.cloned(), ambiguous)
+            };
             let existing_file_present = existing.as_ref().is_some_and(|app| app.path.is_file());
             let icon = info.icon.as_ref().and_then(|i| {
                 gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from(i.bytes.as_slice())).ok()
@@ -302,6 +306,7 @@ impl Backend {
                 info,
                 existing,
                 existing_file_present,
+                ambiguous,
                 host: Host::current(),
                 free: free_space(&apps_dir),
                 destination: apps_dir,
@@ -429,6 +434,7 @@ pub struct Inspected {
     pub info: appimage::AppImageInfo,
     pub existing: Option<AppRecord>,
     pub existing_file_present: bool,
+    pub ambiguous: bool,
     pub host: Host,
     /// Free bytes where the app would be installed.
     pub free: Option<u64>,
