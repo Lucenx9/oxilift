@@ -326,6 +326,12 @@ button.ox-back .ox-title { font-size: 1.05rem; }
 .ox-about-name { font-size: 0.9rem; font-weight: 500; }
 .ox-settings-main { padding: 16px 28px; }
 flowbox.ox-settings-grid > flowboxchild { padding: 0; }
+/* Section wrappers only position the panels. The controls provide pointer feedback. */
+flowbox.ox-settings-grid > flowboxchild:hover,
+flowbox.ox-settings-grid > flowboxchild:active {
+  background-color: transparent;
+  box-shadow: none;
+}
 .ox-set-row { min-height: 46px; padding: 6px 14px; }
 .ox-set-row + .ox-set-row { border-top: 1px solid alpha(@ox_border, 0.7); }
 .ox-set-desc { font-size: 0.9rem; color: @ox_text_muted; }
