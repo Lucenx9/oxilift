@@ -104,12 +104,20 @@ pub fn remove_path(path: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn open_regular(path: &Path) -> io::Result<std::fs::File> {
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    open_regular_with(path, OFlags::NOFOLLOW)?
+        .ok_or_else(|| io::Error::other("expected a regular file"))
+}
+
+/// Opens a regular file (following symlinks) without blocking on FIFOs or
+/// acquiring a controlling terminal. Returns `Ok(None)` for non-regular files.
+pub(crate) fn open_regular_follow(path: &Path) -> io::Result<Option<std::fs::File>> {
+    open_regular_with(path, OFlags::empty())
+}
+
+fn open_regular_with(path: &Path, extra: OFlags) -> io::Result<Option<std::fs::File>> {
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY | extra;
     let file = std::fs::File::from(fs::open(path, flags, Mode::empty())?);
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("expected a regular file"));
-    }
-    Ok(file)
+    Ok(file.metadata()?.is_file().then_some(file))
 }
 
 /// Inspect and unlink entries relative to an open directory, so replacing

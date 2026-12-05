@@ -140,6 +140,262 @@ fn sanitizes_ids_and_parses_filenames() {
     );
 }
 
+#[test]
+fn inspects_stripped_elf_runtime_without_section_headers() {
+    let dir = tempfile::tempdir().unwrap();
+    let payload_offset = 0x200u64;
+    let dyn_offset = 0x180u64;
+    let mut elf = Vec::new();
+    elf.extend_from_slice(b"\x7fELF\x02\x01\x01\0");
+    elf.extend_from_slice(&[b'A', b'I', 2, 0, 0, 0, 0, 0]);
+    elf.extend_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+    elf.extend_from_slice(&goblin::elf::header::EM_X86_64.to_le_bytes());
+    elf.extend_from_slice(&1u32.to_le_bytes());
+    elf.extend_from_slice(&0u64.to_le_bytes()); // entry
+    elf.extend_from_slice(&64u64.to_le_bytes()); // phoff
+    elf.extend_from_slice(&0u64.to_le_bytes()); // shoff (stripped)
+    elf.extend_from_slice(&0u32.to_le_bytes()); // flags
+    elf.extend_from_slice(&64u16.to_le_bytes()); // ehsize
+    elf.extend_from_slice(&56u16.to_le_bytes()); // phentsize
+    elf.extend_from_slice(&2u16.to_le_bytes()); // phnum
+    elf.extend_from_slice(&0u16.to_le_bytes()); // shentsize
+    elf.extend_from_slice(&0u16.to_le_bytes()); // shnum (stripped)
+    elf.extend_from_slice(&0u16.to_le_bytes()); // shstrndx
+                                                // Program header 0: PT_LOAD covering the runtime up to payload_offset
+    let push_phdr = |buf: &mut Vec<u8>, p_type: u32, p_offset: u64, p_filesz: u64| {
+        buf.extend_from_slice(&p_type.to_le_bytes());
+        buf.extend_from_slice(&5u32.to_le_bytes()); // PF_R | PF_X
+        buf.extend_from_slice(&p_offset.to_le_bytes());
+        buf.extend_from_slice(&0x400000u64.to_le_bytes());
+        buf.extend_from_slice(&0x400000u64.to_le_bytes());
+        buf.extend_from_slice(&p_filesz.to_le_bytes());
+        buf.extend_from_slice(&p_filesz.to_le_bytes());
+        buf.extend_from_slice(&0x1000u64.to_le_bytes());
+    };
+    push_phdr(
+        &mut elf,
+        goblin::elf::program_header::PT_LOAD,
+        0,
+        payload_offset,
+    );
+    push_phdr(
+        &mut elf,
+        goblin::elf::program_header::PT_DYNAMIC,
+        dyn_offset,
+        32,
+    );
+    elf.resize(dyn_offset as usize, 0);
+    elf.extend_from_slice(&[0u8; 32]); // DT_NULL terminated dynamic table
+    elf.resize(payload_offset as usize, 0);
+
+    let full = Fixture::app("org.example.Stripped", "Stripped", "1.0").bytes();
+    let squashfs_start = full.windows(4).position(|w| w == b"hsqs").unwrap();
+    elf.extend_from_slice(&full[squashfs_start..]);
+
+    let path = dir.path().join("Stripped.AppImage");
+    std::fs::write(&path, elf).unwrap();
+
+    let info = inspect(&path).unwrap();
+    assert_eq!(
+        (
+            info.kind,
+            info.arch,
+            info.app_id.as_str(),
+            info.name.as_str(),
+            info.version.as_deref()
+        ),
+        (
+            AppImageKind::Type2,
+            Arch::X86_64,
+            "org.example.Stripped",
+            "Stripped",
+            Some("1.0")
+        )
+    );
+}
+
+#[test]
+fn inspects_runtime_with_sections_after_section_header_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = b"\0.shstrtab\0.upd_info\0.sha256_sig\0.sig_key\0";
+    let upd = b"zsync|https://example.org/app.zsync\0";
+    let sig = [0xABu8; 64];
+    let key = [0xCDu8; 64];
+    let shoff = 64u64;
+    let shnum = 5u16;
+    let sht_end = shoff + u64::from(shnum) * 64;
+    let sections: [(u32, u32, &[u8]); 4] =
+        [(1, 3, names), (11, 1, upd), (21, 1, &sig), (33, 1, &key)];
+
+    let mut headers = vec![0u8; 64]; // SHN_UNDEF
+    let mut data = Vec::new();
+    let mut offset = sht_end;
+    for (name, kind, bytes) in sections {
+        headers.extend_from_slice(&name.to_le_bytes());
+        headers.extend_from_slice(&kind.to_le_bytes());
+        headers.extend_from_slice(&0u64.to_le_bytes());
+        headers.extend_from_slice(&0u64.to_le_bytes());
+        headers.extend_from_slice(&offset.to_le_bytes());
+        headers.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        headers.extend_from_slice(&0u32.to_le_bytes());
+        headers.extend_from_slice(&0u32.to_le_bytes());
+        headers.extend_from_slice(&1u64.to_le_bytes());
+        headers.extend_from_slice(&0u64.to_le_bytes());
+        data.extend_from_slice(bytes);
+        offset += bytes.len() as u64;
+    }
+
+    let mut elf = Vec::new();
+    elf.extend_from_slice(b"\x7fELF\x02\x01\x01\0");
+    elf.extend_from_slice(&[b'A', b'I', 2, 0, 0, 0, 0, 0]);
+    elf.extend_from_slice(&2u16.to_le_bytes());
+    elf.extend_from_slice(&goblin::elf::header::EM_X86_64.to_le_bytes());
+    elf.extend_from_slice(&1u32.to_le_bytes());
+    elf.extend_from_slice(&0u64.to_le_bytes());
+    elf.extend_from_slice(&0u64.to_le_bytes());
+    elf.extend_from_slice(&shoff.to_le_bytes());
+    elf.extend_from_slice(&0u32.to_le_bytes());
+    elf.extend_from_slice(&64u16.to_le_bytes());
+    elf.extend_from_slice(&56u16.to_le_bytes());
+    elf.extend_from_slice(&0u16.to_le_bytes());
+    elf.extend_from_slice(&64u16.to_le_bytes());
+    elf.extend_from_slice(&shnum.to_le_bytes());
+    elf.extend_from_slice(&1u16.to_le_bytes());
+    elf.extend_from_slice(&headers);
+    elf.extend_from_slice(&data);
+
+    let full = Fixture::app("org.example.AfterSht", "AfterSht", "2.0").bytes();
+    let squashfs_start = full.windows(4).position(|w| w == b"hsqs").unwrap();
+    elf.extend_from_slice(&full[squashfs_start..]);
+
+    let path = dir.path().join("AfterSht.AppImage");
+    std::fs::write(&path, elf).unwrap();
+
+    let info = inspect(&path).unwrap();
+    assert_eq!(info.app_id, "org.example.AfterSht");
+    assert_eq!(
+        info.update_info.as_deref(),
+        Some("zsync|https://example.org/app.zsync")
+    );
+    assert!(info.signature.signed && info.signature.has_key);
+}
+
+#[test]
+fn rejects_fifo_and_directory_without_blocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("pipe.AppImage");
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &fifo,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+        0,
+    )
+    .unwrap();
+
+    for non_regular in [fifo.as_path(), dir.path()] {
+        assert!(!is_appimage(non_regular));
+        assert!(matches!(
+            inspect(non_regular),
+            Err(InspectError::NotAppImage(_))
+        ));
+        assert!(sha256_file(non_regular).is_err());
+    }
+}
+
+#[test]
+fn skips_broken_root_desktop_symlink_for_valid_desktop_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = Fixture::default()
+        .symlink("a-broken.desktop", "missing.desktop")
+        .file(
+            "z-real.desktop",
+            b"[Desktop Entry]\nType=Application\nName=Real App\nExec=AppRun\nTerminal=true\n",
+        );
+    let path = write(&dir, "Real.AppImage", &fx);
+    let info = inspect(&path).unwrap();
+    assert_eq!(info.app_id, "z-real");
+    assert_eq!(info.name, "Real App");
+    assert!(requires_terminal(File::open(&path).unwrap()));
+
+    // When no root .desktop can be read, retain its basename for stable IDs.
+    let only_broken = Fixture::default().symlink("org.example.Broken.desktop", "missing.desktop");
+    let info = inspect(&write(&dir, "Other.AppImage", &only_broken)).unwrap();
+    assert_eq!(info.app_id, "org.example.Broken");
+}
+
+#[test]
+fn scans_glibc_from_quoted_and_env_exec_and_falls_back_to_apprun() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx_env = Fixture::default()
+        .file(
+            "org.example.Env.desktop",
+            b"[Desktop Entry]\nName=Env\nExec=env FOO=1 \"/opt/My App/AppRun\" %U\n",
+        )
+        .file("opt/My App/AppRun", b"\x7fELF...GLIBC_2.38\0")
+        .file("AppRun", b"#!/bin/sh\n");
+    let info = inspect(&write(&dir, "Env.AppImage", &fx_env)).unwrap();
+    assert_eq!(info.glibc_required, Some((2, 38)));
+
+    for exec in [
+        b"/".as_slice(),
+        b"my\0app".as_slice(),
+        b"env \"-iSmyapp --flag\" other".as_slice(),
+    ] {
+        let mut desktop = b"[Desktop Entry]\nName=RootExec\nExec=".to_vec();
+        desktop.extend_from_slice(exec);
+        desktop.push(b'\n');
+        let fx = Fixture::default()
+            .file("org.example.RootExec.desktop", &desktop)
+            .file("usr/bin/other", b"\x7fELF...GLIBC_2.99\0")
+            .file("AppRun", b"\x7fELF...GLIBC_2.35\0");
+        let info = inspect(&write(&dir, "RootExec.AppImage", &fx)).unwrap();
+        assert_eq!(info.glibc_required, Some((2, 35)));
+    }
+}
+
+#[test]
+fn rejects_unsupported_elf_header_entry_size_and_supports_extended_numbering() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bad = Fixture::app("org.example.BadEnt", "BadEnt", "1.0").bytes();
+    // Corrupt e_shentsize (offset 58..60 in ELF64 header) from 64 to 72.
+    bad[58..60].copy_from_slice(&72u16.to_le_bytes());
+    let bad_path = dir.path().join("BadEnt.AppImage");
+    std::fs::write(&bad_path, bad).unwrap();
+    assert!(matches!(
+        inspect(&bad_path),
+        Err(InspectError::NotAppImage(_))
+    ));
+
+    // Extended section numbering: e_shnum = 0, e_shstrndx = SHN_XINDEX (0xffff),
+    // with section 0 storing sh_size = 5 and sh_link = 1.
+    let mut ext = Fixture::app("org.example.Ext", "Ext", "1.0")
+        .update_info("zsync|https://example.org/ext.zsync")
+        .bytes();
+    let shoff = u64::from_le_bytes(ext[40..48].try_into().unwrap()) as usize;
+    ext[60..62].copy_from_slice(&0u16.to_le_bytes()); // e_shnum = 0
+    ext[62..64].copy_from_slice(&(goblin::elf::section_header::SHN_XINDEX as u16).to_le_bytes());
+    ext[shoff + 32..shoff + 40].copy_from_slice(&5u64.to_le_bytes()); // sh0.sh_size = 5
+    ext[shoff + 40..shoff + 44].copy_from_slice(&1u32.to_le_bytes()); // sh0.sh_link = 1
+    let ext_path = dir.path().join("Ext.AppImage");
+    std::fs::write(&ext_path, ext).unwrap();
+    let info = inspect(&ext_path).unwrap();
+    assert_eq!(
+        info.update_info.as_deref(),
+        Some("zsync|https://example.org/ext.zsync")
+    );
+}
+
+#[test]
+fn recognizes_svg_icon_with_long_license_header() {
+    let mut svg = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- ");
+    svg.push_str(&"License text. ".repeat(120));
+    svg.push_str(" -->\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    assert!(svg.len() > 1024);
+    let icon = Icon::from_bytes(svg.into_bytes()).unwrap();
+    assert_eq!(icon.format, IconFormat::Svg);
+}
+
 mod dwarfs {
     use super::*;
     use crate::library::{InstallOptions, Library};

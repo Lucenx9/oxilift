@@ -13,6 +13,7 @@ pub const MAIN_GROUP: &str = "Desktop Entry";
 
 impl DesktopFile {
     pub fn parse(text: &str) -> Self {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         Self {
             lines: text.lines().map(str::to_owned).collect(),
         }
@@ -93,6 +94,48 @@ impl DesktopFile {
         }
     }
 
+    /// Moves the main `[Desktop Entry]` group (if present) ahead of any earlier
+    /// groups so GIO accepts the file as a desktop entry.
+    pub(crate) fn ensure_main_group_first(&mut self) {
+        let Some(first_group) = self.lines.iter().position(|l| group_name(l).is_some()) else {
+            return;
+        };
+        let Some(main_start) = self
+            .lines
+            .iter()
+            .position(|l| group_name(l) == Some(MAIN_GROUP))
+        else {
+            return;
+        };
+        if main_start == first_group {
+            return;
+        }
+        let main_end = self.lines[main_start + 1..]
+            .iter()
+            .position(|l| group_name(l).is_some())
+            .map_or(self.lines.len(), |offset| main_start + 1 + offset);
+        let main_block: Vec<String> = self.lines.drain(main_start..main_end).collect();
+        self.lines.splice(first_group..first_group, main_block);
+    }
+
+    /// Drops lines that GLib's KeyFile parser rejects (stray non-key lines,
+    /// keys before the first group, or invalid key names) while preserving
+    /// valid groups, localized keys, and comments.
+    pub(crate) fn sanitize_for_glib(&mut self) {
+        let mut in_group = false;
+        self.lines.retain(|line| {
+            let line = Line(line);
+            if line.is_comment_or_blank() {
+                return true;
+            }
+            if line.is_group() {
+                in_group = line.is_valid_group();
+                return in_group;
+            }
+            in_group && line.is_valid_entry()
+        });
+    }
+
     /// `(key, value, line index)` for each entry of `group`.
     fn entries<'a, 'g>(
         &'a self,
@@ -149,6 +192,64 @@ fn group_name(line: &str) -> Option<&str> {
     line.trim().strip_prefix('[')?.strip_suffix(']')
 }
 
+struct Line<'a>(&'a str);
+
+impl Line<'_> {
+    fn is_comment_or_blank(&self) -> bool {
+        let trimmed = self.0.trim();
+        trimmed.is_empty() || trimmed.starts_with('#')
+    }
+
+    fn is_group(&self) -> bool {
+        group_name(self.0).is_some()
+    }
+
+    fn is_valid_group(&self) -> bool {
+        group_name(self.0).is_some_and(|group| {
+            !group.is_empty()
+                && !group
+                    .chars()
+                    .any(|c| c.is_control() || matches!(c, '[' | ']'))
+        })
+    }
+
+    fn is_valid_entry(&self) -> bool {
+        let Some((key, _)) = key_value(self.0).filter(|_| !self.0.contains('\0')) else {
+            return false;
+        };
+        Key(key).is_valid()
+    }
+}
+
+struct Key<'a>(&'a str);
+
+impl Key<'_> {
+    fn is_valid(&self) -> bool {
+        match self.0.split_once('[') {
+            Some((base, rest)) => rest
+                .strip_suffix(']')
+                .is_some_and(|loc| Key(base).is_valid_base() && Key(loc).is_valid_locale()),
+            None => self.is_valid_base(),
+        }
+    }
+
+    fn is_valid_base(&self) -> bool {
+        !self.0.is_empty()
+            && self
+                .0
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }
+
+    fn is_valid_locale(&self) -> bool {
+        !self.0.is_empty()
+            && self
+                .0
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'@'))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +304,15 @@ mod tests {
         d.remove(MAIN_GROUP, "Name");
         assert_eq!(d.main("Name"), None);
         assert!(!d.to_string().contains("Ossidiana"));
+    }
+
+    #[test]
+    fn parses_desktop_file_with_utf8_bom() {
+        let mut d = DesktopFile::parse("\u{feff}[Desktop Entry]\nName=BomApp\nExec=AppRun %U\n");
+        assert_eq!(d.main("Name"), Some("BomApp"));
+        assert_eq!(d.main("Exec"), Some("AppRun %U"));
+        d.set(MAIN_GROUP, "Exec", "/stable/launcher %U");
+        assert_eq!(d.main("Exec"), Some("/stable/launcher %U"));
+        assert!(d.to_string().starts_with("[Desktop Entry]\n"));
     }
 }

@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::library::LaunchOptions;
-use rustix::fs::{open, Mode, OFlags};
 
 mod managed;
 mod terminal;
@@ -54,25 +53,23 @@ pub fn launch_unmanaged(path: &Path) -> io::Result<bool> {
     let Some(file) = prepare_unmanaged(path)? else {
         return Ok(false);
     };
+    let path = std::path::absolute(path)?;
     if crate::appimage::requires_terminal(file) {
-        terminal::launch(&[std::path::absolute(path)?.into_os_string()])?;
+        terminal::launch(&[path.into_os_string()])?;
     } else {
-        launch(path, &LaunchOptions::default(), &[])?;
+        launch(&path, &LaunchOptions::default(), &[])?;
     }
     Ok(true)
 }
 
 fn prepare_unmanaged(path: &Path) -> io::Result<Option<std::fs::File>> {
-    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let Ok(fd) = open(path, flags, Mode::empty()) else {
+    let Ok(Some(file)) = crate::fsutil::open_regular_follow(path) else {
         return Ok(None);
     };
-    let file = std::fs::File::from(fd);
-    let metadata = file.metadata()?;
-    if !metadata.is_file() || !crate::appimage::has_appimage_magic(&file) {
+    if !crate::appimage::has_appimage_magic(&file) {
         return Ok(None);
     }
-    let mut permissions = metadata.permissions();
+    let mut permissions = file.metadata()?.permissions();
     if permissions.mode() & 0o111 == 0 {
         permissions.set_mode(permissions.mode() | 0o100);
         file.set_permissions(permissions)?;
@@ -282,5 +279,32 @@ mod tests {
         assert!(wait_until(
             || std::fs::read_to_string(&out).is_ok_and(|s| s == "bar --a file.txt\n")
         ));
+    }
+
+    #[test]
+    fn launch_unmanaged_accepts_bare_relative_filename() {
+        const WORKER_NAME: &str = "OXILIFT_TEST_RELATIVE_IMAGE";
+        if let Some(name) = std::env::var_os(WORKER_NAME) {
+            match launch_unmanaged(Path::new(&name)) {
+                Ok(true) => {}
+                // Fake ELF header fails exec with ENOEXEC/InvalidInput, never NotFound (PATH lookup).
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {}
+                other => panic!("unexpected launch_unmanaged outcome: {other:?}"),
+            }
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let name = "Relative.AppImage";
+        let image = dir.path().join(name);
+        std::fs::write(&image, b"\x7fELF\0\0\0\0AI\x02").unwrap();
+        std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .arg("launcher::tests::launch_unmanaged_accepts_bare_relative_filename")
+            .arg("--exact")
+            .current_dir(dir.path())
+            .env(WORKER_NAME, name)
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 }

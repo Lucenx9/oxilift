@@ -133,3 +133,28 @@ fn updated_desktop_actions_use_the_same_launcher_after_a_rename() {
         Some(format!("{launcher} --gallery %F").as_str())
     );
 }
+
+#[test]
+fn template_without_main_group_still_produces_valid_desktop_entry() {
+    let env = env();
+    let image = env.downloads.join("BrokenTemplate.AppImage");
+    Fixture::default()
+        .file("org.example.Broken.desktop", b"# no desktop entry group\n")
+        .write_to(&image)
+        .unwrap();
+    let info = appimage::inspect(&image).unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let rec = lib
+        .install(&info, &InstallOptions::default())
+        .unwrap()
+        .clone();
+
+    let written = std::fs::read_to_string(env.paths.desktop_file(&rec.id)).unwrap();
+    let parsed = DesktopFile::parse(&written);
+    assert_eq!(parsed.main("Name"), Some(rec.name.as_str()));
+    assert_eq!(
+        parsed.main("Exec"),
+        Some(env.paths.launcher(&rec.id).display().to_string().as_str())
+    );
+    assert_eq!(parsed.main("X-Oxilift-AppId"), Some(rec.id.as_str()));
+}

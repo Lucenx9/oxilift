@@ -36,7 +36,8 @@ pub fn launch_managed(paths: &Paths, app: &AppRecord) -> io::Result<u32> {
     if keyfile.boolean(MAIN_GROUP, "Terminal").unwrap_or(false) {
         // A terminal can dispatch asynchronously. Use the reviewed image's
         // concrete path, which staged updates retain for desktop launches.
-        return super::terminal::launch(&exec.terminal_argv(&app.path, directory, argv)?);
+        let image = std::path::absolute(&app.path)?;
+        return super::terminal::launch(&exec.terminal_argv(&image, directory, argv)?);
     }
     let launcher = paths.launcher(&app.id);
     let mut command = super::host_command(&launcher);
@@ -49,13 +50,25 @@ pub fn launch_managed(paths: &Paths, app: &AppRecord) -> io::Result<u32> {
 
 fn desktop_filename(paths: &Paths, app: &AppRecord, entry: &str) -> io::Result<PathBuf> {
     let menu = paths.desktop_file(&app.id);
-    if app.settings.integration.menu_entry && menu.is_file() {
+    if app.settings.integration.menu_entry && matches_entry(&menu, entry) {
         return Ok(menu);
     }
-    // %k names a usable desktop file even when there is no public menu entry.
+    // %k names a usable desktop file even when there is no valid public menu entry.
     let private = paths.app_meta_dir(&app.id).join("launch.desktop");
     fsutil::write_atomic(&private, entry.as_bytes())?;
     Ok(private)
+}
+
+fn matches_entry(path: &Path, entry: &str) -> bool {
+    use std::io::Read;
+    let Ok(Some(file)) = fsutil::open_regular_follow(path) else {
+        return false;
+    };
+    let mut bytes = Vec::with_capacity(entry.len());
+    file.take(entry.len() as u64 + 1)
+        .read_to_end(&mut bytes)
+        .is_ok()
+        && bytes == entry.as_bytes()
 }
 
 fn invalid(message: impl std::fmt::Display) -> io::Error {
