@@ -298,7 +298,7 @@ impl Inner {
         let inner = Arc::clone(self);
         let id = available.app_id.clone();
         let app = tokio::task::spawn_blocking(move || inner.installed_app(&id)).await??;
-        available.installed.validate(&app)?;
+        available.validate(&app)?;
         entry.name.clone_from(&app.name);
         entry.from.clone_from(&app.version);
         let slot = job.during(JobState::Queued, self.acquire_slot()).await?;
