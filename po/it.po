@@ -1014,9 +1014,48 @@ msgstr "Riprova"
 msgid "Remove {}?"
 msgstr "Rimuovere {}?"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:41
-msgid "Remove · free {}"
-msgstr "Rimuovi · libera {}"
+#: crates/oxilift-gtk/src/remove_dialog.rs:36
+msgid ""
+"Trash is unavailable for {} ({}). You can cancel and enable Trash on this "
+"volume, or permanently delete the AppImage and continue the selected "
+"cleanup. Permanent deletion cannot be undone."
+msgstr "Il cestino non è disponibile per {} ({}). Puoi annullare e abilitare il cestino su questo volume, oppure eliminare definitivamente l’AppImage e proseguire con la pulizia selezionata. L’eliminazione è irreversibile."
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:43
+msgid "{} deleted permanently"
+msgstr "{} eliminata definitivamente"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:50
+msgid "Delete {} permanently?"
+msgstr "Eliminare definitivamente {}?"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:52
+msgid "Delete permanently"
+msgstr "Elimina definitivamente"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:61
+msgid "{} moved to Trash"
+msgstr "{} spostata nel cestino"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:63
+msgid "{} removed from the library"
+msgstr "{} rimossa dalla libreria"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:69
+msgid "{} · {} freed by cleanup"
+msgstr "{} · {} liberati dalla pulizia"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:77
+msgid "Move to Trash"
+msgstr "Sposta nel cestino"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:79
+msgid "Remove from library"
+msgstr "Rimuovi dalla libreria"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:83
+msgid "{} · free {}"
+msgstr "{} · libera {}"
 
 #: crates/oxilift-gtk/src/remove_dialog.rs:51
 msgid "Files you made with {} elsewhere are never touched."
@@ -1905,10 +1944,6 @@ msgstr "Torna all’importazione"
 #: crates/oxilift-gtk/src/window.rs:390
 msgid "{} isn’t managed by Oxilift. Delete its file in your file manager."
 msgstr "{} non è gestita da Oxilift. Elimina il suo file dal gestore file."
-
-#: crates/oxilift-gtk/src/window.rs:407
-msgid "{} removed · {} freed"
-msgstr "{} rimossa · {} liberati"
 
 #: crates/oxilift-gtk/src/window.rs:411
 msgid "Couldn’t remove {}: {}"

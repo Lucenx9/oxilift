@@ -15,6 +15,7 @@
 //! and install isn't caught (D29).
 
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -267,39 +268,11 @@ impl Leftover {
     }
 
     fn remove_counted(self, size: u64) -> io::Result<u64> {
-        let path = &self.source.path;
-        let parent = path
-            .parent()
-            .ok_or_else(|| io::Error::other("missing parent"))?;
-        let mut aside = tempfile::Builder::new()
-            .prefix(".oxilift-removing-")
-            .tempfile_in(parent)?
-            .into_temp_path();
-        match std::fs::rename(path, &aside) {
-            Ok(()) => {}
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
-                ) =>
-            {
-                return Ok(0)
-            }
-            Err(error) => return Err(error),
-        }
-        let deletion = self.is_reviewed(&aside).and_then(|reviewed| {
-            if reviewed {
-                std::fs::remove_file(&aside).map(|()| Some(size))
-            } else {
-                Ok(None)
-            }
-        });
-        if let Ok(Some(freed)) = deletion {
-            aside.disable_cleanup(true);
-            return Ok(freed);
-        }
-        restore_aside(aside, path)?;
-        deletion.map(|_| 0)
+        remove_reviewed(&self.source.path, |aside| {
+            self.is_reviewed(aside)
+                .map(|verified| verified.then_some(size))
+        })
+        .map(Option::unwrap_or_default)
     }
 
     /// Whether `file` is the reviewed original: the same directory entry
@@ -317,10 +290,71 @@ impl Leftover {
     }
 }
 
+/// Verify the entry after moving it to a private name in the same directory.
+/// A mismatch restores the entry without replacing a new occupant.
+pub(super) fn remove_reviewed(
+    path: &Path,
+    verify: impl FnOnce(&Path) -> io::Result<Option<u64>>,
+) -> io::Result<Option<u64>> {
+    let path = std::path::absolute(path)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("missing parent"))?;
+    let dir = rustix::fs::open(
+        parent,
+        rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::CLOEXEC,
+        rustix::fs::Mode::empty(),
+    )?;
+    let parent = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
+    let path = parent.join(
+        path.file_name()
+            .ok_or_else(|| io::Error::other("missing filename"))?,
+    );
+    let mut aside = tempfile::Builder::new()
+        .prefix(".oxilift-removing-")
+        .tempfile_in(parent)?
+        .into_temp_path();
+    match std::fs::rename(&path, &aside) {
+        Ok(()) => {}
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
+            ) =>
+        {
+            return Ok(None)
+        }
+        Err(error) => return Err(error),
+    }
+    let deletion = verify(&aside).and_then(|reviewed| {
+        if let Some(size) = reviewed {
+            std::fs::remove_file(&aside).map(|()| Some(size))
+        } else {
+            Ok(None)
+        }
+    });
+    if let Ok(Some(freed)) = deletion {
+        aside.disable_cleanup(true);
+        return Ok(Some(freed));
+    }
+    restore_aside(aside, &path)?;
+    deletion
+}
+
 fn restore_aside(aside: tempfile::TempPath, path: &Path) -> io::Result<()> {
     aside.persist_noclobber(path).map_err(|mut failure| {
         failure.path.disable_cleanup(true);
-        tracing::warn!(path = %path.display(), saved = %failure.path.display(), "could not put the file back");
-        failure.error
+        let dir = failure
+            .path
+            .parent()
+            .and_then(|anchor| anchor.read_link().ok());
+        let saved = dir
+            .zip(failure.path.file_name())
+            .map(|(dir, name)| dir.join(name))
+            .unwrap_or_else(|| failure.path.to_path_buf());
+        io::Error::new(
+            failure.error.kind(),
+            format!("{}; file kept at {}", failure.error, saved.display()),
+        )
     })
 }

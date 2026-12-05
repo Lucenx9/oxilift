@@ -373,6 +373,11 @@ impl Backend {
         blocking(move || Ok(lock(&library).remove(&plan)?)).await?
     }
 
+    pub async fn remove_permanently(&self, plan: RemovalPlan) -> Result<u64> {
+        let library = self.library.clone();
+        blocking(move || Ok(lock(&library).remove_permanently(&plan)?)).await?
+    }
+
     /// Runs a library change for `id` on the worker and returns the record after it.
     async fn with_app(
         &self,

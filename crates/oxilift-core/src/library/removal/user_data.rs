@@ -20,7 +20,7 @@ pub(super) fn remove(path: &Path, id: DirectoryId) -> io::Result<u64> {
     let staging = Staging::new(path)?;
     match staging.move_in() {
         Ok(()) => staging.finish(id),
-        Err(Errno::NOENT) => Ok(0),
+        Err(Errno::NOENT | Errno::ISDIR | Errno::NOTDIR) => Ok(0),
         Err(e) => Err(e.into()),
     }
 }
@@ -56,13 +56,14 @@ impl Staging {
     }
 
     fn move_in(&self) -> rustix::io::Result<()> {
-        fs::renameat_with(
-            &self.parent,
-            &self.original,
-            &self.dir,
-            DATA,
-            RenameFlags::NOREPLACE,
-        )
+        // Reserve an empty directory in our private staging area. A plain rename
+        // can replace that directory on filesystems without RENAME_NOREPLACE.
+        fs::mkdirat(&self.dir, DATA, Mode::RWXU)?;
+        let result = fs::renameat(&self.parent, &self.original, &self.dir, DATA);
+        if result.is_err() {
+            let _ = fs::unlinkat(&self.dir, DATA, AtFlags::REMOVEDIR);
+        }
+        result
     }
 
     fn finish(&self, id: DirectoryId) -> io::Result<u64> {
@@ -170,6 +171,25 @@ mod tests {
         drop(staging);
         assert_eq!(std::fs::read(unrelated).unwrap(), b"keep");
         assert!(!relocated.join(DATA).exists());
+    }
+
+    #[test]
+    fn staging_does_not_replace_an_occupied_destination_or_move_a_racing_link() {
+        let root = tempfile::tempdir().unwrap();
+        let original = root.path().join("config");
+        std::fs::create_dir(&original).unwrap();
+        let staging = Staging::new(&original).unwrap();
+        let reserved = fd_path(&staging.dir).join(DATA);
+        std::fs::write(&reserved, b"foreign").unwrap();
+        assert_eq!(staging.move_in(), Err(Errno::EXIST));
+        assert_eq!(std::fs::read(&reserved).unwrap(), b"foreign");
+
+        std::fs::remove_file(&reserved).unwrap();
+        std::fs::remove_dir(&original).unwrap();
+        std::os::unix::fs::symlink("elsewhere", &original).unwrap();
+        assert!(staging.move_in().is_err());
+        assert_eq!(original.read_link().unwrap(), Path::new("elsewhere"));
+        assert!(!reserved.exists());
     }
 
     #[test]

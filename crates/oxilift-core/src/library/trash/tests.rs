@@ -81,3 +81,42 @@ fn a_racing_replacement_is_returned_to_the_original_name() {
         0
     );
 }
+
+#[test]
+fn only_unsupported_rename_errors_offer_permanent_removal() {
+    let path = Path::new("Demo.AppImage");
+    for errno in [Errno::INVAL, Errno::OPNOTSUPP, Errno::NOSYS, Errno::XDEV] {
+        assert!(matches!(
+            move_error(path, errno.into()),
+            LibraryError::TrashUnavailable { .. }
+        ));
+    }
+    for errno in [Errno::IO, Errno::ACCESS, Errno::EXIST, Errno::NOENT] {
+        assert!(matches!(
+            move_error(path, errno.into()),
+            LibraryError::Io { .. }
+        ));
+    }
+}
+
+#[test]
+fn a_volume_with_world_writable_private_trash_is_unavailable() {
+    let volume = tempfile::tempdir().unwrap();
+    let top = volume.path();
+    let uid = rustix::process::geteuid().as_raw();
+    let private = top.join(format!(".Trash-{uid}"));
+    fs::create_dir(&private).unwrap();
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o777)).unwrap();
+    let image = top.join("Volume.AppImage");
+    fs::write(&image, b"reviewed").unwrap();
+
+    let result = PendingTrash::reserve_at(
+        Location::Shared(top.into()),
+        &Paths::under(top),
+        &image,
+        FileStamp::of(&image).unwrap(),
+    );
+    assert!(matches!(result, Err(LibraryError::TrashUnavailable { path, .. }) if path == image));
+    assert_eq!(fs::read(image).unwrap(), b"reviewed");
+    assert_eq!(fs::read_dir(private).unwrap().count(), 0);
+}

@@ -6,16 +6,87 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use oxilift_core::library::{RemovalKind, RemovalPlan};
+use oxilift_core::library::{LibraryError, RemovalKind, RemovalPlan};
+
+use crate::backend::Backend;
 
 use crate::i18n::{fill, gettext, plural};
 use crate::widgets::{self, hbox, label, vbox, wrapped};
 
 const REMOVE: &str = "remove";
 
+/// Keep the same reviewed selections across the separate irreversible confirmation.
+pub async fn remove(
+    parent: &impl IsA<gtk::Widget>,
+    backend: &Backend,
+    id: &str,
+    name: &str,
+) -> anyhow::Result<Option<String>> {
+    let plan = backend.removal_plan(id).await?;
+    let Some(plan) = choose(parent, name, plan).await else {
+        return Ok(None);
+    };
+    let message = match backend.remove(plan.clone()).await {
+        Ok(freed) => removal_message(name, plan.includes_image(), freed),
+        Err(error) => {
+            let Some(LibraryError::TrashUnavailable { path, source }) = error.downcast_ref() else {
+                return Err(error);
+            };
+            let body = fill(
+                "Trash is unavailable for {} ({}). You can cancel and enable Trash on this volume, or permanently delete the AppImage and continue the selected cleanup. Permanent deletion cannot be undone.",
+                &[&crate::paths_display(path), &source.to_string()],
+            );
+            if !confirm_delete(parent, name, &body).await {
+                return Ok(None);
+            }
+            backend.remove_permanently(plan).await?;
+            fill("{} deleted permanently", &[name])
+        }
+    };
+    Ok(Some(message))
+}
+
+async fn confirm_delete(parent: &impl IsA<gtk::Widget>, name: &str, body: &str) -> bool {
+    let dialog = adw::AlertDialog::new(Some(&fill("Delete {} permanently?", &[name])), Some(body));
+    dialog.add_response("cancel", &gettext("Cancel"));
+    dialog.add_response("delete", &gettext("Delete permanently"));
+    dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(Some(parent)).await == "delete"
+}
+
+fn removal_message(name: &str, trashed: bool, freed: u64) -> String {
+    let message = if trashed {
+        fill("{} moved to Trash", &[name])
+    } else {
+        fill("{} removed from the library", &[name])
+    };
+    if freed == 0 {
+        message
+    } else {
+        fill(
+            "{} · {} freed by cleanup",
+            &[&message, &widgets::human_size(freed)],
+        )
+    }
+}
+
+fn action_label(plan: &RemovalPlan) -> String {
+    let action = if plan.includes_image() {
+        gettext("Move to Trash")
+    } else {
+        gettext("Remove from library")
+    };
+    match plan.total_selected() {
+        0 => action,
+        bytes => fill("{} · free {}", &[&action, &widgets::human_size(bytes)]),
+    }
+}
+
 /// Asks for confirmation; returns the plan with the user's ticks, or `None`
 /// when cancelled.
-pub async fn choose(
+async fn choose(
     parent: &impl IsA<gtk::Widget>,
     name: &str,
     plan: RemovalPlan,
@@ -36,9 +107,8 @@ pub async fn choose(
         let dialog = dialog.downgrade();
         let plan = plan.clone();
         move || {
-            let total = widgets::human_size(plan.borrow().total_selected());
             if let Some(dialog) = dialog.upgrade() {
-                dialog.set_response_label(REMOVE, &fill("Remove · free {}", &[&total]));
+                dialog.set_response_label(REMOVE, &action_label(&plan.borrow()));
             }
         }
     };
@@ -197,4 +267,23 @@ fn group_toggle(
         on_change();
     });
     check
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn success_names_the_image_action_and_only_reports_actual_cleanup() {
+        assert_eq!(removal_message("Demo", true, 0), "Demo moved to Trash");
+        assert_eq!(
+            removal_message("Demo", false, 0),
+            "Demo removed from the library"
+        );
+        let size = widgets::human_size(1024);
+        assert_eq!(
+            removal_message("Demo", false, 1024),
+            format!("Demo removed from the library · {size} freed by cleanup")
+        );
+    }
 }

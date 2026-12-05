@@ -7,7 +7,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{reviewed::Leftover, AppRecord, LibraryError};
+use super::{
+    reviewed::{self, Leftover},
+    trash::PendingTrash,
+    AppRecord, LibraryError,
+};
 use crate::appimage;
 use crate::fsutil::{self, FlatDir};
 use crate::integration;
@@ -55,6 +59,9 @@ pub struct RemovalPlan {
     pub sha256: String,
     /// The AppImage file as it was: replaced on disk since means stale.
     pub(super) file: Option<FileStamp>,
+    target: Option<FileStamp>,
+    pending_trash: Option<PendingTrash>,
+    pending_delete: Option<FileStamp>,
     pub(super) image_path: PathBuf,
     pub items: Vec<RemovalItem>,
 }
@@ -79,7 +86,8 @@ impl RemovalPlan {
             required,
         };
         let mut items = Vec::new();
-        if app.path.is_file() {
+        let pending = app.pending_trash.is_some() || app.pending_delete.is_some();
+        if !pending && app.path.is_file() {
             items.push(item(RemovalKind::AppImage, app.path.clone(), true, true));
         }
         let versions: BTreeMap<_, _> = app
@@ -119,6 +127,9 @@ impl RemovalPlan {
             id: app.id.clone(),
             sha256: app.sha256.clone(),
             file: FileStamp::of(&app.path),
+            target: FileStamp::target(&app.path),
+            pending_trash: app.pending_trash.clone(),
+            pending_delete: app.pending_delete,
             image_path: app.path.clone(),
             items,
         }
@@ -130,45 +141,54 @@ impl RemovalPlan {
         app: &AppRecord,
         apps: &[AppRecord],
     ) -> super::Result<()> {
-        if app.pending_trash.is_some() {
+        if self.pending_trash != app.pending_trash || self.pending_delete != app.pending_delete {
             return Err(LibraryError::Changed(app.name.clone()));
         }
-        if crate::launcher::is_running(&app.path) {
+        if !self.detached() && crate::launcher::is_running(&app.path) {
             return Err(LibraryError::Running(app.name.clone()));
         }
-        let reviewed = (&self.sha256, &self.image_path, self.file);
-        let current = (&app.sha256, &app.path, FileStamp::of(&app.path));
+        let reviewed = (&self.sha256, &self.image_path, self.file, self.target);
+        let current = (
+            &app.sha256,
+            &app.path,
+            FileStamp::of(&app.path),
+            FileStamp::target(&app.path),
+        );
         if reviewed != current || self.overlaps_library_data(paths, apps) {
             return Err(LibraryError::Changed(app.name.clone()));
         }
         Ok(())
     }
 
-    pub(super) fn reserve_trash(
-        &self,
-        paths: &Paths,
-        app: &AppRecord,
-    ) -> super::Result<Option<super::trash::PendingTrash>> {
-        let owns_image = verify_current_image(app, Some(self))?;
-        let reviewed_image = self
-            .items
+    pub(super) fn detached(&self) -> bool {
+        self.pending_trash.is_some() || self.pending_delete.is_some()
+    }
+
+    pub fn includes_image(&self) -> bool {
+        self.items
             .iter()
-            .any(|item| item.kind == RemovalKind::AppImage);
-        if reviewed_image != owns_image {
+            .any(|item| item.kind == RemovalKind::AppImage)
+    }
+
+    pub(super) fn reviewed_image(&self, app: &AppRecord) -> super::Result<Option<FileStamp>> {
+        let owns_image = verify_current_image(app, Some(self))?;
+        if owns_image != self.includes_image() {
             return Err(LibraryError::Changed(app.name.clone()));
         }
-        if !owns_image {
-            return Ok(None);
-        }
-        let stamp = self
-            .file
-            .ok_or_else(|| LibraryError::Changed(app.name.clone()))?;
-        super::trash::PendingTrash::reserve(paths, &app.path, stamp)
-            .map(Some)
-            .map_err(LibraryError::io(format!(
-                "preparing Trash for {}",
-                app.path.display()
-            )))
+        Ok(self.file.filter(|_| owns_image))
+    }
+
+    pub(super) fn delete_image(&self, app: &AppRecord) -> super::Result<u64> {
+        reviewed::remove_reviewed(&app.path, |aside| {
+            if FileStamp::of(aside) != self.file
+                || check_open_image(aside, app, Some(self))? != Some(true)
+            {
+                return Ok(None);
+            }
+            Ok(self.file.map(|stamp| stamp.size))
+        })
+        .map_err(LibraryError::io(format!("deleting {}", app.path.display())))?
+        .ok_or_else(|| LibraryError::Changed(app.name.clone()))
     }
 
     pub(super) fn move_to_trash(&self, paths: &Paths, app: &AppRecord) -> super::Result<()> {
@@ -176,12 +196,7 @@ impl RemovalPlan {
             return Err(LibraryError::Changed(app.name.clone()));
         }
         if let Some(trash) = &app.pending_trash {
-            trash
-                .move_in(paths, &app.path)
-                .map_err(LibraryError::io(format!(
-                    "moving {} to Trash",
-                    app.path.display()
-                )))?;
+            trash.move_in(paths, &app.path)?;
         }
         Ok(())
     }
@@ -294,7 +309,7 @@ pub(super) fn verify_current_image(
     app: &AppRecord,
     removal: Option<&RemovalPlan>,
 ) -> super::Result<bool> {
-    match check_open_image(app, removal) {
+    match check_open_image(&app.path, app, removal) {
         Ok(Some(true)) => Ok(true),
         Ok(Some(false)) => Err(LibraryError::Changed(app.name.clone())),
         Ok(None) => Ok(false),
@@ -303,16 +318,20 @@ pub(super) fn verify_current_image(
     }
 }
 
-fn check_open_image(app: &AppRecord, removal: Option<&RemovalPlan>) -> io::Result<Option<bool>> {
+fn check_open_image(
+    path: &Path,
+    app: &AppRecord,
+    removal: Option<&RemovalPlan>,
+) -> io::Result<Option<bool>> {
     use rustix::fs::{open, Mode, OFlags};
 
     let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = std::fs::File::from(open(&app.path, flags, Mode::empty())?);
+    let file = std::fs::File::from(open(path, flags, Mode::empty())?);
     if !file.metadata()?.is_file() {
         return Ok(None);
     }
-    if let Some(stamp) = removal.and_then(|plan| plan.file) {
-        if !stamp.matches_open_file(&file)? {
+    if let Some(plan) = removal {
+        if plan.target != Some(FileStamp::from_stat(rustix::fs::fstat(&file)?)) {
             return Ok(Some(false));
         }
     }
@@ -596,8 +615,10 @@ impl FileStamp {
         }
     }
 
-    fn matches_open_file(self, file: &std::fs::File) -> io::Result<bool> {
-        // For an adopted link we hash its target but move only the link itself.
-        Ok(self.symlink || self == Self::from_stat(rustix::fs::fstat(file)?))
+    fn target(path: &Path) -> Option<Self> {
+        use rustix::fs::{statat, AtFlags, CWD};
+        statat(CWD, path, AtFlags::empty())
+            .ok()
+            .map(Self::from_stat)
     }
 }

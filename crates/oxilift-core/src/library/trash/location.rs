@@ -55,7 +55,10 @@ impl Location {
                 let shared = open_dir(&File::open(top)?, ".Trash")?;
                 let meta = shared.metadata()?;
                 if meta.mode() & 0o1000 == 0 || ![0, uid].contains(&meta.uid()) {
-                    return Err(io::Error::other("untrusted shared Trash directory"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "untrusted shared Trash directory",
+                    ));
                 }
                 owned_dir(&shared, &uid.to_string(), uid, create)?
             }
@@ -125,7 +128,10 @@ fn owned_dir(parent: &File, name: &str, uid: u32, create: bool) -> io::Result<Fi
     let dir = open_dir(parent, name)?;
     let meta = dir.metadata()?;
     if meta.uid() != uid || meta.mode() & 0o022 != 0 {
-        return Err(io::Error::other("untrusted per-user Trash directory"));
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "untrusted per-user Trash directory",
+        ));
     }
     Ok(dir)
 }

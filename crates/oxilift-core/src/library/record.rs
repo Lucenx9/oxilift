@@ -102,6 +102,8 @@ pub struct AppRecord {
     pub(super) removing: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pending_trash: Option<super::trash::PendingTrash>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pending_delete: Option<super::removal::FileStamp>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) removal_started_without_image: bool,
 }
@@ -146,6 +148,7 @@ impl AppRecord {
             last_used: None,
             removing: false,
             pending_trash: None,
+            pending_delete: None,
             removal_started_without_image: false,
         }
     }
