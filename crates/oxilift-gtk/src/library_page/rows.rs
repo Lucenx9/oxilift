@@ -20,9 +20,7 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
     };
     if let Some(current) = entry.version.as_deref().or((!compact).then_some("—")) {
         let current = ellipsized(current, classes);
-        if compact {
-            current.set_max_width_chars(14);
-        }
+        current.set_max_width_chars(14);
         line.append(&current);
     }
     if let Some(next) = &entry.update {
@@ -30,6 +28,7 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
             &fill("Available {}", &[next]),
             &["ox-label", "ox-library-available"],
         );
+        available.set_max_width_chars(24);
         available.set_ellipsize(gtk::pango::EllipsizeMode::Start);
         line.append(&available);
     }
@@ -52,7 +51,7 @@ pub(super) fn status(entry: &Entry) -> gtk::Widget {
         Status::NotIntegrated => gettext("Outside app menu"),
         Status::Unmanaged => gettext("Ready to import"),
     };
-    let description = ellipsized(&description, &["ox-label", "ox-muted"]);
+    let description = label(&description, &["ox-label", "ox-muted"]);
     menu.append(&description);
     status.append(&menu);
     if entry.missing {
@@ -73,7 +72,7 @@ pub(super) fn launch(entry: &Entry, emit: &Emit) -> gtk::Widget {
     let button = action_button(&gettext("Launch"), &fill("Launch {}", &[&entry.name]));
     let content = hbox(4);
     content.append(&gtk::Image::from_icon_name("media-playback-start-symbolic"));
-    content.append(&ellipsized(&gettext("Launch"), &[]));
+    content.append(&label(&gettext("Launch"), &[]));
     button.set_child(Some(&content));
     button.set_sensitive(!entry.missing);
     button.set_widget_name(LAUNCH);
@@ -101,7 +100,7 @@ fn action_button(title: &str, description: &str) -> gtk::Button {
     button.add_css_class("flat");
     button.add_css_class("ox-library-action");
     button.set_valign(gtk::Align::Center);
-    button.set_child(Some(&ellipsized(title, &[])));
+    button.set_child(Some(&label(title, &[])));
     button.set_tooltip_text(Some(description));
     button.update_property(&[gtk::accessible::Property::Label(description)]);
     button

@@ -19,6 +19,12 @@ mod views;
 
 type Emit = Rc<dyn Fn(Action)>;
 
+pub fn secondary_columns_breakpoint(settings: &gtk::Settings) -> adw::Breakpoint {
+    // The full table needs extra room for several labels whose widths grow
+    // with the desktop font, alongside the sidebar and the primary actions.
+    crate::widgets::width_breakpoint_with_text_allowance(980.0, 560.0, settings)
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Filter {
     #[default]

@@ -207,11 +207,7 @@ fn reset_button(title: &str) -> gtk::Button {
     button
 }
 
-fn column(
-    title: &str,
-    width: Option<i32>,
-    bind: impl Fn(&Entry) -> gtk::Widget + 'static,
-) -> gtk::ColumnViewColumn {
+fn column(title: &str, bind: impl Fn(&Entry) -> gtk::Widget + 'static) -> gtk::ColumnViewColumn {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_bind(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
@@ -223,17 +219,7 @@ fn column(
         }
         item.set_child(child.as_ref());
     });
-    let col = gtk::ColumnViewColumn::new(Some(title), Some(factory));
-    match width {
-        Some(w) => col.set_fixed_width(w),
-        None => col.set_expand(true),
-    }
-    col
-}
-
-fn scaled(px: i32) -> i32 {
-    let scale = gtk::Settings::default().map_or(1.0, |s| widgets::text_scale(&s));
-    (f64::from(px) * scale).round() as i32
+    gtk::ColumnViewColumn::new(Some(title), Some(factory))
 }
 
 fn build_column_view(
@@ -251,20 +237,19 @@ fn build_column_view(
     view.set_reorderable(false);
     view.update_property(&[gtk::accessible::Property::Label(&gettext("AppImages"))]);
 
-    let version = column(&gettext("Version"), Some(scaled(125)), |entry| {
+    let version = column(&gettext("Version"), |entry| {
         rows::version(entry, false).upcast()
     });
     let version_column = version.clone();
-    let name = column(&gettext("Name"), None, move |entry| {
+    let name = column(&gettext("Name"), move |entry| {
         app_identity_cell(entry, &version_column)
     });
-    let source = column(
-        &gettext("Source and size"),
-        Some(scaled(137)),
-        source_and_size,
-    );
-    let status = column(&gettext("Status"), Some(scaled(128)), rows::status);
-    let last = column(&gettext("Last used"), Some(scaled(79)), |e| {
+    name.set_expand(true);
+    let source = column(&gettext("Source and size"), |entry| {
+        label(&source_and_size(entry), &["ox-muted", "ox-label"]).upcast()
+    });
+    let status = column(&gettext("Status"), rows::status);
+    let last = column(&gettext("Last used"), |e| {
         let text = if e.running {
             gettext("Running")
         } else if e.status == Status::Unmanaged {
@@ -273,16 +258,14 @@ fn build_column_view(
         } else {
             widgets::relative_time(e.last_used, widgets::now())
         };
-        ellipsized(&text, &["ox-subtle", "ox-label"]).upcast()
+        label(&text, &["ox-subtle", "ox-label"]).upcast()
     });
     let launch_emit = emit.clone();
-    let launch = column(&gettext("Actions"), Some(scaled(79)), move |entry| {
+    let launch = column(&gettext("Actions"), move |entry| {
         rows::launch(entry, &launch_emit)
     });
     let inspect_emit = emit.clone();
-    let inspect = column("", Some(scaled(76)), move |entry| {
-        rows::inspect(entry, &inspect_emit)
-    });
+    let inspect = column("", move |entry| rows::inspect(entry, &inspect_emit));
     for c in [&name, &version, &source, &status, &last, &launch, &inspect] {
         view.append_column(c);
     }
@@ -295,16 +278,12 @@ fn build_column_view(
     (view, vec![source, last], version, [launch, inspect])
 }
 
-fn source_and_size(entry: &Entry) -> gtk::Widget {
-    ellipsized(
-        &format!(
-            "{} · {}",
-            widgets::source_label(entry.source),
-            widgets::human_size(entry.size)
-        ),
-        &["ox-muted", "ox-label"],
+fn source_and_size(entry: &Entry) -> String {
+    format!(
+        "{} · {}",
+        widgets::source_label(entry.source),
+        widgets::human_size(entry.size)
     )
-    .upcast()
 }
 
 fn app_name(entry: &Entry) -> gtk::Label {
@@ -319,7 +298,14 @@ fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> g
     row.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 28));
     let text = vbox(0);
     text.set_valign(gtk::Align::Center);
-    text.append(&app_name(entry));
+    text.set_hexpand(true);
+    let name = app_name(entry);
+    version_column
+        .bind_property("visible", &name, "width-chars")
+        .transform_to(|_, visible: bool| Some(if visible { 8 } else { -1 }))
+        .sync_create()
+        .build();
+    text.append(&name);
     let version = rows::version(entry, true);
     version_column
         .bind_property("visible", &version, "visible")
@@ -397,7 +383,10 @@ fn grid_card(entry: &Entry, emit: Emit) -> gtk::Widget {
     let title = vbox(2);
     title.set_valign(gtk::Align::Center);
     title.append(&app_name(entry));
-    title.append(&source_and_size(entry));
+    title.append(&ellipsized(
+        &source_and_size(entry),
+        &["ox-muted", "ox-label"],
+    ));
     identity.append(&title);
     card.append(&identity);
     card.append(&rows::version(entry, false));
@@ -530,4 +519,177 @@ fn build_error(emit: Emit) -> (gtk::Box, gtk::Label) {
     card.append(&text);
     outer.append(&card);
     (outer, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use adw::prelude::AdwWindowExt;
+    use gtk::{gio, glib};
+
+    use super::*;
+    use crate::backend::SourceKind;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn library_column_labels_fit_with_large_text() {
+        assert!(adw::init().is_ok());
+        crate::i18n::init();
+        let Some(settings) = gtk::Settings::default() else {
+            panic!("Expected GTK display settings");
+        };
+        settings.set_gtk_font_name(Some("Sans 10"));
+        settings.set_gtk_xft_dpi(180 * 1024);
+        let _styler = crate::theme::Styler::install();
+
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        store.append(&glib::BoxedAnyObject::new(Entry {
+            record: None,
+            name: "Example".into(),
+            version: Some("1.1.1".into()),
+            path: "/apps/Example.AppImage".into(),
+            size: 39_700_000,
+            status: Status::Unmanaged,
+            source: SourceKind::Zsync,
+            running: true,
+            icon: None,
+            last_used: None,
+            installed_at: 0,
+            update: None,
+            missing: false,
+        }));
+        let selection = gtk::SingleSelection::new(Some(store));
+        let (view, ..) = build_column_view(&selection, Rc::new(|_| {}));
+        let scroll = scrolled(&view);
+        let window = gtk::Window::builder()
+            .default_width(1100)
+            .default_height(300)
+            .child(&scroll)
+            .build();
+        window.add_css_class("oxilift");
+
+        present_and_wait_for_layout(&window);
+        assert_fits_horizontally(&scroll);
+
+        for text in [
+            "Example".to_owned(),
+            "1.1.1".to_owned(),
+            gettext("Source and size"),
+            "zsync · 39.7 MB".to_owned(),
+            gettext("Ready to import"),
+            gettext("Running"),
+            gettext("Launch"),
+            gettext("Import"),
+        ] {
+            assert_label_fits(&view, &text);
+        }
+        window.close();
+
+        settings.set_gtk_font_name(Some("Sans 18"));
+        settings.set_gtk_xft_dpi(96 * 1024);
+        assert_library_fits_at_the_compact_breakpoint(&settings);
+    }
+
+    fn assert_library_fits_at_the_compact_breakpoint(settings: &gtk::Settings) {
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        store.append(&glib::BoxedAnyObject::new(Entry {
+            record: None,
+            name: "Local app".into(),
+            version: Some("1.1.1".into()),
+            path: "/apps/Local.AppImage".into(),
+            size: 39_700_000,
+            status: Status::NotIntegrated,
+            source: SourceKind::Unknown,
+            running: false,
+            icon: None,
+            last_used: Some(widgets::now() - 8 * 86_400),
+            installed_at: 0,
+            update: Some("2026.02.0".into()),
+            missing: false,
+        }));
+        let selection = gtk::SingleSelection::new(Some(store));
+        let (view, compact_columns, ..) = build_column_view(&selection, Rc::new(|_| {}));
+        let scroll = scrolled(&view);
+        scroll.set_hexpand(true);
+        let sidebar = hbox(0);
+        sidebar.set_width_request(216);
+        let content = hbox(0);
+        content.append(&sidebar);
+        content.append(&scroll);
+
+        let window = adw::Window::builder()
+            .default_width(1240)
+            .default_height(300)
+            .content(&content)
+            .build();
+        window.add_css_class("oxilift");
+        let breakpoint = super::super::secondary_columns_breakpoint(settings);
+        for column in &compact_columns {
+            breakpoint.add_setter(column, "visible", Some(&false.to_value()));
+        }
+        window.add_breakpoint(breakpoint);
+
+        present_and_wait_for_layout(window.upcast_ref());
+        assert_fits_horizontally(&scroll);
+        assert_label_fits(&view, &fill("Available {}", &["2026.02.0"]));
+        for column in &compact_columns {
+            assert!(
+                !column.is_visible(),
+                "Expected the compact Library layout at {} px",
+                window.width()
+            );
+        }
+        window.close();
+    }
+
+    fn assert_fits_horizontally(scroll: &gtk::ScrolledWindow) {
+        let adjustment = scroll.hadjustment();
+        assert!(
+            adjustment.upper() <= adjustment.page_size(),
+            "Library columns need {} px in a {} px viewport",
+            adjustment.upper(),
+            adjustment.page_size(),
+        );
+    }
+
+    fn present_and_wait_for_layout(window: &gtk::Window) {
+        window.present();
+        let Some(clock) = window.frame_clock() else {
+            panic!("Expected a frame clock for the Library window");
+        };
+        let main = glib::MainLoop::new(None, false);
+        let quit = main.clone();
+        let after_paint = clock.connect_after_paint(move |_| quit.quit());
+        main.run();
+        clock.disconnect(after_paint);
+    }
+
+    fn assert_label_fits(view: &gtk::ColumnView, text: &str) {
+        let Some(label) = find_label(view.upcast_ref(), text) else {
+            panic!("Missing Library label {text:?}");
+        };
+        let layout = label.layout();
+        let (width, height) = layout.pixel_size();
+        assert!(!layout.is_ellipsized(), "Ellipsized Library label {text:?}");
+        assert!(
+            label.width() >= width,
+            "Library label {text:?} is too narrow"
+        );
+        assert!(
+            label.height() >= height,
+            "Library label {text:?} is too short"
+        );
+    }
+
+    fn find_label(widget: &gtk::Widget, text: &str) -> Option<gtk::Label> {
+        if !widget.is_mapped() {
+            return None;
+        }
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            return (label.text() == text).then(|| label.clone());
+        }
+        std::iter::successors(widget.first_child(), gtk::Widget::next_sibling)
+            .find_map(|child| find_label(&child, text))
+    }
 }
