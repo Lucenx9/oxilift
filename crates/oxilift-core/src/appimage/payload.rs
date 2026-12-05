@@ -146,17 +146,34 @@ impl<'a, 'b> Tree<'a, 'b> {
             return Some(icon);
         }
         let name = icon_name?;
-        for ext in ["svg", "png"] {
-            if let Some(icon) = self.read_icon(&PathBuf::from(format!("/{name}.{ext}"))) {
-                return Some(icon);
-            }
+        let bundled = self.icon_in(Path::new("/"), name);
+        if name.contains('/') {
+            return bundled;
         }
-        // Largest hicolor icon that matches the name.
+        bundled
+            .or_else(|| self.themed_icon(name))
+            .or_else(|| self.icon_in(Path::new("/usr/share/pixmaps"), name))
+    }
+
+    fn icon_in(&self, dir: &Path, name: &str) -> Option<Icon> {
+        std::iter::once(dir.join(name))
+            .chain(
+                ["svg", "png"]
+                    .into_iter()
+                    .map(|ext| dir.join(format!("{name}.{ext}"))),
+            )
+            .find_map(|path| self.read_icon(&normalize(&path)))
+    }
+
+    /// Largest bundled hicolor icon that matches the name.
+    fn themed_icon(&self, name: &str) -> Option<Icon> {
         let mut themed: Vec<(u32, &PathBuf)> = self
             .nodes
             .keys()
             .filter(|p| p.starts_with("/usr/share/icons/hicolor"))
-            .filter(|p| p.file_stem().is_some_and(|s| s == name))
+            .filter(|p| {
+                p.file_name().is_some_and(|f| f == name) || p.file_stem().is_some_and(|s| s == name)
+            })
             .map(|p| (hicolor_rank(p), p))
             .collect();
         themed.sort();
