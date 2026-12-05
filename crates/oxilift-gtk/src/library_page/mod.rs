@@ -10,7 +10,7 @@ use gtk::{gio, glib, glib::Unichar};
 use oxilift_core::config::LibraryView;
 
 use crate::backend::{Entry, Snapshot, Status};
-use crate::i18n::{fill, gettext, n_, plural};
+use crate::i18n::{fill, gettext, n_, normalize_search, plural};
 use crate::widgets::vbox;
 
 mod chrome;
@@ -169,13 +169,6 @@ fn is_variation_selector(ch: char) -> bool {
         ch,
         '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}'
     )
-}
-
-fn normalize_search(text: &str) -> String {
-    if text.is_ascii() {
-        return text.to_ascii_lowercase();
-    }
-    glib::normalize(text.to_lowercase(), glib::NormalizeMode::DefaultCompose).into()
 }
 
 pub struct LibraryPage {

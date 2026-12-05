@@ -1,6 +1,7 @@
-//! gettext setup. Every user-visible string goes through `gettext`.
+//! Gettext setup and localized text helpers.
 
 pub use gettextrs::{gettext, ngettext, pgettext};
+use gtk::glib;
 
 pub const DOMAIN: &str = "oxilift";
 
@@ -35,4 +36,12 @@ pub fn fill(template: &str, args: &[&str]) -> String {
         out = out.replacen("{}", a, 1);
     }
     out
+}
+
+/// Case-insensitive search treats canonically equivalent spellings alike.
+pub fn normalize_search(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    glib::normalize(text.to_lowercase(), glib::NormalizeMode::DefaultCompose).into()
 }

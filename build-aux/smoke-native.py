@@ -36,16 +36,34 @@ def isolate_desktop(root, prefix):
     config = root / "config" / "oxilift"
     config.mkdir()
     (config / "config.toml").write_text(
-        f"[storage]\napps_dir = {json.dumps(str(root / 'Applications'))}\n",
+        f"[storage]\napps_dir = {json.dumps(str(root / 'Café Applications'), ensure_ascii=False)}\n",
         encoding="utf-8",
     )
 
 
-def accessible_names(node):
+def accessibles(node):
     if node is not None:
-        yield node.get_name()
+        yield node
         for index in range(node.get_child_count()):
-            yield from accessible_names(node.get_child_at_index(index))
+            yield from accessibles(node.get_child_at_index(index))
+
+
+def accessible_names(node, role=None):
+    items = accessibles(node)
+    if role is not None:
+        items = filter(lambda item: item.get_role() == role, items)
+    return (item.get_name() for item in items)
+
+
+def check_settings_search(desktop):
+    search = next(item for item in accessibles(desktop) if item.get_name() == "Search settings")
+    search.get_editable_text_iface().set_text_contents("CAFE\u0301")
+    wait_for(
+        lambda: "Export report…" not in accessible_names(desktop),
+        "the Settings search to hide unrelated rows",
+    )
+    if "Default folder" not in accessible_names(desktop):
+        raise RuntimeError("The Settings search missed the folder with a canonically equivalent name")
 
 
 def check_settings_navigation(window):
@@ -64,13 +82,17 @@ def check_settings_navigation(window):
 
     resize(1034)
     subprocess.run(["xdotool", "windowfocus", window, "key", "ctrl+comma"], check=True)
-    wait_for(lambda: "Export report…" in accessible_names(desktop), "the last Settings row")
+    wait_for(
+        lambda: "Export report…" in accessible_names(desktop, Atspi.Role.PUSH_BUTTON),
+        "the Settings export button's accessible name",
+    )
     if navigation_visible():
         raise RuntimeError("Settings sections list is visible at 1920×1034")
     resize(560)
     wait_for(navigation_visible, "the list when Settings scrolls")
     resize(1034)
     wait_for(lambda: not navigation_visible(), "the list to disappear")
+    check_settings_search(desktop)
 
 
 def launch_native(handler):
