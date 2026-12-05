@@ -420,7 +420,7 @@ impl Ui {
                 self.settings_return_focus.set(None);
                 self.details.refresh();
             }
-            SettingsAction::Saved => {}
+            SettingsAction::Saved => self.import.refresh_drop_hint(),
             SettingsAction::Reload => {
                 self.settings.refresh_search();
                 self.watch_folders();
