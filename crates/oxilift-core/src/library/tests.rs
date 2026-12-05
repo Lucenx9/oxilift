@@ -3,6 +3,7 @@ use crate::appimage::AppImageInfo;
 use crate::desktop_entry::DesktopFile;
 use crate::testing::Fixture;
 
+mod icons;
 mod removal;
 
 #[test]
