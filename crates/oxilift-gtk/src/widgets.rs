@@ -155,7 +155,7 @@ pub fn app_tile_texture(name: &str, texture: Option<gtk::gdk::Texture>, size: i3
 }
 
 fn tile(name: &str, texture: Option<gtk::gdk::Texture>, size: i32) -> gtk::Widget {
-    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let frame = gtk::Overlay::new();
     frame.set_size_request(size, size);
     frame.set_overflow(gtk::Overflow::Hidden);
     frame.set_valign(gtk::Align::Center);
@@ -170,17 +170,23 @@ fn tile(name: &str, texture: Option<gtk::gdk::Texture>, size: i32) -> gtk::Widge
         Some(texture) => {
             let pic = gtk::Picture::for_paintable(&texture);
             pic.set_content_fit(gtk::ContentFit::Contain);
-            pic.set_size_request(size, size);
             pic.set_can_shrink(true);
-            frame.append(&pic);
+            // The image fills the square without contributing its natural width.
+            frame.add_overlay(&pic);
         }
         None => {
             frame.add_css_class(&format!("ox-tint-{}", tint_index(name)));
-            let mono = gtk::Label::new(Some(&monogram(name)));
-            mono.set_size_request(size, size);
-            mono.set_xalign(0.5);
-            mono.set_yalign(0.5);
-            frame.append(&mono);
+            let initials = monogram(name);
+            if initials.is_empty() {
+                let icon = gtk::Image::from_icon_name("application-x-executable-symbolic");
+                icon.set_pixel_size(size / 2);
+                frame.set_child(Some(&icon));
+            } else {
+                let mono = gtk::Label::new(Some(&initials));
+                mono.set_xalign(0.5);
+                mono.set_yalign(0.5);
+                frame.set_child(Some(&mono));
+            }
         }
     }
     frame.update_property(&[gtk::accessible::Property::Label(name)]);
@@ -277,7 +283,9 @@ pub fn relative_time(then: Option<u64>, now: u64) -> String {
     let Some(then) = then else {
         return gettext("Never");
     };
-    let secs = now.saturating_sub(then);
+    let Some(secs) = now.checked_sub(then) else {
+        return gettext("Unknown");
+    };
     let days = secs / 86_400;
     let n = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
     match secs {
@@ -400,6 +408,8 @@ mod tests {
         assert_eq!(monogram("LM Studio"), "LM");
         assert_eq!(monogram("balenaEtcher"), "Ba");
         assert_eq!(relative_time(None, 10), "Never");
+        assert_eq!(relative_time(Some(10), 9), "Unknown");
+        assert_eq!(relative_time(Some(10), 10), "Just now");
         assert_eq!(relative_time(Some(100), 220), "2 min ago");
         assert_eq!(relative_time(Some(0), 86_400 * 3), "3 days ago");
         assert_eq!(relative_time(Some(0), 86_400 * 8), "Last week");

@@ -377,12 +377,14 @@ fn grid_card(e: &Entry, emit: Emit) -> gtk::Widget {
     let text = vbox(2);
     text.add_css_class("ox-card-text");
     text.append(&ellipsized(&e.name, &["ox-app-name"]));
-    let meta = format!(
-        "{} · {}",
-        e.version.as_deref().unwrap_or("—"),
-        widgets::human_size(e.size)
-    );
-    text.append(&label(&meta, &["ox-mono-small", "ox-subtle"]));
+    let meta = hbox(6);
+    let style = &["ox-mono-small", "ox-subtle"];
+    let version = ellipsized(e.version.as_deref().unwrap_or("—"), style);
+    version.set_max_width_chars(18);
+    meta.append(&version);
+    meta.append(&label("·", style));
+    meta.append(&label(&widgets::human_size(e.size), style));
+    text.append(&meta);
     card.append(&text);
     let status = widgets::status_chip(e);
     status.set_size_request(-1, 22);

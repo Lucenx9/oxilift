@@ -77,8 +77,10 @@ fn row(version: &str, note: &str, trailing: &gtk::Widget, class: &str) -> gtk::B
     row.add_css_class(class);
     let v = widgets::ellipsized(version, &["ox-mono", "ox-version"]);
     v.set_size_request(64, -1);
+    v.set_max_width_chars(18);
     row.append(&v);
     let n = widgets::wrapped(note, &["ox-muted", "ox-label"]);
+    n.set_wrap_mode(gtk::pango::WrapMode::Word);
     n.set_hexpand(true);
     row.append(&n);
     trailing.set_valign(gtk::Align::Center);
