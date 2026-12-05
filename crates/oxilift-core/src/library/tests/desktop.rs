@@ -1,0 +1,135 @@
+use super::*;
+use std::os::unix::fs::PermissionsExt;
+
+#[test]
+fn desktop_names_survive_install_rename_and_reset() {
+    let env = env();
+    let image = env.downloads.join("Settings.AppImage");
+    let template = b"[Desktop Entry]\nType=Application\nName=Settings\nName[it]=Impostazioni\nName[de]=Einstellungen\nExec=AppRun %f\nNoDisplay=true\nMimeType=text/plain;\n";
+    Fixture::default()
+        .file("org.example.Settings.desktop", template)
+        .write_to(&image)
+        .unwrap();
+    let info = appimage::inspect(&image).unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(&info, &InstallOptions::default()).unwrap();
+
+    let desktop = env.paths.desktop_file(&info.app_id);
+    let read = || DesktopFile::parse(&std::fs::read_to_string(&desktop).unwrap());
+    let original = read();
+    assert_eq!(original.main("Name[it]"), Some("Impostazioni"));
+    assert_eq!(original.main("Name[de]"), Some("Einstellungen"));
+    assert_eq!(original.main("NoDisplay"), Some("true"));
+    assert_eq!(original.main("MimeType"), Some("text/plain;"));
+
+    lib.update_settings(&info.app_id, |s| s.menu_name = Some("Settings".into()))
+        .unwrap();
+    let renamed = read();
+    assert_eq!(renamed.main("Name"), Some("Settings"));
+    assert_eq!(renamed.main("Name[it]"), None);
+    assert_eq!(renamed.main("Name[de]"), None);
+
+    lib.update_settings(&info.app_id, |s| s.menu_name = None)
+        .unwrap();
+    assert_eq!(read(), original);
+}
+
+#[test]
+fn same_name_apps_keep_separate_launchers_and_leave_external_integration_alone() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let copy = InstallOptions {
+        mode: InstallMode::Copy,
+        ..Default::default()
+    };
+    let external_image = env.downloads.join("org.a.Demo/Demo.AppImage");
+    let external_icon = env.downloads.join("demo.png");
+    let external_desktop = env.paths.applications_dir().join("demo.desktop");
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Demo\nExec=\"{0}\" %U\nTryExec={0}\nIcon={1}\n",
+        external_image.display(),
+        external_icon.display()
+    );
+    std::fs::create_dir_all(env.paths.applications_dir()).unwrap();
+    std::fs::write(&external_desktop, &entry).unwrap();
+    std::fs::write(&external_icon, crate::testing::PNG_1X1).unwrap();
+    for (id, filename) in [
+        ("org.a.Demo", "Demo.AppImage"),
+        ("org.b.Demo", "Demo (2).AppImage"),
+    ] {
+        let dir = env.downloads.join(id);
+        std::fs::create_dir(&dir).unwrap();
+        let image = dir.join("Demo.AppImage");
+        Fixture::app(id, "Demo", "1.0").write_to(&image).unwrap();
+        std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let info = appimage::inspect(&image).unwrap();
+        lib.install(&info, &copy).unwrap();
+        assert_eq!(lib.get(id).unwrap().path, env.paths.apps_dir.join(filename));
+        assert_eq!(
+            appimage::sha256_file(&env.paths.launcher(id)).unwrap(),
+            info.sha256
+        );
+        let entry = std::fs::read_to_string(env.paths.desktop_file(id)).unwrap();
+        let entry = DesktopFile::parse(&entry);
+        assert_eq!(entry.main("TryExec"), None);
+        assert_eq!(
+            entry.main("Exec"),
+            Some(format!("{} %U", env.paths.launcher(id).display()).as_str())
+        );
+    }
+    let digest = lib.get("org.a.Demo").unwrap().sha256.clone();
+    let plan = lib.removal_plan("org.a.Demo", false).unwrap();
+    lib.remove(&plan).unwrap();
+    assert!(!env.paths.desktop_file("org.a.Demo").exists());
+    assert_eq!(appimage::sha256_file(&external_image).unwrap(), digest);
+    assert_eq!(std::fs::read_to_string(external_desktop).unwrap(), entry);
+    assert_eq!(
+        std::fs::read(external_icon).unwrap(),
+        crate::testing::PNG_1X1
+    );
+    assert!(env.paths.launcher("org.b.Demo").is_file());
+    assert!(env.paths.desktop_file("org.b.Demo").is_file());
+}
+
+#[test]
+fn updated_desktop_actions_use_the_same_launcher_after_a_rename() {
+    let env = env();
+    let paths = Paths::under(&env.paths.home.join("User Home"));
+    let mut lib = Library::open(paths.clone()).unwrap();
+    let id = "org.example.Demo";
+    let gallery =
+        "Actions=gallery;\n\n[Desktop Action gallery]\nName=Gallery\nExec=AppRun --gallery %F\n";
+    for (filename, name, action) in [
+        ("v1.AppImage", "Demo", ""),
+        ("v2.AppImage", "New Demo", gallery),
+    ] {
+        let image = env.downloads.join(filename);
+        let desktop =
+            format!("[Desktop Entry]\nType=Application\nName={name}\nExec=AppRun %U\n{action}");
+        Fixture::default()
+            .file("org.example.Demo.desktop", desktop.as_bytes())
+            .write_to(&image)
+            .unwrap();
+        lib.install(
+            &appimage::inspect(&image).unwrap(),
+            &InstallOptions::default(),
+        )
+        .unwrap();
+    }
+    assert_eq!(lib.apps().len(), 1);
+    assert_eq!(
+        std::fs::read_link(paths.launcher(id)).unwrap(),
+        paths.apps_dir.join("v2.AppImage")
+    );
+    let desktop = DesktopFile::parse(&std::fs::read_to_string(paths.desktop_file(id)).unwrap());
+    assert_eq!(desktop.main("Name"), Some("New Demo"));
+    let launcher = format!(r#""{}""#, paths.launcher(id).display());
+    assert_eq!(
+        desktop.main("Exec"),
+        Some(format!("{launcher} %U").as_str())
+    );
+    assert_eq!(
+        desktop.get("Desktop Action gallery", "Exec"),
+        Some(format!("{launcher} --gallery %F").as_str())
+    );
+}

@@ -77,7 +77,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
         right.append(&existing_banner(info, record, same_file));
     }
     let form = Form::new(backend, info, existing);
-    right.append(&form.card());
+    right.append(&form.card(info));
     let location = Rc::new(Location::new(backend, subject.path, handlers));
     right.append(&location.card);
 
@@ -294,8 +294,6 @@ fn existing_banner(info: &AppImageInfo, record: &AppRecord, same_file: bool) -> 
 
 /// The integration checkboxes and the menu name.
 struct Form {
-    base: AppSettings,
-    app_name: String,
     menu: gtk::CheckButton,
     icon: gtk::CheckButton,
     handlers: gtk::CheckButton,
@@ -334,8 +332,6 @@ impl Form {
             handlers: check(i.mime_handlers, handles),
             path: check(i.add_to_path, true),
             name: gtk::Entry::new(),
-            app_name: info.name.clone(),
-            base,
         };
         // Handlers are registered by the menu entry's .desktop file.
         form.handlers.set_sensitive(handles && menu_on);
@@ -343,11 +339,9 @@ impl Form {
         form.menu
             .connect_toggled(move |m| handlers.set_sensitive(handles && m.is_active()));
         form.name
-            .set_text(form.base.menu_name.as_deref().unwrap_or(info.name.as_str()));
-        set_check_label(
-            &form.menu,
-            &glib::markup_escape_text(&gettext("Add to app menu")),
-        );
+            .set_placeholder_text(Some(&gettext("Use the app’s default name")));
+        form.name
+            .set_text(base.menu_name.as_deref().unwrap_or_default());
         let icon_text = if info.icon.is_some() {
             gettext("Install icon")
         } else {
@@ -368,20 +362,35 @@ impl Form {
         Rc::new(form)
     }
 
-    fn card(&self) -> gtk::Widget {
+    fn card(&self, info: &AppImageInfo) -> gtk::Widget {
         let (card, body) = panel(&gettext("Desktop integration"), None, false);
+        let hidden = info
+            .desktop_entry
+            .as_ref()
+            .and_then(|d| d.main("NoDisplay"))
+            == Some("true");
+        let (menu_label, name_label) = if hidden {
+            (
+                gettext("Register desktop entry (hidden from app menu)"),
+                gettext("Desktop entry name"),
+            )
+        } else {
+            (gettext("Add to app menu"), gettext("Name in app menu"))
+        };
+        self.menu
+            .set_child(Some(&widgets::wrapped(&menu_label, &[])));
+        self.menu
+            .update_property(&[gtk::accessible::Property::Label(&menu_label)]);
         body.set_spacing(2);
         for c in [&self.menu, &self.icon, &self.handlers, &self.path] {
             c.add_css_class("ox-check");
             body.append(c);
         }
-        let name_label = label(&gettext("Name in app menu"), &["ox-label", "ox-muted"]);
-        name_label.set_margin_top(8);
-        body.append(&name_label);
+        let caption = label(&name_label, &["ox-label", "ox-muted"]);
+        caption.set_margin_top(8);
+        body.append(&caption);
         self.name
-            .update_property(&[gtk::accessible::Property::Label(&gettext(
-                "Name in app menu",
-            ))]);
+            .update_property(&[gtk::accessible::Property::Label(&name_label)]);
         let menu = self.menu.clone();
         self.name.set_sensitive(menu.is_active());
         let name = self.name.clone();
@@ -399,7 +408,7 @@ impl Form {
             mime_handlers: self.handlers.is_active(),
             add_to_path: self.path.is_active(),
         };
-        let menu_name = (!name.is_empty() && name != self.app_name).then_some(name);
+        let menu_name = (!name.is_empty()).then_some(name);
         (integration, menu_name)
     }
 }

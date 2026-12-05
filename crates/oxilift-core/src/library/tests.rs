@@ -3,6 +3,7 @@ use crate::appimage::AppImageInfo;
 use crate::desktop_entry::DesktopFile;
 use crate::testing::Fixture;
 
+mod desktop;
 mod icons;
 mod removal;
 
@@ -183,7 +184,10 @@ fn update_keeps_previous_version_and_rollback_swaps() {
     let app = lib.get(id).unwrap().clone();
     assert_eq!(app.versions[0].version.as_deref(), Some("1.7.4"));
 
-    lib.rollback(id, &app.versions[0].sha256, 1).unwrap();
+    let previous = app.versions[0].sha256.clone();
+    drop(lib);
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.rollback(id, &previous, 1).unwrap();
     let app = lib.get(id).unwrap();
     assert_eq!(app.version.as_deref(), Some("1.7.4"));
     assert_eq!(app.path, env.paths.apps_dir.join("Obsidian-1.7.4.AppImage"));
@@ -634,10 +638,12 @@ fn failed_first_install_preserves_an_existing_icon_for_an_iconless_image() {
 fn rollback_rejects_replaced_kept_bytes() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
-    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let old = fixture(&env, "Obsidian.AppImage", "1.7.4");
     lib.install(&old, &InstallOptions::default()).unwrap();
-    let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let current = fixture(&env, "Obsidian.AppImage", "1.8.0");
     lib.install_update(&current, 1).unwrap();
+    drop(lib);
+    let mut lib = Library::open(env.paths.clone()).unwrap();
     let kept = &lib.get(&old.app_id).unwrap().versions[0];
     let replacement = fixture(&env, "replacement.AppImage", "1.0.0");
     std::fs::rename(replacement.path, &kept.path).unwrap();
@@ -646,6 +652,10 @@ fn rollback_rejects_replaced_kept_bytes() {
 
     assert!(matches!(error, LibraryError::Changed(_)));
     assert_eq!(lib.get(&old.app_id).unwrap().sha256, current.sha256);
+    assert_eq!(
+        appimage::sha256_file(&env.paths.launcher(&old.app_id)).unwrap(),
+        current.sha256
+    );
 }
 
 #[test]
