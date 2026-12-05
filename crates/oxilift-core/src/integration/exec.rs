@@ -52,18 +52,23 @@ impl DesktopExec {
         )
     }
 
+    fn split_operands<'a>(
+        &self,
+        argv: &'a [OsString],
+    ) -> io::Result<(&'a [OsString], &'a [OsString])> {
+        argv.get(1..)
+            .and_then(|args| args.split_at_checked(self.environment.assignments.len()))
+            .ok_or_else(|| io::Error::other("missing desktop environment assignment"))
+    }
+
     pub(crate) fn configure(self, command: &mut Command, argv: Vec<OsString>) -> io::Result<()> {
-        let mut operands = argv.into_iter().skip(1);
-        let assignments = self.environment.assignments.len();
+        let (environment, args) = self.split_operands(&argv)?;
         self.environment.apply_options(command);
-        for operand in operands.by_ref().take(assignments) {
-            let assignment = operand
-                .to_str()
-                .and_then(|s| s.split_once('='))
-                .ok_or_else(|| io::Error::other("invalid desktop environment assignment"))?;
-            command.env(assignment.0, assignment.1);
+        for operand in environment {
+            let (key, value) = assignment(operand)?;
+            command.env(key, value);
         }
-        command.args(operands);
+        command.args(args);
         Ok(())
     }
 
@@ -74,18 +79,35 @@ impl DesktopExec {
         image: &Path,
         directory: Option<&Path>,
         argv: Vec<OsString>,
-    ) -> Vec<OsString> {
+    ) -> io::Result<Vec<OsString>> {
+        let (environment, operands) = self.split_operands(&argv)?;
         let mut args = vec![OsString::from("/usr/bin/env")];
-        args.extend(self.environment.options(directory));
-        let mut operands = argv.into_iter().skip(1);
-        args.extend(operands.by_ref().take(self.environment.assignments.len()));
-        // env treats a program name containing '=' as another assignment.
-        if image.as_os_str().as_encoded_bytes().contains(&b'=') {
+        args.extend(self.environment.flags());
+        for operand in environment {
+            assignment(operand)?;
+            args.push(operand.clone());
+        }
+
+        // Terminal servers can start children in their own working directory.
+        // Pass the path as data to a fixed command; this also works with BusyBox env.
+        let cwd =
+            self.environment.directory.as_ref().map(|dir| {
+                directory.map_or_else(|| Path::new(dir).to_owned(), |base| base.join(dir))
+            });
+        if let Some(dir) = cwd.as_deref().or(directory) {
+            args.extend([
+                "/bin/sh".into(),
+                "-c".into(),
+                r#"cd "$0" && exec "$@""#.into(),
+                std::path::absolute(dir)?.into(),
+            ]);
+        } else if image.as_os_str().as_encoded_bytes().contains(&b'=') {
+            // env treats a program name containing '=' as another assignment.
             args.extend(["/bin/sh".into(), "-c".into(), r#"exec "$0" "$@""#.into()]);
         }
         args.push(image.into());
-        args.extend(operands);
-        args
+        args.extend_from_slice(operands);
+        Ok(args)
     }
 
     pub(super) fn render(&self, launcher: &Path) -> String {
@@ -106,6 +128,14 @@ impl DesktopExec {
         }
         parts.join(" ")
     }
+}
+
+fn assignment(operand: &std::ffi::OsStr) -> io::Result<(&str, &str)> {
+    operand
+        .to_str()
+        .and_then(|s| s.split_once('='))
+        .filter(|(key, _)| valid_variable(key))
+        .ok_or_else(|| io::Error::other("invalid desktop environment assignment"))
 }
 
 fn valid_variable(key: &str) -> bool {
@@ -250,7 +280,7 @@ impl Environment {
         Some(())
     }
 
-    fn options(&self, directory: Option<&Path>) -> Vec<OsString> {
+    fn flags(&self) -> Vec<OsString> {
         let mut args = Vec::new();
         if self.clear {
             args.push("-i".into());
@@ -258,22 +288,18 @@ impl Environment {
         for key in &self.unset {
             args.extend(["-u".into(), key.into()]);
         }
-        let cwd = self
-            .directory
-            .as_ref()
-            .map(|dir| directory.map_or_else(|| Path::new(dir).to_owned(), |base| base.join(dir)));
-        if let Some(dir) = cwd.as_deref().or(directory) {
-            args.extend(["-C".into(), dir.into()]);
-        }
         args
     }
 
     fn desktop_prefix(&self) -> Vec<String> {
         let mut args: Vec<_> = self
-            .options(None)
+            .flags()
             .into_iter()
             .map(|arg| quote_arg(&arg.to_string_lossy()))
             .collect();
+        if let Some(dir) = &self.directory {
+            args.extend(["-C".into(), quote_arg(dir)]);
+        }
         args.extend(self.assignments.iter().cloned());
         if !args.is_empty() {
             args.insert(0, "env".into());
@@ -301,6 +327,15 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     #[test]
+    fn terminal_command_rejects_an_expanded_assignment_without_a_key() {
+        let exec = DesktopExec::new("env PROFILE=value AppRun", &LaunchOptions::default());
+        let operands = ["AppRun", "invalid"].map(OsString::from).to_vec();
+        assert!(exec
+            .terminal_argv(Path::new("/image"), None, operands)
+            .is_err());
+    }
+
+    #[test]
     fn terminal_command_applies_the_working_directory_and_environment_to_the_image() {
         let tmp = tempfile::tempdir().unwrap();
         let image = tmp.path().join("probe=terminal");
@@ -319,11 +354,13 @@ mod tests {
             "probe",
             "two words;$HOME",
         ];
-        let args = exec.terminal_argv(
-            &image,
-            Some(tmp.path()),
-            operands.map(OsString::from).to_vec(),
-        );
+        let args = exec
+            .terminal_argv(
+                &image,
+                Some(tmp.path()),
+                operands.map(OsString::from).to_vec(),
+            )
+            .unwrap();
         let output = Command::new(&args[0])
             .args(&args[1..])
             .env("UNRELATED", "outside")

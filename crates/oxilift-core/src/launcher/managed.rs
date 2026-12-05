@@ -36,7 +36,7 @@ pub fn launch_managed(paths: &Paths, app: &AppRecord) -> io::Result<u32> {
     if keyfile.boolean(MAIN_GROUP, "Terminal").unwrap_or(false) {
         // A terminal can dispatch asynchronously. Use the reviewed image's
         // concrete path, which staged updates retain for desktop launches.
-        return super::terminal::launch(&exec.terminal_argv(&app.path, directory, argv));
+        return super::terminal::launch(&exec.terminal_argv(&app.path, directory, argv)?);
     }
     let launcher = paths.launcher(&app.id);
     let mut command = super::host_command(&launcher);
