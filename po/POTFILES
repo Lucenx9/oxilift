@@ -22,6 +22,7 @@ crates/oxilift-gtk/src/settings_page/sections.rs
 crates/oxilift-gtk/src/settings_page/system.rs
 crates/oxilift-gtk/src/shortcuts.rs
 crates/oxilift-gtk/src/sidebar.rs
+crates/oxilift-gtk/src/sidebar/locations.rs
 crates/oxilift-gtk/src/update_center.rs
 crates/oxilift-gtk/src/updates_page/history.rs
 crates/oxilift-gtk/src/updates_page/mod.rs

@@ -35,7 +35,7 @@ pub(super) fn file(ctx: &Ctx) -> gtk::Widget {
     sha.set_xalign(0.0);
     sha.set_tooltip_text(Some(&r.sha256));
     sha.set_selectable(true);
-    let data = label(&gettext("Looking…"), &["ox-mono", "ox-muted"]);
+    let data = label(&gettext("Looking…"), &["ox-muted"]);
     data.set_wrap(true);
     data.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     fill_user_data(ctx, &data);
@@ -68,6 +68,8 @@ fn fill_user_data(ctx: &Ctx, target: &gtk::Label) {
                 if dirs.is_empty() {
                     gettext("None found")
                 } else {
+                    // Monospace only for paths, not for the status words.
+                    target.add_css_class("ox-mono");
                     dirs.join("\n")
                 }
             }

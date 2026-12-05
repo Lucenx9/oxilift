@@ -36,7 +36,8 @@ const HIGH_CONTRAST: &str = "
 @define-color ox_border @ox_text_muted;
 @define-color ox_border_strong @ox_text;
 @define-color ox_text_subtle @ox_text_muted;
-.ox-chip, .ox-meta, .ox-badge { box-shadow: inset 0 0 0 1px currentColor; }
+.ox-chip:not(.unmanaged):not(.unknown), .ox-meta, .ox-badge { box-shadow: inset 0 0 0 1px currentColor; }
+.ox-chip.unmanaged, .ox-chip.unknown { border-color: currentColor; }
 .ox-danger-panel, button.ox-danger-outline { border-color: @ox_danger; }
 ";
 

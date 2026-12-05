@@ -9,10 +9,11 @@ fn groups() -> Vec<(String, Vec<(String, &'static str)>)> {
         (
             gettext("General"),
             vec![
-                (gettext("Search apps"), "<Control>k"),
+                (gettext("Search apps"), "<Control>k <Control>f"),
                 (gettext("Import an AppImage"), "<Control>o"),
                 (gettext("Check for updates"), "<Control>u"),
                 (gettext("Settings"), "<Control>comma"),
+                (gettext("Go back"), "<Alt>Left Escape"),
                 (gettext("Reload the library"), "F5"),
                 (gettext("Keyboard shortcuts"), "<Control>question"),
                 (gettext("Close the window"), "<Control>w"),

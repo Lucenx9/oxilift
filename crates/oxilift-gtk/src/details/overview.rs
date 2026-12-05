@@ -328,6 +328,7 @@ pub(crate) fn source_dialog(
     body.append(&entry);
     body.append(&error);
     dialog.set_extra_child(Some(&body));
+    let field = entry.clone();
     let entry = entry.downgrade();
     dialog.connect_response(Some("save"), move |_, _| {
         let Some(entry) = entry.upgrade() else {
@@ -337,6 +338,8 @@ pub(crate) fn source_dialog(
         on_save((!text.is_empty()).then_some(text));
     });
     dialog.present(Some(parent));
+    // Type right away instead of tabbing past the buttons first.
+    dialog.set_focus(Some(&field));
 }
 
 /// What leaving the field empty does: use the embedded source, remove the

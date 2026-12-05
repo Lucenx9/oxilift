@@ -133,7 +133,11 @@ fn group_row(
     );
     if group.required {
         let included = vbox(2);
-        included.append(&label(&gettext("Included"), &["ox-subtle"]));
+        let tag = label(&gettext("Included"), &["ox-subtle"]);
+        // Right-aligned, like the amount column in the optional rows.
+        tag.set_xalign(1.0);
+        amount.set_xalign(1.0);
+        included.append(&tag);
         included.append(&amount);
         title.append(&included);
         row.append(&title);

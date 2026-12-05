@@ -26,7 +26,7 @@ window.oxilift { font-size: 0.975rem; }
 .ox-nav { background: transparent; }
 .ox-nav > row { min-height: 32px; border-radius: 6px; padding: 0 10px; margin: 1px 0; color: @ox_text_muted; }
 .ox-nav > row:hover { background: alpha(@ox_text, 0.05); color: @ox_text; }
-.ox-nav > row:selected { background: alpha(@ox_text, 0.08); color: @ox_text; }
+.ox-nav > row:selected, .ox-nav > row.active { background: alpha(@ox_text, 0.08); color: @ox_text; }
 .ox-nav > row:focus-visible { outline: 2px solid @ox_accent_text; outline-offset: -2px; }
 .ox-badge {
   background: @ox_accent_text; color: @ox_bg_window; border-radius: 9px;
@@ -182,14 +182,14 @@ button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus
 .ox-meta.plain { font-family: inherit; }
 .ox-meta.missing { background: @ox_danger_subtle; color: @ox_danger; border-color: transparent; font-family: inherit; }
 .ox-meta .ox-dot { min-width: 6px; min-height: 6px; border-radius: 3px; }
-button.ox-outline { background: @ox_surface_raised; border: 1px solid @ox_border_strong; padding: 0 14px; min-height: 32px; font-weight: 500; }
+button.ox-outline { background: @ox_surface_raised; border: 1px solid @ox_border_strong; padding: 0 14px; min-height: 28px; font-weight: 500; }
 button.ox-outline:hover { background: alpha(@ox_text, 0.08); }
 .ox-hero button.suggested-action { min-height: 32px; padding: 0 14px; }
 menubutton.ox-more > button { min-width: 32px; min-height: 32px; padding: 0; border: 1px solid @ox_border; background: transparent; }
 .ox-tabs { padding: 0 24px; border-bottom: 1px solid @ox_border; }
 .ox-tabs > button {
   background: none; border: none; border-radius: 0; box-shadow: none;
-  padding: 0 0 10px; margin-right: 20px; min-height: 0;
+  padding: 4px 6px 10px; margin-right: 8px; min-height: 0; border-radius: 4px 4px 0 0;
   color: @ox_text_subtle; font-weight: 400;
 }
 .ox-tabs > button:hover { color: @ox_text; background: none; }
@@ -197,6 +197,8 @@ menubutton.ox-more > button { min-width: 32px; min-height: 32px; padding: 0; bor
 .ox-tabs > button:active { transform: none; }
 /* Inside the tab, so the ring doesn't cross the divider or underline. */
 .ox-tabs > button:focus-visible { outline-offset: -2px; }
+/* The padding gives the ring room; the first label still lines up with the content. */
+.ox-tabs > button:first-child { margin-left: -6px; }
 
 .ox-panel { background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; }
 .ox-panel-header { padding: 11px 14px 0 14px; min-height: 24px; }
@@ -234,7 +236,7 @@ button { font-weight: 500; }
 .ox-segmented > button:checked { font-weight: 500; }
 /* 30 px controls (tokens size.control): drop libadwaita's vertical padding. */
 button.text-button { padding: 0 12px; }
-.ox-tabs > button.text-button { padding: 0 0 10px; }
+.ox-tabs > button.text-button { padding: 4px 6px 10px; }
 
 /* Import (Import.dc.html) */
 .ox-steps { margin: 18px 8px 0 8px; }

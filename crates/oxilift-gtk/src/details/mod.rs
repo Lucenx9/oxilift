@@ -197,6 +197,15 @@ impl DetailsPage {
         self.render(&ctx, false, false);
     }
 
+    /// Keyboard focus on the current tab. Without it the clicked library
+    /// row's button vanishes, focus falls back to the sidebar, and Escape
+    /// can't go back.
+    pub fn focus(&self) {
+        if let Some((_, b)) = self.tab_buttons.iter().find(|(_, b)| b.is_active()) {
+            b.grab_focus();
+        }
+    }
+
     /// Forgets the app on screen, so opening it again starts fresh.
     pub fn forget(&self) {
         self.shown.borrow_mut().take();

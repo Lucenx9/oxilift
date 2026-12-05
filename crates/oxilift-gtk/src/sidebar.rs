@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 
+mod locations;
+
 use crate::backend::{Snapshot, SourceKind};
 use crate::i18n::{fill, gettext, n_, plural};
 use crate::widgets::{self, hbox, icon_button, label, vbox};
@@ -36,7 +38,7 @@ pub struct Sidebar {
     steps: (gtk::Box, Vec<gtk::Box>),
     queue: QueueCard,
     on_updates: std::cell::Cell<bool>,
-    locations: gtk::ListBox,
+    locations: locations::Locations,
     sources: gtk::Box,
     storage_label: gtk::Label,
     storage_bar: (gtk::Box, gtk::Box),
@@ -68,8 +70,8 @@ impl Sidebar {
         middle.append(&nav.list);
         let browse = vbox(0);
         browse.append(&caption(&gettext("Locations")));
-        let locations = build_locations(&on_action);
-        browse.append(&locations);
+        let locations = locations::Locations::new(&on_action);
+        browse.append(&locations.list);
         browse.append(&caption(&gettext("Update sources")));
         let sources = vbox(9);
         sources.set_margin_start(18);
@@ -133,6 +135,17 @@ impl Sidebar {
         for (p, b) in &self.rail_buttons {
             mark_active(b, *p == page);
         }
+        if page != Page::Library {
+            self.locations.mark_dir(None);
+        }
+    }
+
+    /// Marks the folder filtering the library (`None`: no filter). While
+    /// one is marked, Library isn't selected: the folder row stands for it.
+    pub fn set_location(&self, dir: Option<&std::path::Path>) {
+        if self.locations.mark_dir(dir) {
+            self.nav.unselect_all();
+        }
     }
 
     /// Keyboard focus on the selected page's row.
@@ -180,29 +193,7 @@ impl Sidebar {
 
     pub fn set_snapshot(&self, snap: &Snapshot, display: impl Fn(&std::path::Path) -> String) {
         self.library_count.set_text(&snap.entries.len().to_string());
-        // Rebuilding drops keyboard focus; give it back to the same folder.
-        let focused = self.locations.focus_child().map(|r| r.widget_name());
-        while let Some(row) = self.locations.row_at_index(0) {
-            self.locations.remove(&row);
-        }
-        for (dir, n) in &snap.locations {
-            let row = gtk::ListBoxRow::new();
-            row.set_widget_name(&format!("loc:{}", dir.display()));
-            let b = hbox(10);
-            b.append(&gtk::Image::from_icon_name("folder-symbolic"));
-            let name = label(&display(dir), &["ox-mono"]);
-            name.set_hexpand(true);
-            name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-            name.set_max_width_chars(17);
-            b.append(&name);
-            b.append(&label(&n.to_string(), &["ox-mono-small", "ox-subtle"]));
-            row.set_child(Some(&b));
-            row.set_tooltip_text(Some(&fill("Show apps in {}", &[&display(dir)])));
-            self.locations.append(&row);
-            if focused.as_ref() == Some(&row.widget_name()) {
-                row.grab_focus();
-            }
-        }
+        self.locations.set(&snap.locations, &display);
 
         while let Some(child) = self.sources.first_child() {
             self.sources.remove(&child);
@@ -535,18 +526,6 @@ fn build_steps() -> (gtk::Box, Vec<gtk::Box>) {
     (list, rows)
 }
 
-fn build_locations(on_action: &OnAction) -> gtk::ListBox {
-    let list = nav_list(&gettext("Locations"));
-    list.set_selection_mode(gtk::SelectionMode::None);
-    let act = on_action.clone();
-    list.connect_row_activated(move |_, row| {
-        if let Some(p) = row.widget_name().strip_prefix("loc:") {
-            act(SidebarAction::Location(PathBuf::from(p)));
-        }
-    });
-    list
-}
-
 /// Storage meter and the Settings row, pinned to the bottom.
 fn build_footer(on_action: &OnAction) -> (gtk::Box, gtk::Label, (gtk::Box, gtk::Box)) {
     let footer = vbox(10);
@@ -569,8 +548,8 @@ fn build_footer(on_action: &OnAction) -> (gtk::Box, gtk::Label, (gtk::Box, gtk::
     settings.add_css_class("ox-nav");
     settings.set_selection_mode(gtk::SelectionMode::None);
     // The footer has no side padding: a negative margin here made GTK warn.
-    settings.set_margin_start(6);
-    settings.set_margin_end(6);
+    settings.set_margin_start(8);
+    settings.set_margin_end(8);
     settings.append(&nav_row(
         "emblem-system-symbolic",
         &gettext("Settings"),

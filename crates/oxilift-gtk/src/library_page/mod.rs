@@ -87,6 +87,8 @@ pub enum Action {
     Adopt(Vec<PathBuf>),
     Reload,
     ViewChanged(LibraryView),
+    /// Search, chips and folder were cleared from the no-results screen.
+    FiltersReset,
 }
 
 #[derive(Default)]
@@ -202,13 +204,22 @@ impl LibraryPage {
         self.toolbar
             .grid_toggle
             .set_active(view == LibraryView::Grid);
-        self.refresh_visible_state();
+        // Before the first snapshot an empty store means "still loading",
+        // not "no apps": leave the loading (or error) screen up.
+        if self.store.n_items() > 0 {
+            self.refresh_visible_state();
+        }
     }
 
     pub fn set_filter(&self, filter: Filter) {
         if let Some((_, button, _)) = self.toolbar.chips.iter().find(|(f, _, _)| *f == filter) {
             button.set_active(true);
         }
+    }
+
+    /// The folder filtering the list, if any.
+    pub fn location(&self) -> Option<PathBuf> {
+        self.query.location.borrow().clone()
     }
 
     /// Shows only apps in `location` (a sidebar folder); `name` is how it
@@ -485,6 +496,9 @@ impl LibraryPage {
             "list"
         };
         self.toolbar.bar.set_visible(total > 0);
+        // Compact mode keeps these in the header; nothing to sort or search.
+        self.header.sort_icon.set_sensitive(total > 0);
+        self.header.search_toggle.set_sensitive(total > 0);
         self.states.stack.set_transition_type(
             if self.states.stack.visible_child_name().as_deref() == Some("loading") {
                 gtk::StackTransitionType::Crossfade

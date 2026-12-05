@@ -37,6 +37,7 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
         update.set_child(Some(&text));
         update.set_tooltip_text(Some(&title));
         update.add_css_class("suggested-action");
+        update.add_css_class("text-button");
         update.set_valign(gtk::Align::Center);
         let emit = ctx.emit.clone();
         let id = ctx.record.id.clone();

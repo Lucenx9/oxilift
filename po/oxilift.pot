@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-05 01:28+0100\n"
+"POT-Creation-Date: 2026-12-05 01:46+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -52,17 +52,17 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/oxilift-gtk/src/details/files.rs:16
-#: crates/oxilift-gtk/src/details/hero.rs:130
+#: crates/oxilift-gtk/src/details/hero.rs:131
 msgid "Copy path"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/files.rs:21
-#: crates/oxilift-gtk/src/details/hero.rs:156
+#: crates/oxilift-gtk/src/details/hero.rs:157
 msgid "Path copied"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/files.rs:23
-#: crates/oxilift-gtk/src/details/hero.rs:127
+#: crates/oxilift-gtk/src/details/hero.rs:128
 msgid "Show in file manager"
 msgstr ""
 
@@ -96,36 +96,36 @@ msgstr ""
 msgid "None found"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:82
+#: crates/oxilift-gtk/src/details/files.rs:84
 msgid "Installed files"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:89
+#: crates/oxilift-gtk/src/details/files.rs:91
 msgid "Everything Oxilift wrote for {}. Removing the app deletes these."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:127
+#: crates/oxilift-gtk/src/details/files.rs:129
 msgid "AppImage"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:134
+#: crates/oxilift-gtk/src/details/files.rs:136
 msgid "Kept version"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:136
+#: crates/oxilift-gtk/src/details/files.rs:138
 msgid "Menu entry"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:138
+#: crates/oxilift-gtk/src/details/files.rs:140
 #: crates/oxilift-gtk/src/details/overview.rs:46
 msgid "Icon"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:140
+#: crates/oxilift-gtk/src/details/files.rs:142
 msgid "PATH link"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:142
+#: crates/oxilift-gtk/src/details/files.rs:144
 msgid "Oxilift data"
 msgstr ""
 
@@ -133,43 +133,43 @@ msgstr ""
 msgid "Update to {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:83
-#: crates/oxilift-gtk/src/widgets.rs:185
+#: crates/oxilift-gtk/src/details/hero.rs:84
+#: crates/oxilift-gtk/src/widgets.rs:200
 msgid "File missing"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:85
-#: crates/oxilift-gtk/src/widgets.rs:187
+#: crates/oxilift-gtk/src/details/hero.rs:86
+#: crates/oxilift-gtk/src/widgets.rs:202
 msgid "Not found at {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:102
-#: crates/oxilift-gtk/src/widgets.rs:209
+#: crates/oxilift-gtk/src/details/hero.rs:103
+#: crates/oxilift-gtk/src/widgets.rs:224
 msgid "Integrated"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:104
-#: crates/oxilift-gtk/src/widgets.rs:213
+#: crates/oxilift-gtk/src/details/hero.rs:105
+#: crates/oxilift-gtk/src/widgets.rs:228
 msgid "Not integrated"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:112
+#: crates/oxilift-gtk/src/details/hero.rs:113
 #: crates/oxilift-gtk/src/import_page/mod.rs:499
 msgid "Launch"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:117
-#: crates/oxilift-gtk/src/library_page/views.rs:182
+#: crates/oxilift-gtk/src/details/hero.rs:118
+#: crates/oxilift-gtk/src/library_page/views.rs:190
 msgid "Launch {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:132
-#: crates/oxilift-gtk/src/details/overview.rs:406
+#: crates/oxilift-gtk/src/details/hero.rs:133
+#: crates/oxilift-gtk/src/details/overview.rs:409
 msgid "Remove…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:140
 #: crates/oxilift-gtk/src/details/hero.rs:141
+#: crates/oxilift-gtk/src/details/hero.rs:142
 msgid "More actions"
 msgstr ""
 
@@ -190,7 +190,7 @@ msgid "“{}” is not a valid variable name"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/launch_tab.rs:15
-#: crates/oxilift-gtk/src/details/mod.rs:289
+#: crates/oxilift-gtk/src/details/mod.rs:298
 msgid "Launch options"
 msgstr ""
 
@@ -224,33 +224,33 @@ msgstr ""
 msgid "Launch options saved"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:270
+#: crates/oxilift-gtk/src/details/mod.rs:279
 msgid "Versions {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:284
+#: crates/oxilift-gtk/src/details/mod.rs:293
 msgid "Sections"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:287
+#: crates/oxilift-gtk/src/details/mod.rs:296
 msgid "Overview"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:288
+#: crates/oxilift-gtk/src/details/mod.rs:297
 msgid "Versions"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:290
+#: crates/oxilift-gtk/src/details/mod.rs:299
 msgid "Files & data"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:349
+#: crates/oxilift-gtk/src/details/mod.rs:358
 msgid "Back to Library"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:354
+#: crates/oxilift-gtk/src/details/mod.rs:363
 #: crates/oxilift-gtk/src/library_page/chrome.rs:40
-#: crates/oxilift-gtk/src/shortcuts.rs:23 crates/oxilift-gtk/src/sidebar.rs:47
+#: crates/oxilift-gtk/src/shortcuts.rs:24 crates/oxilift-gtk/src/sidebar.rs:49
 msgid "Library"
 msgstr ""
 
@@ -400,36 +400,36 @@ msgstr ""
 msgid "Update string"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:346
+#: crates/oxilift-gtk/src/details/overview.rs:349
 msgid ""
 "Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
 "latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the "
 "AppImage."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:347
+#: crates/oxilift-gtk/src/details/overview.rs:350
 msgid ""
 "Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
 "latest|App-*x86_64.AppImage.zsync. Leave it empty to remove this source."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:348
+#: crates/oxilift-gtk/src/details/overview.rs:351
 msgid ""
 "Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
 "latest|App-*x86_64.AppImage.zsync."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:364
+#: crates/oxilift-gtk/src/details/overview.rs:367
 msgid ""
 "Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or "
 "zsync|https://…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:396
+#: crates/oxilift-gtk/src/details/overview.rs:399
 msgid "Remove {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:400
+#: crates/oxilift-gtk/src/details/overview.rs:403
 msgid ""
 "Deletes the AppImage, menu entry and icon. You choose what else goes in the "
 "next step."
@@ -578,12 +578,12 @@ msgid "File {} of {}"
 msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/mod.rs:322
-#: crates/oxilift-gtk/src/library_page/views.rs:310
+#: crates/oxilift-gtk/src/library_page/views.rs:318
 msgid "Choose file…"
 msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/mod.rs:330
-#: crates/oxilift-gtk/src/window.rs:468
+#: crates/oxilift-gtk/src/window.rs:480
 msgid "Choose an AppImage"
 msgstr ""
 
@@ -653,13 +653,13 @@ msgid "Change file…"
 msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/review.rs:186
-#: crates/oxilift-gtk/src/library_page/views.rs:141
+#: crates/oxilift-gtk/src/library_page/views.rs:149
 msgid "Version"
 msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/review.rs:189
 #: crates/oxilift-gtk/src/library_page/mod.rs:41
-#: crates/oxilift-gtk/src/library_page/views.rs:144
+#: crates/oxilift-gtk/src/library_page/views.rs:152
 msgid "Size"
 msgstr ""
 
@@ -796,7 +796,7 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/chrome.rs:160
 #: crates/oxilift-gtk/src/settings_page/sections.rs:116
-#: crates/oxilift-gtk/src/sidebar.rs:48 crates/oxilift-gtk/src/sidebar.rs:173
+#: crates/oxilift-gtk/src/sidebar.rs:50 crates/oxilift-gtk/src/sidebar.rs:186
 #: crates/oxilift-gtk/src/updates_page/mod.rs:299
 msgid "Updates"
 msgstr ""
@@ -832,7 +832,7 @@ msgid "Recently used"
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/mod.rs:40
-#: crates/oxilift-gtk/src/library_page/views.rs:128
+#: crates/oxilift-gtk/src/library_page/views.rs:136
 msgid "Name"
 msgstr ""
 
@@ -840,8 +840,8 @@ msgstr ""
 msgid "Recently installed"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:236
-#: crates/oxilift-gtk/src/library_page/mod.rs:436
+#: crates/oxilift-gtk/src/library_page/mod.rs:247
+#: crates/oxilift-gtk/src/library_page/mod.rs:447
 #: crates/oxilift-gtk/src/updates_page/mod.rs:227
 #: crates/oxilift-gtk/src/updates_page/mod.rs:260
 #: crates/oxilift-gtk/src/updates_page/mod.rs:282
@@ -850,21 +850,21 @@ msgid_plural "{n} apps"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:238
+#: crates/oxilift-gtk/src/library_page/mod.rs:249
 msgid "{} in {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:280
+#: crates/oxilift-gtk/src/library_page/mod.rs:291
 msgid "Reading {} of {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:299
+#: crates/oxilift-gtk/src/library_page/mod.rs:310
 msgid "Adopt {n} from Downloads"
 msgid_plural "Adopt {n} from Downloads"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:305
+#: crates/oxilift-gtk/src/library_page/mod.rs:316
 msgid ""
 "Drop an .AppImage anywhere in this window, or choose one. We found {n} in "
 "Downloads you can adopt."
@@ -874,27 +874,27 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:310
+#: crates/oxilift-gtk/src/library_page/mod.rs:321
 msgid "Drop an .AppImage anywhere in this window, or choose one."
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:452
+#: crates/oxilift-gtk/src/library_page/mod.rs:463
 msgid "{n} AppImage isn’t managed."
 msgid_plural "{n} AppImages aren’t managed."
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:457
+#: crates/oxilift-gtk/src/library_page/mod.rs:468
 msgid "It runs, but has no menu entry, icon or update source."
 msgid_plural "They run, but have no menu entry, icon or update source."
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:477
+#: crates/oxilift-gtk/src/library_page/mod.rs:488
 msgid "Nothing here."
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/mod.rs:479
+#: crates/oxilift-gtk/src/library_page/mod.rs:490
 msgid "No apps match “{}”."
 msgstr ""
 
@@ -902,52 +902,52 @@ msgstr ""
 msgid "Clear search and filters"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:125
-#: crates/oxilift-gtk/src/library_page/views.rs:257
+#: crates/oxilift-gtk/src/library_page/views.rs:133
+#: crates/oxilift-gtk/src/library_page/views.rs:265
 msgid "Installed AppImages"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:147
+#: crates/oxilift-gtk/src/library_page/views.rs:155
 msgid "Source"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:150
+#: crates/oxilift-gtk/src/library_page/views.rs:158
 msgid "Status"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:152
+#: crates/oxilift-gtk/src/library_page/views.rs:160
 msgid "Last used"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:154
+#: crates/oxilift-gtk/src/library_page/views.rs:162
 msgid "Running"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:190
+#: crates/oxilift-gtk/src/library_page/views.rs:198
 msgid "Details for {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:195
+#: crates/oxilift-gtk/src/library_page/views.rs:203
 msgid "Adopt {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:298
+#: crates/oxilift-gtk/src/library_page/views.rs:306
 msgid "No AppImages yet"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:325
+#: crates/oxilift-gtk/src/library_page/views.rs:335
 msgid "No root needed. Everything stays in your home folder."
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:384
+#: crates/oxilift-gtk/src/library_page/views.rs:396
 msgid "The library couldn’t be read"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:392
+#: crates/oxilift-gtk/src/library_page/views.rs:404
 msgid "Nothing was changed on disk."
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/views.rs:395
+#: crates/oxilift-gtk/src/library_page/views.rs:407
 #: crates/oxilift-gtk/src/updates_page/rows.rs:214
 msgid "Retry"
 msgstr ""
@@ -982,11 +982,11 @@ msgstr ""
 msgid "Included"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:145
+#: crates/oxilift-gtk/src/remove_dialog.rs:149
 msgid "File paths"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:147
+#: crates/oxilift-gtk/src/remove_dialog.rs:151
 msgid "File paths for {}"
 msgstr ""
 
@@ -1012,8 +1012,8 @@ msgid "No settings match “{}”"
 msgstr ""
 
 #: crates/oxilift-gtk/src/settings_page/mod.rs:319
-#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:343
-#: crates/oxilift-gtk/src/sidebar.rs:576
+#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:334
+#: crates/oxilift-gtk/src/sidebar.rs:555
 msgid "Settings"
 msgstr ""
 
@@ -1037,7 +1037,7 @@ msgid "Search settings"
 msgstr ""
 
 #: crates/oxilift-gtk/src/settings_page/sections.rs:53
-#: crates/oxilift-gtk/src/sidebar.rs:556
+#: crates/oxilift-gtk/src/sidebar.rs:535
 msgid "Storage"
 msgstr ""
 
@@ -1066,7 +1066,7 @@ msgid "Folder for new apps"
 msgstr ""
 
 #: crates/oxilift-gtk/src/settings_page/sections.rs:121
-#: crates/oxilift-gtk/src/widgets.rs:255
+#: crates/oxilift-gtk/src/widgets.rs:270
 msgid "Never"
 msgstr ""
 
@@ -1340,115 +1340,120 @@ msgid "Check for updates"
 msgstr ""
 
 #: crates/oxilift-gtk/src/shortcuts.rs:16
-msgid "Reload the library"
+msgid "Go back"
 msgstr ""
 
 #: crates/oxilift-gtk/src/shortcuts.rs:17
-msgid "Keyboard shortcuts"
+msgid "Reload the library"
 msgstr ""
 
 #: crates/oxilift-gtk/src/shortcuts.rs:18
-msgid "Close the window"
+msgid "Keyboard shortcuts"
 msgstr ""
 
 #: crates/oxilift-gtk/src/shortcuts.rs:19
+msgid "Close the window"
+msgstr ""
+
+#: crates/oxilift-gtk/src/shortcuts.rs:20
 msgid "Quit"
 msgstr ""
 
-#: crates/oxilift-gtk/src/shortcuts.rs:25
+#: crates/oxilift-gtk/src/shortcuts.rs:26
 msgid "Launch the selected app"
 msgstr ""
 
-#: crates/oxilift-gtk/src/shortcuts.rs:26
+#: crates/oxilift-gtk/src/shortcuts.rs:27
 msgid "Remove the selected app"
 msgstr ""
 
-#: crates/oxilift-gtk/src/shortcuts.rs:30 crates/oxilift-gtk/src/sidebar.rs:49
+#: crates/oxilift-gtk/src/shortcuts.rs:31 crates/oxilift-gtk/src/sidebar.rs:51
 msgid "Import"
 msgstr ""
 
-#: crates/oxilift-gtk/src/shortcuts.rs:31
+#: crates/oxilift-gtk/src/shortcuts.rs:32
 msgid "Cancel the file under review"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:70 crates/oxilift-gtk/src/sidebar.rs:539
+#: crates/oxilift-gtk/src/sidebar.rs:72
+#: crates/oxilift-gtk/src/sidebar/locations.rs:18
 msgid "Locations"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:73
+#: crates/oxilift-gtk/src/sidebar.rs:75
 msgid "Update sources"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:164 crates/oxilift-gtk/src/window.rs:590
-#: crates/oxilift-gtk/src/window.rs:660
+#: crates/oxilift-gtk/src/sidebar.rs:177 crates/oxilift-gtk/src/window.rs:602
+#: crates/oxilift-gtk/src/window.rs:672
 msgid "{n} update available"
 msgid_plural "{n} updates available"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:171
+#: crates/oxilift-gtk/src/sidebar.rs:184
 msgid "Updates, {n} available"
 msgid_plural "Updates, {n} available"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:200
-msgid "Show apps in {}"
-msgstr ""
-
-#: crates/oxilift-gtk/src/sidebar.rs:228
+#: crates/oxilift-gtk/src/sidebar.rs:219
 msgid "Other / in-app"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:229
+#: crates/oxilift-gtk/src/sidebar.rs:220
 #: crates/oxilift-gtk/src/updates_page/rows.rs:305
-#: crates/oxilift-gtk/src/widgets.rs:232
+#: crates/oxilift-gtk/src/widgets.rs:247
 msgid "Unknown"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:266
+#: crates/oxilift-gtk/src/sidebar.rs:257
 msgid "{} in current versions, {} kept for rollback"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:391
+#: crates/oxilift-gtk/src/sidebar.rs:382
 msgid "Main"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:433
+#: crates/oxilift-gtk/src/sidebar.rs:424
 msgid "Download queue"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:437
+#: crates/oxilift-gtk/src/sidebar.rs:428
 msgid "Active"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:468
+#: crates/oxilift-gtk/src/sidebar.rs:459
 msgid "{} of {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:481
+#: crates/oxilift-gtk/src/sidebar.rs:472
 #: crates/oxilift-gtk/src/updates_page/rows.rs:38
 msgid "{}/s"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:488
+#: crates/oxilift-gtk/src/sidebar.rs:479
 msgid "done"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:489
+#: crates/oxilift-gtk/src/sidebar.rs:480
 msgid "current step"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:490
+#: crates/oxilift-gtk/src/sidebar.rs:481
 msgid "not started"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:510
+#: crates/oxilift-gtk/src/sidebar.rs:501
 msgid "Import steps"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:601
+#: crates/oxilift-gtk/src/sidebar.rs:580
 msgid "Disk space used by AppImages"
+msgstr ""
+
+#: crates/oxilift-gtk/src/sidebar/locations.rs:92
+msgid "Show apps in {}"
 msgstr ""
 
 #: crates/oxilift-gtk/src/update_center.rs:134
@@ -1499,7 +1504,7 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/updates_page/mod.rs:171
 #: crates/oxilift-gtk/src/updates_page/mod.rs:234
-#: crates/oxilift-gtk/src/window.rs:635
+#: crates/oxilift-gtk/src/window.rs:647
 msgid "Not checked yet"
 msgstr ""
 
@@ -1605,7 +1610,7 @@ msgid "Updates itself from inside the app"
 msgstr ""
 
 #: crates/oxilift-gtk/src/updates_page/rows.rs:277
-#: crates/oxilift-gtk/src/widgets.rs:231
+#: crates/oxilift-gtk/src/widgets.rs:246
 msgid "In-app"
 msgstr ""
 
@@ -1621,191 +1626,191 @@ msgstr ""
 msgid "Use GitHub"
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:198
+#: crates/oxilift-gtk/src/widgets.rs:213
 msgid "Update to {} available"
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:216
+#: crates/oxilift-gtk/src/widgets.rs:231
 msgid "Unmanaged"
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:261
+#: crates/oxilift-gtk/src/widgets.rs:276
 msgid "Just now"
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:262
+#: crates/oxilift-gtk/src/widgets.rs:277
 msgid "{n} min ago"
 msgid_plural "{n} min ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/widgets.rs:263
+#: crates/oxilift-gtk/src/widgets.rs:278
 msgid "Today"
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:265
+#: crates/oxilift-gtk/src/widgets.rs:280
 msgid "Yesterday"
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:266
+#: crates/oxilift-gtk/src/widgets.rs:281
 msgid "{n} day ago"
 msgid_plural "{n} days ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/widgets.rs:267
+#: crates/oxilift-gtk/src/widgets.rs:282
 msgid "Last week"
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:268
+#: crates/oxilift-gtk/src/widgets.rs:283
 msgid "{n} week ago"
 msgid_plural "{n} weeks ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/widgets.rs:269
+#: crates/oxilift-gtk/src/widgets.rs:284
 msgid "{n} month ago"
 msgid_plural "{n} months ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/widgets.rs:270
+#: crates/oxilift-gtk/src/widgets.rs:285
 msgid "{n} year ago"
 msgid_plural "{n} years ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/widgets.rs:280
+#: crates/oxilift-gtk/src/widgets.rs:295
 msgid "Checked just now"
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:281
+#: crates/oxilift-gtk/src/widgets.rs:296
 msgid "Checked {n} min ago"
 msgid_plural "Checked {n} min ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/widgets.rs:283
+#: crates/oxilift-gtk/src/widgets.rs:298
 msgid "Checked {n} hour ago"
 msgid_plural "Checked {n} hours ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/widgets.rs:288
+#: crates/oxilift-gtk/src/widgets.rs:303
 msgid "Checked {n} day ago"
 msgid_plural "Checked {n} days ago"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/widgets.rs:310
+#: crates/oxilift-gtk/src/widgets.rs:325
 msgid "Quit {} first, then try again."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:312
+#: crates/oxilift-gtk/src/widgets.rs:327
 msgid "{} changed since you looked at it. Have a look again."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:326
+#: crates/oxilift-gtk/src/widgets.rs:341
 msgid "You don’t have permission to read this file."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:328
+#: crates/oxilift-gtk/src/widgets.rs:343
 msgid "Oxilift couldn’t read this file."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:329
+#: crates/oxilift-gtk/src/widgets.rs:344
 msgid "This file isn’t an AppImage."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:331
+#: crates/oxilift-gtk/src/widgets.rs:346
 msgid ""
 "This AppImage’s contents can’t be read. The file may be damaged or "
 "incomplete."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:341
+#: crates/oxilift-gtk/src/widgets.rs:356
 msgid "This app updates itself."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:342
+#: crates/oxilift-gtk/src/widgets.rs:357
 msgid "No supported update source."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:343
+#: crates/oxilift-gtk/src/widgets.rs:358
 msgid "The latest release has no file matching {}."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:345 crates/oxilift-gtk/src/widgets.rs:385
+#: crates/oxilift-gtk/src/widgets.rs:360 crates/oxilift-gtk/src/widgets.rs:400
 msgid ""
 "The publisher lists no SHA-256 checksum, so the download can’t be verified."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:348 crates/oxilift-gtk/src/widgets.rs:388
+#: crates/oxilift-gtk/src/widgets.rs:363 crates/oxilift-gtk/src/widgets.rs:403
 msgid "The download doesn’t match the publisher’s checksum; it was discarded."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:350 crates/oxilift-gtk/src/widgets.rs:390
+#: crates/oxilift-gtk/src/widgets.rs:365 crates/oxilift-gtk/src/widgets.rs:405
 msgid "The download has the wrong size; it was discarded."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:352
+#: crates/oxilift-gtk/src/widgets.rs:367
 msgid "{} didn’t answer in time."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:353 crates/oxilift-gtk/src/widgets.rs:396
+#: crates/oxilift-gtk/src/widgets.rs:368 crates/oxilift-gtk/src/widgets.rs:411
 msgid "The server didn’t answer in time."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:360
+#: crates/oxilift-gtk/src/widgets.rs:375
 msgid "GitHub’s hourly request limit was reached. Try again later."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:363
+#: crates/oxilift-gtk/src/widgets.rs:378
 msgid ""
 "{} doesn’t have the update file. The app’s update source may be out of date."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:367
+#: crates/oxilift-gtk/src/widgets.rs:382
 msgid "{} had a server error. Try again later."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:369
+#: crates/oxilift-gtk/src/widgets.rs:384
 msgid "{} answered {}."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:370
+#: crates/oxilift-gtk/src/widgets.rs:385
 msgid "Couldn’t reach {}."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:371 crates/oxilift-gtk/src/widgets.rs:395
+#: crates/oxilift-gtk/src/widgets.rs:386 crates/oxilift-gtk/src/widgets.rs:410
 msgid "Couldn’t reach the server."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:374 crates/oxilift-gtk/src/widgets.rs:394
+#: crates/oxilift-gtk/src/widgets.rs:389 crates/oxilift-gtk/src/widgets.rs:409
 msgid "The app changed since the check; check again."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:376
+#: crates/oxilift-gtk/src/widgets.rs:391
 msgid "Cancelled."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:391
+#: crates/oxilift-gtk/src/widgets.rs:406
 msgid "The AppImage is too large to download."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:392
+#: crates/oxilift-gtk/src/widgets.rs:407
 msgid "The download is for a different app."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:393
+#: crates/oxilift-gtk/src/widgets.rs:408
 msgid "The download is for a different architecture."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:397
+#: crates/oxilift-gtk/src/widgets.rs:412
 msgid "The publisher’s update file could not be read."
 msgstr ""
 
-#: crates/oxilift-gtk/src/widgets.rs:398
+#: crates/oxilift-gtk/src/widgets.rs:413
 msgid "See the log for details."
 msgstr ""
 
@@ -1813,63 +1818,63 @@ msgstr ""
 msgid "Settings will last only until you quit. Couldn’t write {}."
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:373
+#: crates/oxilift-gtk/src/window.rs:384
 msgid "{} isn’t managed by Oxilift. Delete its file in your file manager."
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:390
+#: crates/oxilift-gtk/src/window.rs:401
 msgid "{} removed · {} freed"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:394
+#: crates/oxilift-gtk/src/window.rs:405
 msgid "Couldn’t remove {}: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:439
+#: crates/oxilift-gtk/src/window.rs:451
 msgid "{} isn’t at {}. Move it back, or remove it from Oxilift."
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:447
+#: crates/oxilift-gtk/src/window.rs:459
 msgid "Launching {}…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:449
+#: crates/oxilift-gtk/src/window.rs:461
 msgid "Couldn’t launch {}: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:460
+#: crates/oxilift-gtk/src/window.rs:472
 msgid "AppImages"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:560
+#: crates/oxilift-gtk/src/window.rs:572
 msgid "Couldn’t set the source: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:579
+#: crates/oxilift-gtk/src/window.rs:591
 msgid "{} updated"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:597
+#: crates/oxilift-gtk/src/window.rs:609
 msgid "Couldn’t update {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:632
+#: crates/oxilift-gtk/src/window.rs:644
 msgid "Checking for updates…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:803
+#: crates/oxilift-gtk/src/window.rs:815
 msgid "Drop to review"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:804
+#: crates/oxilift-gtk/src/window.rs:816
 msgid "Drop to install"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:805
+#: crates/oxilift-gtk/src/window.rs:817
 msgid "Drop to run once"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:840
+#: crates/oxilift-gtk/src/window.rs:852
 msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] ""

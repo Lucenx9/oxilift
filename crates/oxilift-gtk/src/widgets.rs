@@ -37,10 +37,19 @@ pub fn label(text: &str, classes: &[&str]) -> gtk::Label {
 }
 
 /// Single-line label that ellipsizes (for paths and names).
+/// A label cut in the middle when short of room. Its full text shows as a
+/// tooltip only when it is actually cut; a tooltip set later wins.
 pub fn ellipsized(text: &str, classes: &[&str]) -> gtk::Label {
     let l = label(text, classes);
     l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    l.set_tooltip_text(Some(text));
+    l.set_has_tooltip(true);
+    l.connect_query_tooltip(|l, _, _, _, tip| {
+        if l.tooltip_text().is_some() || !l.layout().is_ellipsized() {
+            return false;
+        }
+        tip.set_text(Some(&l.text()));
+        true
+    });
     l
 }
 
@@ -70,20 +79,26 @@ pub fn vbox(spacing: i32) -> gtk::Box {
 
 /// Allow more room for text controls when the GTK font exceeds the 10 pt
 /// token baseline. Sp handles DPI and the desktop's text-scale setting.
+/// The UI font size relative to the 10 pt the layout is drawn for
+/// (never below 1).
+pub fn text_scale(settings: &gtk::Settings) -> f64 {
+    let font = settings
+        .gtk_font_name()
+        .map(|name| gtk::pango::FontDescription::from_string(&name));
+    let points = font.map_or(10.0, |font| {
+        let size = f64::from(font.size()) / f64::from(gtk::pango::SCALE);
+        if font.is_size_absolute() {
+            size * 0.75
+        } else {
+            size
+        }
+    });
+    (points / 10.0).max(1.0)
+}
+
 pub fn width_breakpoint(max_width: f64, settings: &gtk::Settings) -> adw::Breakpoint {
     let condition = move |settings: &gtk::Settings| {
-        let font = settings
-            .gtk_font_name()
-            .map(|name| gtk::pango::FontDescription::from_string(&name));
-        let points = font.map_or(10.0, |font| {
-            let size = f64::from(font.size()) / f64::from(gtk::pango::SCALE);
-            if font.is_size_absolute() {
-                size * 0.75
-            } else {
-                size
-            }
-        });
-        let allowance = (points / 10.0 - 1.0).max(0.0) * 240.0;
+        let allowance = (text_scale(settings) - 1.0) * 240.0;
         adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
             max_width + allowance,

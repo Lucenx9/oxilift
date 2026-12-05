@@ -212,7 +212,7 @@ impl Ui {
         self.shell.set_visible_child_name("main");
         self.stack.set_visible_child_name(name);
         self.details.forget();
-        self.sidebar.select(page);
+        self.select_page(page);
         self.sidebar
             .set_import_step((page == Page::Import).then(|| self.import.step()));
     }
@@ -336,9 +336,19 @@ impl Ui {
             None if self.stack.visible_child_name().as_deref() == Some("details") => {
                 self.details.forget();
                 self.stack.set_visible_child_name("library");
-                self.sidebar.select(Page::Library);
+                self.select_page(Page::Library);
             }
             None => {}
+        }
+    }
+
+    /// Selects `page` in the sidebar; on Library, the filtering folder's
+    /// row stands in for it.
+    fn select_page(&self, page: Page) {
+        self.sidebar.select(page);
+        if page == Page::Library {
+            self.sidebar
+                .set_location(self.library.location().as_deref());
         }
     }
 
@@ -348,8 +358,9 @@ impl Ui {
         }
         self.details.show(entry);
         self.stack.set_visible_child_name("details");
-        self.sidebar.select(Page::Library);
+        self.select_page(Page::Library);
         self.sidebar.set_import_step(None);
+        self.details.focus();
     }
 
     fn on_details(self: &Rc<Self>, action: DetailsAction) {
@@ -409,7 +420,7 @@ impl Ui {
             }
             SidebarAction::Location(dir) => {
                 let name = self.backend.display(&dir);
-                self.library.set_location(Some(dir), name);
+                self.library.set_location(Some(dir.clone()), name);
                 self.navigate(Page::Library);
             }
         }
@@ -422,6 +433,7 @@ impl Ui {
             Action::Add => self.choose_files(false),
             Action::Adopt(paths) => self.import(paths),
             Action::Reload => self.reload(),
+            Action::FiltersReset => self.sidebar.set_location(None),
             Action::ViewChanged(view) => {
                 self.backend.config.borrow_mut().appearance.view = view;
                 self.backend.save_config();

@@ -32,7 +32,7 @@ pub(super) fn states(
     let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak.clone());
     let (loading, loading_label) = build_loading();
     let (error, error_label) = build_error(emit.clone());
-    let (no_results_box, no_results) = build_no_results(weak);
+    let (no_results_box, no_results) = build_no_results(weak, emit.clone());
 
     let stack = gtk::Stack::new();
     stack.set_hhomogeneous(false);
@@ -65,7 +65,7 @@ fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     scroll
 }
 
-fn build_no_results(weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label) {
+fn build_no_results(weak: Weak<LibraryPage>, emit: Emit) -> (gtk::Box, gtk::Label) {
     let text = widgets::wrapped("", &["ox-muted"]);
     text.set_halign(gtk::Align::Center);
     text.set_justify(gtk::Justification::Center);
@@ -83,6 +83,7 @@ fn build_no_results(weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label) {
     reset.connect_clicked(move |_| {
         if let Some(page) = weak.upgrade() {
             page.reset_filters();
+            emit(Action::FiltersReset);
         }
     });
     b.append(&reset);
@@ -107,10 +108,17 @@ fn column(
     });
     let col = gtk::ColumnViewColumn::new(Some(&title.to_uppercase()), Some(factory));
     match width {
-        Some(w) => col.set_fixed_width(w),
+        // Fixed widths are set for 10 pt text; larger text gets wider ones.
+        // ponytail: read at startup; a font change mid-session needs a restart.
+        Some(w) => col.set_fixed_width(scaled(w)),
         None => col.set_expand(true),
     }
     col
+}
+
+fn scaled(px: i32) -> i32 {
+    let scale = gtk::Settings::default().map_or(1.0, |s| widgets::text_scale(&s));
+    (f64::from(px) * scale).round() as i32
 }
 
 fn build_column_view(
@@ -312,6 +320,8 @@ fn build_empty(emit: Emit, weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label, gt
     let e = emit.clone();
     choose.connect_clicked(move |_| e(Action::Add));
     let adopt = gtk::Button::with_label("");
+    // Shown, with its count, once a snapshot finds files in Downloads.
+    adopt.set_visible(false);
     adopt.connect_clicked(move |_| {
         if let Some(p) = weak.upgrade() {
             let paths = p.adoptable.borrow().clone();
@@ -321,10 +331,12 @@ fn build_empty(emit: Emit, weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label, gt
     buttons.append(&choose);
     buttons.append(&adopt);
     b.append(&buttons);
-    let note = label(
+    let note = widgets::wrapped(
         &gettext("No root needed. Everything stays in your home folder."),
         &["ox-mono-small", "ox-subtle"],
     );
+    note.set_justify(gtk::Justification::Center);
+    note.set_max_width_chars(48);
     note.set_halign(gtk::Align::Center);
     note.set_margin_top(6);
     b.append(&note);
