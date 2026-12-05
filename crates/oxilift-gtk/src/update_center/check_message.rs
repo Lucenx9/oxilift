@@ -30,7 +30,7 @@ impl From<&UpdateError> for CheckMessage {
         use UpdateError as E;
         let reason = match error {
             E::SelfUpdating => Reason::SelfUpdating,
-            E::UnknownSource => Reason::UnknownSource,
+            E::InvalidSource(_) | E::UnknownSource => Reason::UnknownSource,
             E::NoAsset(pattern) => Reason::NoAsset(pattern.clone()),
             E::NoChecksum => Reason::Failure(FailureReason::NoChecksum),
             E::ChecksumMismatch { .. } => Reason::Failure(FailureReason::ChecksumMismatch),
@@ -53,6 +53,20 @@ impl From<&UpdateError> for CheckMessage {
 }
 
 impl CheckMessage {
+    pub(super) fn can_change_source(&self) -> bool {
+        matches!(
+            self,
+            Self::Reason(
+                Reason::UnknownSource
+                    | Reason::NoAsset(_)
+                    | Reason::Http {
+                        status: Some(404 | 410),
+                        ..
+                    }
+            )
+        )
+    }
+
     pub(super) fn text(&self) -> String {
         match self {
             Self::Text(text) => text.clone(),
@@ -63,7 +77,9 @@ impl CheckMessage {
                     fill("The latest release has no file matching {}.", &[pattern])
                 }
                 Reason::Failure(reason) => update_failure_text(*reason),
-                Reason::Timeout(host) => fill("{} didn’t answer in time.", &[host]),
+                Reason::Timeout(host) => {
+                    fill("{} didn’t answer in time. Try checking again.", &[host])
+                }
                 Reason::Http { host, status } => http_text(host, *status),
                 Reason::Cancelled => gettext("Cancelled."),
             },
@@ -89,7 +105,7 @@ fn http_text(host: &str, status: Option<u16>) -> String {
         ),
         Some(500..=599) => fill("{} had a server error. Try again later.", &[host]),
         Some(status) => fill("{} answered {}.", &[host, &status.to_string()]),
-        None => fill("Couldn’t reach {}.", &[host]),
+        None => fill("Couldn’t reach {}. Try checking again.", &[host]),
     }
 }
 
@@ -113,5 +129,21 @@ mod tests {
         };
         assert_eq!(host, "updates.example.com");
         assert_eq!(status, Some(404));
+    }
+
+    #[test]
+    fn offers_a_source_change_when_the_failure_points_to_the_source() {
+        let http = |status| {
+            CheckMessage::Reason(Reason::Http {
+                host: "updates.example.com".into(),
+                status,
+            })
+        };
+        assert!(http(Some(404)).can_change_source());
+        assert!(CheckMessage::Reason(Reason::NoAsset("*.AppImage".into())).can_change_source());
+        for status in [None, Some(429), Some(503)] {
+            assert!(!http(status).can_change_source());
+        }
+        assert!(!CheckMessage::Text("Older cached message".into()).can_change_source());
     }
 }

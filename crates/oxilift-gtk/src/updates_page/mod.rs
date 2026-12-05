@@ -10,8 +10,8 @@ use oxilift_core::updates::{self, Support};
 
 use crate::backend::Entry;
 use crate::i18n::{fill, gettext, plural};
-use crate::update_center::{Change, UpdateCenter};
-use crate::widgets::{self, ellipsized, hbox, label, vbox};
+use crate::update_center::{Change, Pending, State, UpdateCenter};
+use crate::widgets::{self, ellipsized, hbox, vbox};
 
 mod history;
 mod rows;
@@ -36,8 +36,9 @@ pub struct UpdatesPage {
     check: CheckButton,
     update_all: gtk::Button,
     available: Section,
+    activity: Section,
     failed: Section,
-    manual: Section,
+    manual: Manual,
     history: history::Pane,
     rows: RefCell<HashMap<String, rows::Live>>,
     entries: RefCell<Vec<Entry>>,
@@ -45,45 +46,79 @@ pub struct UpdatesPage {
     emit: Emit,
 }
 
-/// A titled list ("Available", "Not checked automatically").
 struct Section {
     root: gtk::Box,
+    heading: gtk::Box,
+    title: gtk::Label,
     meta: gtk::Label,
     list: gtk::Box,
 }
 
+struct Manual {
+    toggle: gtk::Expander,
+    count: gtk::Label,
+    list: gtk::Box,
+}
+
+impl Manual {
+    fn new() -> Self {
+        let name = gettext("Not checked automatically");
+        let title = widgets::wrapped(&name, &["ox-section-title"]);
+        let count = widgets::wrapped("", &["ox-muted", "ox-label"]);
+        let heading = hbox(8);
+        heading.append(&title);
+        heading.append(&count);
+        let list = update_list();
+        let toggle = gtk::Expander::new(None);
+        toggle.set_label_widget(Some(&heading));
+        toggle.update_property(&[gtk::accessible::Property::Label(&name)]);
+        toggle.set_child(Some(&list));
+        toggle.set_expanded(true);
+        toggle.add_css_class("ox-update-disclosure");
+        Self {
+            toggle,
+            count,
+            list,
+        }
+    }
+}
+
 impl UpdatesPage {
     pub fn new(center: Rc<UpdateCenter>, emit: Emit) -> Rc<Self> {
-        let (bar, checked, check, update_all) = header();
-        let available = section(&gettext("Available"));
-        let failed = section(&gettext("Couldn’t check"));
-        let manual = section(&gettext("Not checked automatically"));
-        let left = vbox(18);
-        left.add_css_class("ox-updates-main");
-        left.append(&available.root);
-        left.append(&failed.root);
-        left.append(&manual.root);
+        let (bar, check) = header();
+        let checked = widgets::wrapped("", &["ox-muted", "ox-label"]);
+        let status = hbox(7);
+        let clock = gtk::Image::from_icon_name("document-open-recent-symbolic");
+        clock.add_css_class("ox-muted");
+        clock.set_accessible_role(gtk::AccessibleRole::Presentation);
+        status.append(&clock);
+        status.append(&checked);
+
+        let update_all = gtk::Button::new();
+        update_all.add_css_class("suggested-action");
+        update_all.add_css_class("ox-update-all");
+        update_all.set_valign(gtk::Align::Center);
+        let available = section("", None, Some(&update_all));
+        available.title.add_css_class("ox-updates-title");
+        let activity = section(&gettext("Update activity"), None, None);
+        let failed = section("", Some("dialog-warning-symbolic"), None);
+        failed.list.remove_css_class("ox-panel");
+        failed.list.add_css_class("ox-update-check-errors");
+        let manual = Manual::new();
+        let history = history::Pane::new();
+
+        let body = vbox(18);
+        body.add_css_class("ox-updates-main");
+        body.append(&status);
+        body.append(&available.root);
+        body.append(&activity.root);
+        body.append(&failed.root);
+        body.append(&manual.toggle);
+        body.append(history.widget());
         let scroller = gtk::ScrolledWindow::new();
         scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-        scroller.set_hexpand(true);
-        scroller.set_vexpand(true);
-        scroller.set_child(Some(&left));
-        let body = hbox(0);
-        body.append(&scroller);
-        let history = history::Pane::new(&body, &left);
-        let adaptive = adw::BreakpointBin::new();
-        adaptive.set_size_request(460, 120);
-        let narrow = widgets::width_breakpoint(800.0, &body.settings());
-        // Large text or a narrow window: the header keeps its buttons on screen.
-        narrow.add_setter(&check.text, "visible", Some(&false.to_value()));
-        narrow.add_setter(&checked, "visible", Some(&false.to_value()));
-        narrow.add_setter(
-            &check.button,
-            "css-classes",
-            Some(&gtk::glib::StrV::from(["ox-outline", "ox-check-compact"]).to_value()),
-        );
-        adaptive.set_child(Some(&body));
-        adaptive.add_breakpoint(narrow);
+        scroller.set_child(Some(&body));
+        let adaptive = adaptive_content(&scroller, &check, &available.heading, &update_all);
         let root = adw::ToolbarView::new();
         root.add_css_class("ox-content");
         root.add_top_bar(&bar);
@@ -96,6 +131,7 @@ impl UpdatesPage {
             check,
             update_all,
             available,
+            activity,
             failed,
             manual,
             history,
@@ -103,12 +139,6 @@ impl UpdatesPage {
             entries: RefCell::default(),
             center,
             emit,
-        });
-        let weak = Rc::downgrade(&page);
-        page.adaptive.connect_current_breakpoint_notify(move |_| {
-            if let Some(page) = weak.upgrade() {
-                page.render_history();
-            }
         });
         page.connect_header();
         page.render();
@@ -162,11 +192,8 @@ impl UpdatesPage {
     }
 
     fn render_history(&self) {
-        self.history.show(
-            &self.center.history(),
-            self.adaptive.current_breakpoint().is_some(),
-            |id| self.name_of(id),
-        );
+        self.history
+            .show(&self.center.history(), |id| self.name_of(id));
     }
 
     /// Redraws the "N min ago" texts. History rows hold no focusable
@@ -188,22 +215,6 @@ impl UpdatesPage {
         };
         self.checked.set_text(&text);
         self.check.set_checking(state.checking);
-        let actionable = state.actionable().count();
-        self.update_all.set_visible(actionable > 0);
-        if let Some(count) = self
-            .update_all
-            .child()
-            .and_then(|c| c.last_child())
-            .and_downcast::<gtk::Label>()
-        {
-            count.set_text(&actionable.to_string());
-        }
-        self.update_all
-            .update_property(&[gtk::accessible::Property::Label(&plural(
-                "Update all ({n})",
-                "Update all ({n})",
-                actionable,
-            ))]);
     }
 
     /// Display name of an installed app.
@@ -220,66 +231,100 @@ impl UpdatesPage {
     }
 
     fn render_available(&self) {
+        let focused = self.focused_update();
+        let bulk_focused = self.update_all.is_focus();
         clear(&self.available.list);
-        self.rows.borrow_mut().clear();
+        clear(&self.activity.list);
         let state = self.center.state();
-        let (mut size, mut saved) = (0, 0);
+        let mut summary = AvailableSummary::default();
+        let mut rows = self.rows.borrow_mut();
+        rows.clear();
         for (id, pending) in &state.pending {
             let Some(entry) = self.entry(id) else {
                 continue;
             };
-            size += pending.available.as_ref().and_then(|a| a.size).unwrap_or(0);
-            saved += pending.progress.map_or(0, |p| p.delta_saved);
-            let (row, live) = rows::available(&entry, pending, self);
-            self.available.list.append(&row);
-            self.rows.borrow_mut().insert(id.clone(), live);
+            let live = rows::available(&entry, pending, state.checking, self);
+            let section = if pending.is_actionable() {
+                summary.add(pending);
+                &self.available
+            } else {
+                &self.activity
+            };
+            section.list.append(live.widget());
+            rows.insert(id.clone(), live);
         }
-        let n = self.rows.borrow().len();
-        let mut meta = if state.checking {
-            gettext("Checking…")
-        } else if n > 0 {
-            fill(
-                "{} · {}",
-                &[
-                    &plural("{n} app", "{n} apps", n),
-                    &widgets::human_size(size),
-                ],
-            )
-        } else if state.last_checked.is_none() {
-            gettext("Not checked yet")
-        } else if state.all_checked() {
-            gettext("Everything is up to date")
-        } else {
-            gettext("No updates found")
-        };
-        if saved > 0 {
-            meta.push_str(&fill(
-                ", {} saved by delta updates",
-                &[&widgets::human_size(saved)],
-            ));
+        let has_activity = self.activity.list.first_child().is_some();
+        let empty = rows.is_empty();
+        self.activity.root.set_visible(has_activity);
+        self.available.root.set_visible(summary.count > 0 || empty);
+        self.available.list.set_visible(summary.count > 0);
+        self.update_all.set_visible(summary.count > 0);
+        if empty {
+            self.available.title.set_text(&empty_title(&state));
+            self.available.meta.set_text("");
+        } else if summary.count > 0 {
+            summary.show(&self.available, &self.update_all);
         }
-        self.available.meta.set_text(&meta);
-        self.available.list.set_visible(n > 0);
+
+        drop(rows);
+        self.restore_update_focus(focused, bulk_focused && summary.count == 0);
+    }
+
+    fn restore_update_focus(
+        &self,
+        focused: Option<(String, Option<gtk::glib::GString>)>,
+        bulk_hidden: bool,
+    ) {
+        let rows = self.rows.borrow();
+        let target = focused
+            .as_ref()
+            .and_then(|(id, action)| rows.get(id).map(|row| (row, action)));
+        if let Some((row, action)) = target {
+            row.restore_focus(action.as_deref());
+        } else if focused.is_some() || bulk_hidden {
+            self.check.button.grab_focus();
+        }
+    }
+
+    fn focused_update(&self) -> Option<(String, Option<gtk::glib::GString>)> {
+        let focus = self.root.root()?.focus()?;
+        self.rows.borrow().iter().find_map(|(id, row)| {
+            (focus == *row.widget() || focus.is_ancestor(row.widget()))
+                .then(|| (id.clone(), rows::action_name(&focus)))
+        })
     }
 
     fn render_failed(&self) {
         clear(&self.failed.list);
         let state = self.center.state();
-        let mut causes: BTreeMap<String, Vec<&Entry>> = BTreeMap::new();
+        let mut causes = BTreeMap::<_, Vec<_>>::new();
         let entries = self.entries.borrow();
-        for entry in entries.iter() {
-            if let Some(error) = entry.id().and_then(|id| state.failures.get(id)) {
-                causes.entry(error.text()).or_default().push(entry);
-            }
+        let failures = entries.iter().filter_map(|entry| {
+            let id = entry.id()?;
+            let error = state.failures.get(id)?;
+            // Checks with a source action stay in one row per app.
+            Some((
+                (error.text(), error.can_change_source().then_some(id)),
+                entry,
+            ))
+        });
+        for (cause, entry) in failures {
+            causes.entry(cause).or_default().push(entry);
         }
         let n = causes.values().map(Vec::len).sum();
-        for (reason, mut apps) in causes {
+        for ((reason, source_owner), mut apps) in causes {
             apps.sort_by_key(|app| &app.name);
-            self.failed
-                .list
-                .append(&rows::check_failed(&apps, &reason, &self.emit));
+            self.failed.list.append(&rows::check_failed(
+                &apps,
+                &reason,
+                source_owner.map(|_| self),
+            ));
         }
-        self.failed.meta.set_text(&plural("{n} app", "{n} apps", n));
+        self.failed.title.set_text(&plural(
+            "Couldn’t check {n} app",
+            "Couldn’t check {n} apps",
+            n,
+        ));
         self.failed.root.set_visible(n > 0);
     }
 
@@ -299,8 +344,12 @@ impl UpdatesPage {
             self.manual.list.append(&row);
             n += 1;
         }
-        self.manual.meta.set_text(&plural("{n} app", "{n} apps", n));
-        self.manual.root.set_visible(n > 0);
+        let count = plural("{n} app", "{n} apps", n);
+        self.manual.count.set_text(&count);
+        self.manual
+            .toggle
+            .update_property(&[gtk::accessible::Property::Description(&count)]);
+        self.manual.toggle.set_visible(n > 0);
     }
 }
 
@@ -356,56 +405,151 @@ impl CheckButton {
     }
 }
 
-fn header() -> (adw::HeaderBar, gtk::Label, CheckButton, gtk::Button) {
+fn header() -> (adw::HeaderBar, CheckButton) {
     let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
-    let title = hbox(10);
-    title.set_margin_start(8);
-    title.set_margin_end(8);
     let name = ellipsized(&gettext("Updates"), &["ox-title"]);
+    name.set_margin_start(8);
+    name.set_margin_end(8);
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    title.append(&name);
-    let checked = ellipsized("", &["ox-subtle", "ox-label"]);
-    checked.set_max_width_chars(24);
-    title.append(&checked);
-    bar.pack_start(&title);
-
+    bar.pack_start(&name);
     let check = CheckButton::new();
-
-    let all = gtk::Button::new();
-    let content = hbox(8);
-    let caption = ellipsized(&gettext("Update all"), &[]);
-    caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    content.append(&caption);
-    let count = label("0", &["ox-badge"]);
-    count.set_xalign(0.5);
-    count.set_valign(gtk::Align::Center);
-    content.append(&count);
-    all.set_child(Some(&content));
-    all.add_css_class("suggested-action");
-    // Same height as Check now and Library's Add AppImage.
-    all.add_css_class("text-button");
-    all.add_css_class("ox-update-all");
-    all.set_valign(gtk::Align::Center);
-    all.set_visible(false);
-    bar.pack_end(&all);
     bar.pack_end(&check.button);
-    (bar, checked, check, all)
+    (bar, check)
 }
 
-fn section(title: &str) -> Section {
-    let root = vbox(10);
-    let head = hbox(8);
-    head.append(&widgets::wrapped(title, &["ox-section-title"]));
-    let meta = widgets::wrapped("", &["ox-subtle", "ox-label"]);
-    head.append(&meta);
+fn adaptive_content(
+    content: &gtk::ScrolledWindow,
+    check: &CheckButton,
+    heading: &gtk::Box,
+    bulk: &gtk::Button,
+) -> adw::BreakpointBin {
+    let bin = adw::BreakpointBin::new();
+    bin.set_size_request(460, 120);
+    bin.set_child(Some(content));
+    let compact = widgets::width_breakpoint(800.0, &content.settings());
+    let stacked = widgets::width_breakpoint(560.0, &content.settings());
+    stacked.add_setter(
+        heading,
+        "orientation",
+        Some(&gtk::Orientation::Vertical.to_value()),
+    );
+    stacked.add_setter(bulk, "halign", Some(&gtk::Align::Start.to_value()));
+    for breakpoint in [compact, stacked] {
+        breakpoint.add_setter(&check.text, "visible", Some(&false.to_value()));
+        breakpoint.add_setter(
+            &check.button,
+            "css-classes",
+            Some(&gtk::glib::StrV::from(["ox-outline", "ox-check-compact"]).to_value()),
+        );
+        bin.add_breakpoint(breakpoint);
+    }
+    bin
+}
+
+fn section(title: &str, icon: Option<&str>, action: Option<&gtk::Button>) -> Section {
+    let root = vbox(9);
+    let head = hbox(10);
+    let title = widgets::wrapped(title, &["ox-section-title"]);
+    title.set_accessible_role(gtk::AccessibleRole::Heading);
+    let meta = widgets::wrapped("", &["ox-muted", "ox-label"]);
+    let text = vbox(3);
+    text.set_hexpand(true);
+    text.append(&title);
+    text.append(&meta);
+    meta.connect_label_notify(|meta| meta.set_visible(!meta.text().is_empty()));
+    meta.set_visible(false);
+    if let Some(icon) = icon {
+        let icon = gtk::Image::from_icon_name(icon);
+        icon.add_css_class("ox-muted");
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+        head.append(&icon);
+    }
+    head.append(&text);
+    if let Some(action) = action {
+        head.append(action);
+    }
     root.append(&head);
-    let list = vbox(0);
-    list.add_css_class("ox-panel");
-    list.add_css_class("ox-update-list");
+    let list = update_list();
     root.append(&list);
-    Section { root, meta, list }
+    Section {
+        root,
+        heading: head,
+        title,
+        meta,
+        list,
+    }
+}
+
+fn update_list() -> gtk::Box {
+    let list = vbox(0);
+    list.set_accessible_role(gtk::AccessibleRole::List);
+    list.add_css_class("ox-panel");
+    list
+}
+
+fn empty_title(state: &State) -> String {
+    if state.checking {
+        gettext("Checking for updates…")
+    } else if state.last_checked.is_none() {
+        gettext("No update check yet")
+    } else if !state.failures.is_empty() {
+        gettext("Update check incomplete")
+    } else if state.all_checked() {
+        gettext("Checked apps are up to date")
+    } else {
+        gettext("No updates found")
+    }
+}
+
+#[derive(Default)]
+struct AvailableSummary {
+    count: usize,
+    downloads: usize,
+    bytes: Option<u64>,
+}
+
+impl AvailableSummary {
+    fn add(&mut self, pending: &Pending) {
+        self.count += 1;
+        if pending.is_ready_to_download() {
+            self.downloads += 1;
+            let size = pending.available.as_ref().and_then(|update| update.size);
+            self.bytes = if self.downloads == 1 {
+                size
+            } else {
+                self.bytes
+                    .zip(size)
+                    .map(|(sum, size)| sum.saturating_add(size))
+            };
+        }
+    }
+
+    fn show(&self, section: &Section, button: &gtk::Button) {
+        let n = self.count;
+        let (title, action) = if self.downloads == n {
+            (
+                plural("{n} update available", "{n} updates available", n),
+                plural("Update {n} app", "Update {n} apps", n),
+            )
+        } else {
+            (
+                plural("{n} update to handle", "{n} updates to handle", n),
+                plural("Continue {n} update", "Continue {n} updates", n),
+            )
+        };
+        section.title.set_text(&title);
+        button.set_label(&action);
+        section.meta.set_text(
+            &self
+                .bytes
+                .filter(|_| self.downloads == n)
+                .map_or_else(String::new, |bytes| {
+                    fill("{} estimated download", &[&widgets::human_size(bytes)])
+                }),
+        );
+    }
 }
 
 fn clear(b: &gtk::Box) {

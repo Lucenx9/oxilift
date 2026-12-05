@@ -324,22 +324,26 @@ check:checked, radio:checked { background: @ox_accent; color: @accent_fg_color; 
 
 /* Updates (Updates.dc.html) */
 .ox-updates-main { padding: 18px 20px 24px 20px; }
-.ox-update-all .ox-badge { background: alpha(#000000, 0.14); color: inherit; }
+.ox-updates-title { font-size: 1.4rem; letter-spacing: -0.02em; }
 .ox-content headerbar button.ox-outline { min-height: 30px; }
 button.ox-outline.ox-check-compact { padding: 0 7px; }
-button.ox-update-all { min-height: 32px; padding: 0 8px; }
-.ox-update-row { padding: 10px 14px; }
+button.ox-update-all { min-height: 36px; padding: 0 12px; }
+.ox-update-row { min-height: 36px; padding: 8px 12px; }
+.ox-update-row button.ox-small { min-height: 32px; }
+.ox-update-row:focus-visible { outline: 2px solid @ox_accent_text; outline-offset: -2px; }
 .ox-update-row + .ox-update-row { border-top: 1px solid @ox_border; }
+.ox-update-check-errors { border-top: 1px solid @ox_border; }
+.ox-update-check-errors > .ox-update-row { padding: 6px 0; }
+.ox-update-disclosure > title { min-height: 28px; padding: 4px 0; }
+.ox-update-disclosure > title > arrow { margin: 0 4px; }
 .ox-row-title { font-weight: 600; }
 .ox-row-state { color: @ox_text; font-size: 0.9rem; font-weight: 500; }
 .ox-update-note { padding-top: 8px; border-top: 1px dashed @ox_border; }
 progressbar.ox-progress > trough { min-height: 4px; border-radius: 2px; background: alpha(@ox_text, 0.08); }
 progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2px; background: @ox_accent; }
-.ox-history { padding: 16px 18px; border-left: 1px solid @ox_border; background: @ox_bg_window; }
-.ox-history:dir(rtl) { border-left: none; border-right: 1px solid @ox_border; }
-.ox-history.stacked.horizontal { padding-top: 12px; }
-.ox-history.stacked { border-left: none; border-right: none; border-top: 1px solid @ox_border; padding: 22px 0 0; background: none; }
-.ox-history-item { padding: 8px 0; border-bottom: 1px solid @ox_border; }
+.ox-history { border-top: 1px solid @ox_border; padding-top: 12px; }
+.ox-history-item { padding: 8px 0; }
+.ox-history-item + .ox-history-item { border-top: 1px solid @ox_border; }
 .ox-queue-card { margin: 18px 12px 0 12px; padding: 12px; border: 1px solid @ox_border; border-radius: 10px; background: @ox_surface; }
 
 /* Settings (Settings.dc.html) */

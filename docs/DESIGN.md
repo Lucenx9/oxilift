@@ -40,11 +40,13 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview cards: Desktop integration (switches: menu entry, icon, URL scheme handler, add to PATH) · Launch arguments & environment · Update source (provider, channel, asset pattern, verification) · Versions & rollback (available, current, kept versions with **Roll back**) · File (location, SHA-256, App ID, data dir) · Remove.
 
-### 3. Updates (`Updates.dc.html`)
-- Header: last check time, **Check now**, **Update all (n)**.
-- *Available*: per-app current → new version, source, state. States: **Downloading** (progress, size, speed, ETA, pause) · **Queued** · **Verifying** · **Verified, waiting for app to quit** (with *Restart app*) · **Failed** · **Installed**.
-- *Not checked automatically*: **In-app** (app updates itself) and **Unknown** (no update info). For unknown apps, offer a detected match ("Use GitHub") or **Set source…**.
-- Right pane: history (success/failure, version change, delta size, notes).
+### 3. Updates
+- **Check now** sits in the header. Check status and time appear above the results at every window width.
+- The first group shows updates the user can start, retry, or approve. Its bulk action counts the same apps. The first group gives way to check results when there are no jobs, including an explicit incomplete-check state.
+- Update activity shows queued, downloading, paused, verifying, staged, and failed jobs with their available controls. Row metadata groups version change, size, and source. Downloads show progress, speed, and ETA when known.
+- Check failures show the affected apps and cause. Missing files and unsupported sources offer **Change source…**. Temporary failures explain when to check again.
+- **Not checked automatically** can be collapsed. Apps that update themselves have a short explanation. Apps without a source offer **Use GitHub** for a detected match or **Set source…**.
+- History occupies the bottom of the same scroll area. Recent events are visible, with earlier events under a disclosure.
 
 ### 4. Import (`Import.dc.html`)
 Steps: Choose file → Inspect → Review & integrate → Install.

@@ -77,6 +77,14 @@ impl Pending {
             }
     }
 
+    pub(crate) fn is_actionable(&self) -> bool {
+        self.is_idle() || self.job == Some(JobState::AwaitingApproval)
+    }
+
+    pub(crate) fn is_ready_to_download(&self) -> bool {
+        self.available.is_some() && matches!(self.job, None | Some(JobState::Cancelled))
+    }
+
     /// Takes a check's find; a release that failed for good gets another
     /// try only once the publisher changes it.
     fn found(&mut self, available: Available) {
@@ -222,7 +230,7 @@ impl State {
     pub fn actionable(&self) -> impl Iterator<Item = &str> {
         self.pending
             .iter()
-            .filter(|(_, p)| p.is_idle() || p.job == Some(JobState::AwaitingApproval))
+            .filter(|(_, p)| p.is_actionable())
             .map(|(id, _)| id.as_str())
     }
 }
