@@ -12,6 +12,7 @@ use oxilift_core::library::{command_name, AppRecord, AppSettings, InstallMode, I
 
 use super::checks::{self, Check, Level};
 use crate::backend::{Backend, Inspected};
+use crate::cards::{copy_value, CopyValue};
 use crate::cards::{handler_title, kv_grid, mono, panel};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, label, vbox};
@@ -165,8 +166,7 @@ fn file_card(
     ));
     head.append(&names);
     let change = gtk::Button::with_label(&gettext("Change file…"));
-    change.add_css_class("ox-link");
-    change.add_css_class("flat");
+    change.add_css_class("ox-small");
     change.set_valign(gtk::Align::Center);
     let h = handlers.change_file.clone();
     change.connect_clicked(move |_| h());
@@ -197,9 +197,14 @@ fn file_card(
         (gettext("Categories"), text(&categories)),
         (
             gettext("Update info"),
-            raw(info.update_info.as_deref().unwrap_or("—")),
+            info.update_info.as_deref().map(raw).unwrap_or_else(|| {
+                widgets::wrapped(&gettext("No update info embedded"), &["ox-muted"]).upcast()
+            }),
         ),
-        (gettext("SHA-256"), raw(&info.sha256)),
+        (
+            gettext("SHA-256"),
+            copy_value(raw(&info.sha256), CopyValue::Sha256(&info.sha256)),
+        ),
     ]);
     grid.add_css_class("ox-file-facts");
     card.append(&grid);
@@ -381,6 +386,7 @@ impl Form {
         self.name.set_sensitive(menu.is_active());
         let name = self.name.clone();
         menu.connect_toggled(move |m| name.set_sensitive(m.is_active()));
+        self.name.add_css_class("ox-name-entry");
         body.append(&self.name);
         card.upcast()
     }
@@ -420,7 +426,8 @@ impl Location {
         let (card, body) = panel(&gettext("Install location"), None, false);
         body.set_spacing(10);
         let row = hbox(8);
-        let folder = label("", &["ox-mono", "ox-code"]);
+        row.append(&gtk::Image::from_icon_name("folder-symbolic"));
+        let folder = label("", &["ox-mono", "ox-muted"]);
         folder.set_hexpand(true);
         folder.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         folder.set_selectable(true);
@@ -469,6 +476,7 @@ impl Location {
 
     fn set_folder(&self, backend: &Backend, dir: &Path) {
         self.folder.set_text(&backend.display(dir));
+        self.folder.set_tooltip_text(Some(&backend.display(dir)));
         let in_place = self.source.parent() == Some(dir);
         self.in_place.set(in_place);
         self.note.set_visible(in_place);

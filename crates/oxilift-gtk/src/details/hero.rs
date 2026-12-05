@@ -66,9 +66,8 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
         Some(c) => format!("{} · {c}", r.kind),
         None => r.kind.to_string(),
     });
-    for t in texts {
-        chips.append(&widgets::ellipsized(&t, &["ox-meta"]));
-    }
+    let facts = widgets::wrapped(&texts.join("  ·  "), &["ox-label", "ox-muted"]);
+    chips.append(&facts);
     chips.append(&state_chip(ctx));
     let mut child = chips.first_child();
     while let Some(item) = child {
@@ -113,7 +112,11 @@ fn launch_button(ctx: &Ctx) -> gtk::Widget {
     content.append(&gtk::Label::new(Some(&gettext("Launch"))));
     let b = gtk::Button::new();
     b.set_child(Some(&content));
-    b.add_css_class("ox-outline");
+    b.add_css_class(if ctx.entry.update.is_some() {
+        "ox-outline"
+    } else {
+        "suggested-action"
+    });
     b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some(&fill("Launch {}", &[&ctx.record.name])));
     b.set_sensitive(!ctx.entry.missing);

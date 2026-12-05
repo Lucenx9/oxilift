@@ -355,15 +355,14 @@ pub(super) fn appearance(ctx: &C) -> Section {
     let c = ctx.clone();
     let accent = swatches(
         vec![
-            (Accent::Copper, gettext("Copper accent"), "copper"),
-            (Accent::System, gettext("System accent"), "system"),
+            (Accent::Copper, gettext("Copper"), "copper"),
+            (Accent::System, gettext("System"), "system"),
         ],
         cfg.accent,
         move |v| c.change(|cfg| cfg.appearance.accent = v, SettingsAction::Appearance),
     );
     let title = gettext("Accent");
-    let desc = gettext("Copper, or your desktop’s accent");
-    s.push(&title, Row::described(&title, &desc).build(&accent).0);
+    s.push(&title, Row::plain(&title).build(&accent).0);
     let c = ctx.clone();
     let density = segmented(
         vec![

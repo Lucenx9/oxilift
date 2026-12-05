@@ -266,7 +266,7 @@ fn brand_header() -> gtk::WindowHandle {
     b.set_margin_start(16);
     b.set_margin_end(16);
     let mark = gtk::Image::from_icon_name(crate::APP_ID);
-    mark.set_pixel_size(20);
+    mark.set_pixel_size(26);
     mark.set_accessible_role(gtk::AccessibleRole::Presentation);
     b.append(&mark);
     b.append(&label("Oxilift", &["ox-brand"]));
@@ -280,7 +280,7 @@ fn brand_header() -> gtk::WindowHandle {
 }
 
 fn caption(text: &str) -> gtk::Label {
-    let l = label(&text.to_uppercase(), &["ox-caption"]);
+    let l = label(text, &["ox-caption"]);
     l.set_margin_start(18);
     l.set_margin_top(18);
     l.set_margin_bottom(6);

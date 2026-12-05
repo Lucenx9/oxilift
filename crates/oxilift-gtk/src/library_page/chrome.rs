@@ -63,19 +63,7 @@ pub(super) fn header(emit: &Emit) -> Header {
     );
     connect_emit(&check, emit, Action::CheckUpdates);
 
-    let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some(&gettext("Search apps")));
-    search.connect_stop_search(|search| search.set_text(""));
-    search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
-    search.add_css_class("ox-search");
-    search.set_width_chars(10);
-    search.set_max_width_chars(18);
-    search.set_valign(gtk::Align::Center);
-    let kbd = label("Ctrl K", &["ox-kbd"]);
-    kbd.set_valign(gtk::Align::Center);
-    let search_box = hbox(6);
-    search_box.append(&search);
-    search_box.append(&kbd);
+    let (search, search_box) = header_search();
     let search_toggle = icon_button("system-search-symbolic", &gettext("Search (Ctrl+K)"));
     search_toggle.set_visible(false);
     let (search_bar, compact_search) = compact_search_bar(&search);
@@ -98,6 +86,26 @@ pub(super) fn header(emit: &Emit) -> Header {
         compact_search,
         sort_icon,
     }
+}
+
+fn header_search() -> (gtk::SearchEntry, gtk::Box) {
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some(&gettext("Search apps")));
+    search.connect_stop_search(|search| search.set_text(""));
+    search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
+    search.add_css_class("ox-search");
+    search.set_width_chars(10);
+    search.set_max_width_chars(18);
+    search.set_valign(gtk::Align::Center);
+    let kbd = label("Ctrl K", &["ox-kbd"]);
+    kbd.set_accessible_role(gtk::AccessibleRole::Presentation);
+    kbd.set_valign(gtk::Align::Center);
+    let search_box = hbox(0);
+    search_box.add_css_class("ox-search-box");
+    search_box.set_valign(gtk::Align::Center);
+    search_box.append(&search);
+    search_box.append(&kbd);
+    (search, search_box)
 }
 
 /// Compact mode's search: a bar under the header whose field mirrors the
@@ -292,7 +300,7 @@ pub(super) fn banner(weak: Weak<LibraryPage>) -> Banner {
     bar.set_margin_start(20);
     bar.set_margin_end(20);
     bar.set_margin_bottom(10);
-    bar.append(&gtk::Image::from_icon_name("dialog-information-symbolic"));
+    bar.append(&gtk::Image::from_icon_name("help-about-symbolic"));
     let text = label("", &[]);
     text.set_wrap(true);
     text.set_hexpand(true);

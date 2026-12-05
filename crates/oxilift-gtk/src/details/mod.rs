@@ -51,6 +51,8 @@ pub struct DetailsPage {
     left: gtk::Box,
     right: gtk::Box,
     launch_summary: gtk::Box,
+    removal: gtk::Box,
+    file_summary: gtk::Box,
     versions: gtk::Box,
     launch: gtk::Box,
     files: gtk::Box,
@@ -78,12 +80,17 @@ impl DetailsPage {
             columns.attach(&right, 1, 0, 1, 1);
             let (versions, launch, files) = (vbox(14), vbox(14), vbox(14));
 
+            let overview = vbox(14);
+            let removal = vbox(0);
+            let file_summary = vbox(0);
+            overview.append(&columns);
+            overview.append(&removal);
             let tabs = gtk::Stack::new();
             tabs.set_hhomogeneous(false);
             tabs.set_vexpand(true);
             tabs.set_transition_type(gtk::StackTransitionType::None);
             for (child, name) in [
-                (columns.upcast_ref::<gtk::Widget>(), "overview"),
+                (overview.upcast_ref::<gtk::Widget>(), "overview"),
                 (versions.upcast_ref(), "versions"),
                 (launch.upcast_ref(), "launch"),
                 (files.upcast_ref(), "files"),
@@ -112,6 +119,8 @@ impl DetailsPage {
                 left,
                 right,
                 launch_summary,
+                removal,
+                file_summary,
                 versions,
                 launch,
                 files,
@@ -278,25 +287,26 @@ impl DetailsPage {
             fill_box(&self.launch, [launch_tab::editor(ctx)]);
         }
         if full {
+            fill_box(&self.removal, [overview::remove(ctx)]);
             fill_box(&self.launch_summary, [overview::launch_summary(ctx)]);
             fill_box(
                 &self.left,
                 [
                     overview::integration(ctx),
-                    self.launch_summary.clone().upcast(),
-                    overview::remove(ctx),
+                    self.file_summary.clone().upcast(),
                 ],
             );
         }
         let (overview_file, overview_data) = files::file(ctx);
         let (files_file, files_data) = files::file(ctx);
         files::fill_user_data(ctx, [overview_data, files_data]);
+        fill_box(&self.file_summary, [overview_file]);
         fill_box(
             &self.right,
             [
                 overview::update_source(ctx),
                 versions::versions(ctx),
-                overview_file,
+                self.launch_summary.clone().upcast(),
             ],
         );
         fill_box(

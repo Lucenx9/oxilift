@@ -909,7 +909,7 @@ impl Ui {
         };
         add("search", |ui| {
             if ui.shell.visible_child_name().as_deref() == Some("settings") {
-                ui.settings.focus();
+                ui.settings.focus_search();
                 return;
             }
             ui.navigate(Page::Library);
