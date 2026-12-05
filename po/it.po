@@ -1130,8 +1130,8 @@ msgid "No settings match “{}”"
 msgstr "Nessuna impostazione corrisponde a “{}”"
 
 #: crates/oxilift-gtk/src/settings_page/mod.rs:319
-#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:333
-#: crates/oxilift-gtk/src/sidebar.rs:555
+#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:337
+#: crates/oxilift-gtk/src/sidebar.rs:560
 msgid "Settings"
 msgstr "Impostazioni"
 
@@ -1155,7 +1155,7 @@ msgid "Search settings"
 msgstr "Cerca nelle impostazioni"
 
 #: crates/oxilift-gtk/src/settings_page/sections.rs:53
-#: crates/oxilift-gtk/src/sidebar.rs:535
+#: crates/oxilift-gtk/src/sidebar.rs:539
 msgid "Storage"
 msgstr "Archiviazione"
 
@@ -1521,58 +1521,65 @@ msgid_plural "Updates, {n} available"
 msgstr[0] "Aggiornamenti, {n} disponibile"
 msgstr[1] "Aggiornamenti, {n} disponibili"
 
-#: crates/oxilift-gtk/src/sidebar.rs:216
-msgid "Other / in-app"
-msgstr "Altro / nell’app"
+#: crates/oxilift-gtk/src/sidebar.rs:204
+msgid "In-app update"
+msgstr "Aggiornamento nell’app"
 
-#: crates/oxilift-gtk/src/sidebar.rs:217
+#: crates/oxilift-gtk/src/sidebar.rs:205
+msgid "Unknown source"
+msgstr "Fonte sconosciuta"
+
+#: crates/oxilift-gtk/src/sidebar.rs:231
+msgid "No apps in the library"
+msgstr "Nessuna app in libreria"
+
 #: crates/oxilift-gtk/src/updates_page/rows.rs:305
 #: crates/oxilift-gtk/src/widgets.rs:247
 msgid "Unknown"
 msgstr "Sconosciuta"
 
-#: crates/oxilift-gtk/src/sidebar.rs:254
+#: crates/oxilift-gtk/src/sidebar.rs:258
 msgid "{} in current versions, {} kept for rollback"
 msgstr "{} nelle versioni attuali, {} conservati per il ripristino"
 
-#: crates/oxilift-gtk/src/sidebar.rs:381
+#: crates/oxilift-gtk/src/sidebar.rs:385
 msgid "Main"
 msgstr "Principale"
 
-#: crates/oxilift-gtk/src/sidebar.rs:424
+#: crates/oxilift-gtk/src/sidebar.rs:429
 msgid "Download queue"
 msgstr "Coda di download"
 
-#: crates/oxilift-gtk/src/sidebar.rs:428
+#: crates/oxilift-gtk/src/sidebar.rs:433
 msgid "Active"
 msgstr "Attivi"
 
-#: crates/oxilift-gtk/src/sidebar.rs:459
+#: crates/oxilift-gtk/src/sidebar.rs:464
 msgid "{} of {}"
 msgstr "{} di {}"
 
-#: crates/oxilift-gtk/src/sidebar.rs:472
+#: crates/oxilift-gtk/src/sidebar.rs:477
 #: crates/oxilift-gtk/src/updates_page/rows.rs:38
 msgid "{}/s"
 msgstr "{}/s"
 
-#: crates/oxilift-gtk/src/sidebar.rs:479
+#: crates/oxilift-gtk/src/sidebar.rs:484
 msgid "done"
 msgstr "completato"
 
-#: crates/oxilift-gtk/src/sidebar.rs:480
+#: crates/oxilift-gtk/src/sidebar.rs:485
 msgid "current step"
 msgstr "passo attuale"
 
-#: crates/oxilift-gtk/src/sidebar.rs:481
+#: crates/oxilift-gtk/src/sidebar.rs:486
 msgid "not started"
 msgstr "non iniziato"
 
-#: crates/oxilift-gtk/src/sidebar.rs:501
+#: crates/oxilift-gtk/src/sidebar.rs:506
 msgid "Import steps"
 msgstr "Passi dell’importazione"
 
-#: crates/oxilift-gtk/src/sidebar.rs:580
+#: crates/oxilift-gtk/src/sidebar.rs:585
 msgid "Disk space used by AppImages"
 msgstr "Spazio su disco usato dalle AppImage"
 

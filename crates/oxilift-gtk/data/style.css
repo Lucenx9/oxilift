@@ -37,8 +37,9 @@ window.oxilift { font-size: 0.975rem; }
 }
 .ox-dot { min-width: 7px; min-height: 7px; border-radius: 4px; }
 .ox-dot.ok { background: @ox_success; }
-.ox-dot.warn { background: @ox_warning; }
-.ox-dot.unknown { border: 1.5px solid @ox_text_subtle; min-width: 4px; min-height: 4px; }
+.ox-source-icon { color: @ox_text_muted; min-height: 1.3em; }
+.ox-source-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+box + .ox-source-unknown { border-top: 1px solid @ox_border; padding-top: 6px; }
 .ox-sidebar-footer { border-top: 1px solid @ox_border; padding: 14px 0; }
 
 /* Storage meter */
