@@ -282,7 +282,8 @@ switch:checked > slider {
   background-color: @accent_fg_color;
   box-shadow: 0 1px 3px alpha(#000000, 0.28);
 }
-switch > slider:disabled { box-shadow: none; }
+switch > slider:disabled { box-shadow: 0 0 0 1px alpha(#000000, 0.45); }
+switch:checked > slider:disabled { box-shadow: none; }
 /* libadwaita makes button labels bold; the design uses 500 (and 400 in tabs/chips). */
 button { font-weight: 500; }
 .ox-segmented > button, .ox-tabs > button { font-weight: 400; }
