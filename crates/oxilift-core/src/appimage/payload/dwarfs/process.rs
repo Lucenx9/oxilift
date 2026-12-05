@@ -123,7 +123,7 @@ fn wait(child: &mut Child, deadline: Instant, tool: &str) -> io::Result<()> {
             return if status.success() {
                 Ok(())
             } else {
-                Err(io::Error::other(format!("{tool} exited with {status}")))
+                Err(io::Error::other(format!("{tool} exited with {status}; check the DwarFS image and use readers compatible with 0.15.10")))
             };
         }
         std::thread::sleep(Duration::from_millis(8));

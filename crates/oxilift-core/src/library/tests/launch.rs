@@ -165,31 +165,29 @@ fn managed_terminal_dispatch_works_without_a_menu_entry() {
         .unwrap();
     drop(lib);
 
-    let emulator = env.downloads.join("xdg-terminal-exec");
-    std::fs::write(
-        &emulator,
-        "#!/bin/sh\nexport OVERRIDE=terminal\ntouch \"$EMULATOR_MARKER\"\nexec \"$@\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&emulator, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let marker = env.paths.home.join("emulator-started");
-    let path = std::env::join_paths(
-        std::iter::once(env.downloads.clone())
-            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-    )
-    .unwrap();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .arg("library::tests::launch::managed_terminal_dispatch_works_without_a_menu_entry")
-        .arg("--exact")
-        .env(WORKER_HOME, &env.paths.home)
-        .env("PATH", path)
-        .env("EMULATOR_MARKER", &marker)
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let args = recorded(&output);
-    assert!(marker.is_file());
-    assert_eq!(args[1], "user 100%");
-    assert!(args.contains(&"two words".to_owned()));
+    for (terminal, prefix) in [
+        ("xdg-terminal-exec", ""),
+        ("ptyxis", r#"[ "$1" = -- ] || exit 1; shift"#),
+    ] {
+        let emulator = env.downloads.join(terminal);
+        let marker = env.paths.home.join(terminal);
+        let script = format!("#!/bin/sh\n{prefix}\nexport PATH=/usr/bin:/bin OVERRIDE=terminal\n: > \"$EMULATOR_MARKER\"\nexec \"$@\"\n");
+        std::fs::write(&emulator, script).unwrap();
+        std::fs::set_permissions(&emulator, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("library::tests::launch::managed_terminal_dispatch_works_without_a_menu_entry")
+            .arg("--exact")
+            .env(WORKER_HOME, &env.paths.home)
+            .env("PATH", &env.downloads)
+            .env("EMULATOR_MARKER", &marker)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let args = recorded(&output);
+        assert!(marker.is_file());
+        assert_eq!(args[1], "user 100%");
+        assert!(args.contains(&"two words".to_owned()));
+        std::fs::remove_file(emulator).unwrap();
+    }
     assert!(!env.paths.desktop_file(ID).exists());
 }

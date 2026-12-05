@@ -8,6 +8,7 @@ pub(super) fn launch(argv: &[OsString]) -> io::Result<u32> {
     for (program, execute) in [
         ("xdg-terminal-exec", None),
         ("x-terminal-emulator", Some("-e")),
+        ("ptyxis", Some("--")),
         ("kgx", Some("-e")),
         ("gnome-terminal", Some("--")),
         ("konsole", Some("-e")),
