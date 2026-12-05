@@ -14,16 +14,17 @@ use oxilift_core::config::{CheckInterval, Config, UpdatePolicy};
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{
-    Available, Client, HistoryEntry, JobState, UpdateEvent, Updater, UpdaterConfig,
+    Available, Client, HistoryEntry, InstalledIdentity, JobState, UpdateEvent, Updater,
+    UpdaterConfig,
 };
 
-use crate::backend::runtime;
+use crate::backend::{lock, runtime};
 
 mod cache;
 mod check;
 
 use cache::LastCheck;
-use check::{check_all, is_due, Found};
+use check::{check_all, installed_apps, is_due, CheckFailure, Found};
 
 /// What changed, so screens can refresh just enough.
 #[derive(Debug, Clone)]
@@ -54,6 +55,10 @@ pub struct Pending {
 }
 
 impl Pending {
+    fn permanently_failed(&self) -> bool {
+        matches!(&self.job, Some(JobState::Failed(failure)) if failure.reason.is_permanent())
+    }
+
     fn is_idle(&self) -> bool {
         self.available.is_some()
             && match &self.job {
@@ -67,15 +72,18 @@ impl Pending {
     /// try only once the publisher changes it.
     fn found(&mut self, available: Available) {
         let changed = self.available.as_ref() != Some(&available);
-        if changed && matches!(&self.job, Some(JobState::Failed(f)) if f.reason.is_permanent()) {
+        if changed && self.permanently_failed() {
             self.job = None;
         }
         self.available = Some(available);
     }
 
     fn can_start_without_check(&mut self) -> bool {
-        if matches!(self.job, Some(JobState::Failed(_))) {
-            self.available = None;
+        if let Some(JobState::Failed(failure)) = &self.job {
+            if !failure.reason.is_permanent() {
+                self.available = None;
+            }
+            return false;
         }
         self.available.is_some()
     }
@@ -91,25 +99,29 @@ pub struct State {
     pub checked: usize,
     pub checking: bool,
     /// Check errors by app id.
-    pub failures: BTreeMap<String, String>,
+    pub failures: BTreeMap<String, CheckFailure>,
     /// Likely GitHub repos (owner, repo) for apps with no update info.
     pub suggestions: HashMap<String, (String, String)>,
     /// Apps already looked up on GitHub this session, matched or not.
     searched: HashSet<String>,
     /// Apps that changed while a check ran.
     changed_during_check: HashSet<String>,
-    library_ids: HashSet<String>,
+    installed: HashMap<String, InstalledIdentity>,
 }
 
 impl State {
     fn reconcile<'a>(&mut self, apps: impl Iterator<Item = &'a AppRecord>) {
         let apps: HashMap<_, _> = apps.map(|app| (app.id.as_str(), app)).collect();
-        let current_ids: HashSet<_> = apps.keys().map(|&id| id.to_owned()).collect();
-        if self.checking {
-            self.changed_during_check
-                .extend(self.library_ids.difference(&current_ids).cloned());
+        let current = installed_apps(apps.values().copied());
+        let previous = std::mem::replace(&mut self.installed, current);
+        let changed = previous != self.installed;
+        if self.checking && changed {
+            let changed_ids = previous
+                .keys()
+                .chain(self.installed.keys())
+                .filter(|id| previous.get(*id) != self.installed.get(*id));
+            self.changed_during_check.extend(changed_ids.cloned());
         }
-        self.library_ids = current_ids;
         self.pending.retain(|id, pending| {
             apps.get(id.as_str()).is_some_and(|app| {
                 in_flight(pending)
@@ -119,7 +131,14 @@ impl State {
                         .is_none_or(|a| a.still_applies(app))
             })
         });
-        self.failures.retain(|id, _| apps.contains_key(id.as_str()));
+        let failures_before = self.failures.len();
+        self.failures.retain(|id, failure| {
+            apps.get(id.as_str())
+                .is_some_and(|app| failure.still_applies(app))
+        });
+        if changed || self.failures.len() != failures_before {
+            self.checked = 0;
+        }
     }
 
     /// New versions by app id, for the library's update chips; "new
@@ -144,18 +163,23 @@ impl State {
         now: u64,
         waiting_retries: &HashSet<String>,
     ) -> Vec<String> {
-        let stale = std::mem::take(&mut self.changed_during_check);
+        let stale: HashSet<_> = std::mem::take(&mut self.changed_during_check)
+            .into_iter()
+            .filter(|id| self.installed.get(id) != found.examined.get(id))
+            .collect();
         found
             .available
             .retain(|id, _| !stale.contains(id) && !waiting_retries.contains(id));
         found.failures.retain(|id, _| !stale.contains(id));
         self.last_checked = Some(now);
-        self.checked = found.checked;
+        self.checked = if stale.is_empty() { found.checked } else { 0 };
         self.failures = found.failures;
         self.searched.extend(found.searched);
         self.suggestions.extend(found.suggestions);
         let new = newly_found(&self.pending, &found.available);
-        merge(&mut self.pending, found.available);
+        merge(&mut self.pending, found.available, |id| {
+            !stale.contains(id) && (waiting_retries.contains(id) || self.failures.contains_key(id))
+        });
         new
     }
 
@@ -265,6 +289,7 @@ impl UpdateCenter {
         // the library lock yet.
         let last_check_file = paths.state_dir().join("last-check.json");
         let last = LastCheck::load(&last_check_file, &library);
+        let installed = installed_apps(lock(&library).apps().iter());
         let (updater, mut events) = Updater::new(
             client.clone(),
             library.clone(),
@@ -272,7 +297,7 @@ impl UpdateCenter {
             runtime().handle().clone(),
         );
         let mut pending = BTreeMap::new();
-        merge(&mut pending, last.available);
+        merge(&mut pending, last.available, |_| false);
         let center = Rc::new_cyclic(|me| Self {
             me: me.clone(),
             client,
@@ -284,6 +309,7 @@ impl UpdateCenter {
                 checked: last.checked,
                 failures: last.failures,
                 pending,
+                installed,
                 ..State::default()
             }),
             requested: RefCell::default(),
@@ -518,7 +544,7 @@ impl UpdateCenter {
             let state = self.state.borrow();
             retry
                 .into_iter()
-                .filter(|id| state.pending.get(id).is_some_and(|p| p.available.is_some()))
+                .filter(|id| state.pending.get(id).is_some_and(Pending::is_idle))
                 .collect()
         };
         for id in ready {
@@ -531,6 +557,7 @@ impl UpdateCenter {
             let mut s = self.state.borrow_mut();
             s.pending.remove(&app_id);
             if s.checking {
+                s.installed.remove(&app_id);
                 s.changed_during_check.insert(app_id.clone());
             }
         }
@@ -599,10 +626,16 @@ fn in_flight(p: &Pending) -> bool {
     )
 }
 
-/// Keeps entries with a job in flight, as they are (the row describes what
-/// is downloading); replaces the rest with what was found.
-fn merge(pending: &mut BTreeMap<String, Pending>, found: BTreeMap<String, Available>) {
-    pending.retain(|id, p| found.contains_key(id) || in_flight(p));
+/// Keeps in-flight jobs and remembers a permanent failure until a check
+/// can actually tell whether the release changed.
+fn merge(
+    pending: &mut BTreeMap<String, Pending>,
+    found: BTreeMap<String, Available>,
+    check_incomplete: impl Fn(&str) -> bool,
+) {
+    pending.retain(|id, p| {
+        found.contains_key(id) || in_flight(p) || (p.permanently_failed() && check_incomplete(id))
+    });
     for (id, a) in found {
         let p = pending.entry(id).or_default();
         if !in_flight(p) {
@@ -693,15 +726,8 @@ mod tests {
     #[test]
     fn library_changes_remove_stale_updates_and_orphaned_errors() {
         let mut state = State::default();
-        let app: AppRecord = serde_json::from_value(serde_json::json!({
-            "id": "example", "name": "Example", "path": "/tmp/example.AppImage",
-            "size": 1, "sha256": "old", "kind": "Type2", "arch": "X86_64",
-            "categories": [], "mime_types": [],
-            "update_info": "zsync|https://example.org/new.zsync",
-            "signature": { "signed": false, "has_key": false },
-            "self_updating": false, "settings": {}, "versions": [], "installed_at": 1
-        }))
-        .unwrap();
+        let mut app = example_app();
+        app.update_info = Some("zsync|https://example.org/new.zsync".into());
         state.pending.insert(
             "example".into(),
             Pending {
@@ -709,12 +735,61 @@ mod tests {
                 ..Pending::default()
             },
         );
-        state.failures.insert("removed".into(), "an error".into());
+        state
+            .failures
+            .insert("removed".into(), CheckFailure::new(&app, "an error".into()));
 
         assert_eq!(state.idle(), ["example"]);
         state.reconcile(std::iter::once(&app));
         assert!(state.idle().is_empty());
         assert!(state.failures.is_empty());
+    }
+
+    fn example_app() -> AppRecord {
+        serde_json::from_value(serde_json::json!({
+            "id": "example", "name": "Example", "path": "/tmp/example.AppImage",
+            "size": 1, "sha256": "old", "kind": "Type2", "arch": "X86_64",
+            "categories": [], "mime_types": [],
+            "signature": { "signed": false, "has_key": false },
+            "self_updating": false, "settings": {}, "versions": [], "installed_at": 1
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_changed_update_source_clears_its_old_check_failure() {
+        let mut app = example_app();
+        app.settings.update_source = Some("zsync|https://example.org/old.zsync".into());
+        let mut state = State {
+            last_checked: Some(1),
+            checked: 1,
+            installed: installed_apps(std::iter::once(&app)),
+            ..State::default()
+        };
+        state
+            .failures
+            .insert(app.id.clone(), CheckFailure::new(&app, "an error".into()));
+        let last = LastCheck::from_state(&state);
+
+        app.settings.update_source = None;
+        state.reconcile(std::iter::once(&app));
+
+        assert!(state.failures.is_empty());
+        assert!(!state.all_checked());
+
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let cache = root.path().join("last-check.json");
+        std::fs::write(&cache, serde_json::to_vec(&last).unwrap()).unwrap();
+        oxilift_core::fsutil::write_atomic(
+            &paths.library_file(),
+            &serde_json::to_vec(&[app]).unwrap(),
+        )
+        .unwrap();
+        let library = Mutex::new(Library::open(paths).unwrap());
+        let last = LastCheck::load(&cache, &library);
+        assert!(last.failures.is_empty());
+        assert_eq!(last.checked, 0);
     }
 
     #[test]
@@ -739,6 +814,69 @@ mod tests {
         newer.new_version = Some("2.0".into());
         state.record(found(newer), 3, &HashSet::new());
         assert_eq!(state.idle(), ["example"]);
+    }
+
+    #[test]
+    fn checking_again_keeps_an_unchanged_release_failed() {
+        glib::MainContext::new()
+            .with_thread_default(|| {
+                let root = tempfile::tempdir().unwrap();
+                let paths = Paths::under(root.path());
+                let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
+                let center = UpdateCenter::new(&Config::default(), &paths, library).unwrap();
+                let job = JobState::Failed(UpdateFailure {
+                    reason: FailureReason::WrongArchitecture,
+                    detail: String::new(),
+                });
+                center.state.borrow_mut().pending.insert(
+                    "example".into(),
+                    Pending {
+                        available: Some(example_update()),
+                        job: Some(job.clone()),
+                        ..Pending::default()
+                    },
+                );
+
+                center.state.borrow_mut().checking = true;
+                center.update("example");
+                let found = || Found {
+                    available: BTreeMap::from([("example".into(), example_update())]),
+                    ..Found::default()
+                };
+                center
+                    .state
+                    .borrow_mut()
+                    .record(found(), 1, &center.retry.borrow());
+                assert_eq!(
+                    center
+                        .state()
+                        .pending
+                        .get("example")
+                        .and_then(|pending| pending.job.as_ref()),
+                    Some(&job)
+                );
+                let retry = std::mem::take(&mut *center.retry.borrow_mut());
+                let app = example_app();
+                center.state.borrow_mut().record(
+                    Found {
+                        failures: BTreeMap::from([(
+                            app.id.clone(),
+                            CheckFailure::new(&app, "network error".into()),
+                        )]),
+                        ..Found::default()
+                    },
+                    2,
+                    &HashSet::new(),
+                );
+                center
+                    .state
+                    .borrow_mut()
+                    .record(found(), 3, &HashSet::new());
+                center.resume_retries(retry);
+
+                assert_eq!(center.state().pending["example"].job, Some(job));
+            })
+            .unwrap();
     }
 
     #[test]
@@ -787,18 +925,74 @@ mod tests {
 
     #[test]
     fn a_check_cannot_restore_an_error_for_an_app_removed_during_it() {
+        let app = example_app();
         let mut state = State {
             checking: true,
-            library_ids: HashSet::from(["removed".into()]),
+            installed: HashMap::from([(app.id.clone(), InstalledIdentity::from_record(&app))]),
             ..State::default()
         };
         state.reconcile(std::iter::empty());
         let found = Found {
-            failures: BTreeMap::from([("removed".into(), "an error".into())]),
+            examined: installed_apps(std::iter::once(&app)),
+            failures: BTreeMap::from([(
+                app.id.clone(),
+                CheckFailure::new(&app, "an error".into()),
+            )]),
             ..Found::default()
         };
         state.record(found, 1, &HashSet::new());
         assert!(state.failures.is_empty());
+    }
+
+    #[test]
+    fn a_check_does_not_cover_an_app_added_during_it() {
+        let app = example_app();
+        let mut added = app.clone();
+        added.id = "another-app".into();
+        let mut state = State {
+            checking: true,
+            installed: HashMap::from([(app.id.clone(), InstalledIdentity::from_record(&app))]),
+            ..State::default()
+        };
+
+        state.reconcile([&app, &added].into_iter());
+        state.record(
+            Found {
+                checked: 1,
+                examined: installed_apps(std::iter::once(&app)),
+                ..Found::default()
+            },
+            1,
+            &HashSet::new(),
+        );
+
+        assert!(!state.all_checked());
+    }
+
+    #[test]
+    fn a_delayed_source_refresh_keeps_the_result_for_the_source_checked() {
+        let mut app = example_app();
+        let mut state = State {
+            checking: true,
+            installed: installed_apps(std::iter::once(&app)),
+            ..State::default()
+        };
+        app.settings.update_source = Some("zsync|https://example.org/old.zsync".into());
+
+        state.reconcile(std::iter::once(&app));
+        state.record(
+            Found {
+                checked: 1,
+                examined: installed_apps(std::iter::once(&app)),
+                available: BTreeMap::from([(app.id.clone(), example_update())]),
+                ..Found::default()
+            },
+            1,
+            &HashSet::new(),
+        );
+
+        assert_eq!(state.pending[&app.id].available, Some(example_update()));
+        assert_eq!(state.checked, 1);
     }
 
     #[test]
@@ -836,7 +1030,7 @@ mod tests {
         pending.insert("busy".to_owned(), job(JobState::Downloading));
         pending.insert("stale".to_owned(), Pending::default());
         pending.insert("failed".to_owned(), job(failed("x")));
-        merge(&mut pending, BTreeMap::new());
+        merge(&mut pending, BTreeMap::new(), |_| false);
         assert_eq!(pending.keys().collect::<Vec<_>>(), ["busy"]);
     }
 }

@@ -41,7 +41,8 @@ impl Library {
         }
         let kept = replaced
             .map(|old| self.keep_version(old, keep_previous_path))
-            .transpose()?;
+            .transpose()?
+            .flatten();
         let dest = self.install_destination(info, opts.mode);
         if let Err(error) = place(info, &dest, opts.mode) {
             restore_previous(replaced, kept.as_ref());
@@ -153,7 +154,13 @@ impl Library {
         result
     }
 
-    fn keep_version(&self, old: &AppRecord, keep_path: bool) -> Result<KeptVersion> {
+    fn keep_version(&self, old: &AppRecord, keep_path: bool) -> Result<Option<KeptVersion>> {
+        match old.path.metadata() {
+            Ok(meta) if meta.is_file() => {}
+            Ok(_) => return Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(LibraryError::io("keeping previous version")(error)),
+        }
         let path = if keep_path {
             old.path.clone()
         } else {
@@ -164,13 +171,13 @@ impl Library {
                 .map_err(LibraryError::io("keeping previous version"))?;
             dest
         };
-        Ok(KeptVersion {
+        Ok(Some(KeptVersion {
             version: old.version.clone(),
             path,
             sha256: old.sha256.clone(),
             size: old.size,
             installed_at: old.installed_at,
-        })
+        }))
     }
 
     fn install_destination(&self, info: &AppImageInfo, mode: InstallMode) -> PathBuf {

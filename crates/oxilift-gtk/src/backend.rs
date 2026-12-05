@@ -387,16 +387,19 @@ impl Backend {
     pub async fn launch(&self, entry: &Entry) -> Result<()> {
         let library = self.library.clone();
         let paths = self.paths.clone();
-        let record = entry.record.clone();
+        let id = entry.id().map(str::to_owned);
         let path = entry.path.clone();
         blocking(move || -> Result<()> {
-            match record {
-                Some(r) => {
+            match id {
+                Some(id) => {
                     // Held through the spawn: the updater takes the same lock
                     // for its final "is it running?" check before replacing.
                     let mut library = lock(&library);
-                    launcher::launch(&paths.launcher(&r.id), &r.settings.launch, &[])?;
-                    library.mark_launched(&r.id)?;
+                    let current = library
+                        .get(&id)
+                        .ok_or_else(|| LibraryError::NotFound(id.clone()))?;
+                    launcher::launch(&paths.launcher(&id), &current.settings.launch, &[])?;
+                    library.mark_launched(&id)?;
                 }
                 None => {
                     if !launcher::launch_unmanaged(&path)? {

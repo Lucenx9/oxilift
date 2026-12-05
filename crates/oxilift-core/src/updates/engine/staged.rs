@@ -156,7 +156,6 @@ fn remove_abandoned_transfers(paths: &Paths) {
     if std::fs::symlink_metadata(&transfers).is_ok_and(|meta| meta.is_dir()) {
         remove_private_transfers(&transfers);
     }
-    remove_legacy_transfers(&paths.apps_dir);
 }
 
 fn remove_private_transfers(transfers: &Path) {
@@ -169,22 +168,6 @@ fn remove_private_transfers(transfers: &Path) {
             continue;
         };
         if !active_writer(suffix) {
-            remove(&entry.path());
-        }
-    }
-}
-
-fn remove_legacy_transfers(apps_dir: &Path) {
-    // Older versions created transfers next to the installed images.
-    for entry in entries(apps_dir) {
-        let name = entry.file_name();
-        let legacy = name
-            .to_str()
-            .and_then(|name| name.strip_prefix(TRANSFER_PREFIX))
-            .is_some_and(|suffix| {
-                suffix.len() == 6 && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            });
-        if legacy && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             remove(&entry.path());
         }
     }

@@ -41,7 +41,6 @@ fetch runtime-x86_64 \
     https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
     2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
-cargo build --release --locked -p oxilift-gtk
 rm -rf "$appdir"
 build-aux/install.sh "$appdir/usr" --appdir
 

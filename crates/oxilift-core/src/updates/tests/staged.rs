@@ -29,6 +29,19 @@ async fn restart_recovers_staged_update_and_cleans_abandoned_transfers() {
 }
 
 #[tokio::test]
+async fn startup_keeps_unrelated_folders_in_the_apps_directory() {
+    let h = Harness::new();
+    let folder = h.paths.apps_dir.join(".oxilift-update-abc123");
+    std::fs::create_dir_all(&folder).unwrap();
+    let user_file = folder.join("notes.txt");
+    std::fs::write(&user_file, b"keep these notes").unwrap();
+
+    let _updater = h.updater_with_config(tokio::runtime::Handle::current(), CFG);
+
+    assert_eq!(std::fs::read(&user_file).unwrap(), b"keep these notes");
+}
+
+#[tokio::test]
 async fn restart_rejects_tampered_staged_update() {
     restart_staged(true, crate::config::UpdatePolicy::Automatic).await;
 }

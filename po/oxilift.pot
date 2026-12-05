@@ -1890,3 +1890,11 @@ msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:150
+msgid "View log"
+msgstr ""
+
+#: crates/oxilift-gtk/src/window.rs:732
+msgid "Couldn’t open the update log: {}"
+msgstr ""

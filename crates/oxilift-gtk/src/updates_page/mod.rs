@@ -19,7 +19,11 @@ mod rows;
 #[derive(Debug, Clone)]
 pub enum UpdatesAction {
     /// Use a found GitHub repo as an app's update source.
-    UseSource { id: String, source: Option<String> },
+    UseSource {
+        id: String,
+        source: Option<String>,
+    },
+    ViewLog,
 }
 
 type Emit = Rc<dyn Fn(UpdatesAction)>;
@@ -215,7 +219,7 @@ impl UpdatesPage {
             };
             size += pending.available.as_ref().and_then(|a| a.size).unwrap_or(0);
             saved += pending.progress.map_or(0, |p| p.delta_saved);
-            let (row, live) = rows::available(&entry, pending, &self.center);
+            let (row, live) = rows::available(&entry, pending, &self.center, &self.emit);
             self.available.list.append(&row);
             self.rows.borrow_mut().insert(id.clone(), live);
         }
@@ -253,7 +257,9 @@ impl UpdatesPage {
         let mut n = 0;
         for (id, error) in &state.failures {
             if let Some(entry) = self.entry(id) {
-                self.failed.list.append(&rows::check_failed(&entry, error));
+                self.failed
+                    .list
+                    .append(&rows::check_failed(&entry, &error.message));
                 n += 1;
             }
         }

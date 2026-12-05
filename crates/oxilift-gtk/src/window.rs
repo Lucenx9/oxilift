@@ -3,7 +3,8 @@
 //! `Ui` is the coordinator: screens emit actions, `Ui` runs them through the
 //! backend and refreshes the screens with the result.
 
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -42,6 +43,52 @@ pub struct Ui {
     center: Rc<UpdateCenter>,
     updates: Rc<UpdatesPage>,
     reload_generation: std::cell::Cell<u64>,
+    folders: FolderWatch,
+}
+
+#[derive(Default)]
+struct FolderWatch {
+    monitors: std::cell::RefCell<Vec<gio::FileMonitor>>,
+    reload_pending: std::cell::Cell<Option<bool>>,
+}
+
+/// A move higher in the tree can leave a content monitor attached to the
+/// old directory. Watch each existing ancestor for its relevant child.
+fn folder_ancestors(paths: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, BTreeSet<PathBuf>> {
+    let mut parents: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
+    for path in paths {
+        for (child, parent) in path.ancestors().zip(path.ancestors().skip(1)) {
+            if parent.is_dir() {
+                parents
+                    .entry(parent.to_path_buf())
+                    .or_default()
+                    .insert(child.to_path_buf());
+            }
+        }
+    }
+    parents
+}
+
+/// A watched path may contain a symlink whose target is temporarily gone.
+fn folder_target(path: &Path) -> PathBuf {
+    let mut unresolved = path.to_path_buf();
+    // Bound the walk like Linux pathname resolution when links cycle.
+    for _ in 0..40 {
+        let found = unresolved.ancestors().find_map(|ancestor| {
+            let suffix = unresolved.strip_prefix(ancestor).ok()?;
+            if let Ok(resolved) = ancestor.canonicalize() {
+                return Some((resolved.join(suffix), false));
+            }
+            let link = ancestor.read_link().ok()?;
+            Some((ancestor.parent()?.join(link).join(suffix), true))
+        });
+        match found {
+            Some((path, false)) => return path,
+            Some((path, true)) => unresolved = path,
+            None => break,
+        }
+    }
+    path.to_path_buf()
 }
 
 impl Ui {
@@ -105,6 +152,7 @@ impl Ui {
                 center,
                 updates,
                 reload_generation: std::cell::Cell::new(0),
+                folders: FolderWatch::default(),
             };
             ui.add_breakpoints();
             ui.report_save_failures(weak.clone());
@@ -148,7 +196,89 @@ impl Ui {
         self.select_page(Page::Library);
         self.sidebar.focus_current();
         self.watch_network();
+        self.watch_folders();
         self.schedule_checks();
+    }
+
+    fn watch_folders(self: &Rc<Self>) {
+        let mut paths = self
+            .backend
+            .config
+            .borrow()
+            .integration
+            .watch_folders
+            .clone();
+        paths.push(self.backend.apps_dir());
+        let paths = paths
+            .into_iter()
+            .filter_map(|path| std::path::absolute(path).ok())
+            .collect::<BTreeSet<_>>();
+        let mut monitors = self.folders.monitors.borrow_mut();
+        for monitor in monitors.drain(..) {
+            monitor.cancel();
+        }
+        let targets: BTreeSet<_> = paths.iter().map(|path| folder_target(path)).collect();
+        let watched_paths = paths.union(&targets).cloned().collect();
+        for (parent, children) in folder_ancestors(&watched_paths) {
+            monitors.extend(self.monitor_directory(&parent, children));
+        }
+        for path in targets.iter().filter(|path| path.is_dir()) {
+            monitors.extend(self.monitor_directory(path, BTreeSet::new()));
+        }
+    }
+
+    fn monitor_directory(
+        self: &Rc<Self>,
+        path: &Path,
+        children: BTreeSet<PathBuf>,
+    ) -> Option<gio::FileMonitor> {
+        let monitor = gio::File::for_path(path)
+            .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
+            .ok()?;
+        let directory = path.to_owned();
+        let rewatch = !children.is_empty();
+        let weak = Rc::downgrade(self);
+        monitor.connect_changed(move |_, file, other, event| {
+            if matches!(
+                event,
+                gio::FileMonitorEvent::Changed | gio::FileMonitorEvent::AttributeChanged
+            ) {
+                return;
+            }
+            if rewatch {
+                let touched = [Some(file), other]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(gio::File::path)
+                    .any(|changed| changed == directory || children.contains(&changed));
+                if !touched {
+                    return;
+                }
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.queue_folder_reload(rewatch);
+            }
+        });
+        Some(monitor)
+    }
+
+    fn queue_folder_reload(self: &Rc<Self>, rewatch: bool) {
+        let pending = self.folders.reload_pending.get();
+        self.folders
+            .reload_pending
+            .set(Some(rewatch || pending.unwrap_or_default()));
+        if pending.is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+            if let Some(ui) = weak.upgrade() {
+                if ui.folders.reload_pending.take() == Some(true) {
+                    ui.watch_folders();
+                }
+                ui.reload();
+            }
+        });
     }
 
     /// Downloads wait on metered connections when Settings says so.
@@ -288,6 +418,7 @@ impl Ui {
             }
             SettingsAction::Saved => {}
             SettingsAction::Reload => {
+                self.watch_folders();
                 self.import.refresh_location();
                 self.reload();
                 self.refresh_update_summary();
@@ -561,6 +692,7 @@ impl Ui {
 
     fn on_updates(self: &Rc<Self>, action: UpdatesAction) {
         match action {
+            UpdatesAction::ViewLog => self.open_update_log(),
             UpdatesAction::UseSource { id, source } => {
                 let ui = self.clone();
                 glib::spawn_future_local(async move {
@@ -584,6 +716,25 @@ impl Ui {
                 });
             }
         }
+    }
+
+    fn open_update_log(self: &Rc<Self>) {
+        let file = gio::File::for_path(self.backend.paths.history_file());
+        let launcher = gtk::FileLauncher::new(Some(&file));
+        let weak = Rc::downgrade(self);
+        launcher.launch(Some(&self.window), gio::Cancellable::NONE, move |result| {
+            if let (Err(error), Some(ui)) = (result, weak.upgrade()) {
+                if !matches!(
+                    error.kind(),
+                    Some(gtk::DialogError::Cancelled | gtk::DialogError::Dismissed)
+                ) {
+                    ui.toast(&fill(
+                        "Couldn’t open the update log: {}",
+                        &[error.message()],
+                    ));
+                }
+            }
+        });
     }
 
     fn on_update_change(self: &Rc<Self>, change: Change) {

@@ -76,7 +76,7 @@ fn quote(arg: &str) -> String {
 /// `KEY=value` per line; blank lines and `#` comments are skipped.
 pub fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
     text.lines()
-        .map(str::trim)
+        .map(str::trim_start)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(|l| {
             let (key, value) = l
@@ -148,6 +148,15 @@ mod tests {
         assert!(parse_env("1BAD=x").is_err());
         assert!(parse_env("NOVALUE").is_err());
         let env = vec![("K".to_owned(), "v w".to_owned())];
+        assert_eq!(parse_env(&format_env(&env)).unwrap(), env);
+    }
+
+    #[test]
+    fn env_values_keep_significant_whitespace() {
+        let env = vec![
+            ("TITLE".to_owned(), " Notes  ".to_owned()),
+            ("SEPARATOR".to_owned(), " ".to_owned()),
+        ];
         assert_eq!(parse_env(&format_env(&env)).unwrap(), env);
     }
 }

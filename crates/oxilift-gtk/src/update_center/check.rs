@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use oxilift_core::config::CheckInterval;
 use oxilift_core::library::{AppRecord, Library};
-use oxilift_core::updates::{self, Available, CheckOutcome, Client, Support};
+use oxilift_core::updates::{self, Available, CheckOutcome, Client, InstalledIdentity, Support};
+use serde::{Deserialize, Serialize};
 
 use crate::backend::lock;
 
@@ -13,24 +14,44 @@ use crate::backend::lock;
 #[derive(Default)]
 pub(super) struct Found {
     pub(super) available: BTreeMap<String, Available>,
-    pub(super) failures: BTreeMap<String, String>,
+    pub(super) failures: BTreeMap<String, CheckFailure>,
     pub(super) suggestions: HashMap<String, (String, String)>,
     /// Apps looked up on GitHub this time (an answer, match or not).
     pub(super) searched: Vec<String>,
     /// Apps with an update source that were checked.
     pub(super) checked: usize,
+    pub(super) examined: HashMap<String, InstalledIdentity>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct CheckFailure {
+    installed: InstalledIdentity,
+    pub message: String,
+}
+
+impl CheckFailure {
+    pub(super) fn new(app: &AppRecord, message: String) -> Self {
+        Self {
+            installed: InstalledIdentity::from_record(app),
+            message,
+        }
+    }
+
+    pub(super) fn still_applies(&self, app: &AppRecord) -> bool {
+        self.installed.validate(app).is_ok()
+    }
 }
 
 impl Found {
-    fn record(&mut self, id: String, outcome: Result<CheckOutcome, updates::UpdateError>) {
+    fn record(&mut self, app: AppRecord, outcome: Result<CheckOutcome, updates::UpdateError>) {
         match outcome {
             Ok(CheckOutcome::Available(a)) => {
-                self.available.insert(id, a);
+                self.available.insert(app.id, a);
             }
             Ok(CheckOutcome::UpToDate) => {}
             Err(e) => {
-                self.failures
-                    .insert(id, crate::widgets::update_error_text(&e));
+                let failure = CheckFailure::new(&app, crate::widgets::update_error_text(&e));
+                self.failures.insert(app.id, failure);
             }
         }
     }
@@ -44,14 +65,16 @@ pub(super) async fn check_all(
     searched: HashSet<String>,
 ) -> Found {
     let apps: Vec<AppRecord> = lock(&library).apps().to_vec();
+    let expected_apps = installed_apps(apps.iter());
     let (mut checks, unknown) = start_checks(&client, apps, &searched);
     let mut found = Found {
         checked: checks.len(),
+        examined: expected_apps,
         ..Found::default()
     };
     while let Some(joined) = checks.join_next().await {
         match joined {
-            Ok((id, outcome)) => found.record(id, outcome),
+            Ok((app, outcome)) => found.record(app, outcome),
             Err(e) => tracing::warn!("update check task failed: {e}"),
         }
     }
@@ -59,15 +82,29 @@ pub(super) async fn check_all(
     // After the last network wait: apps updated or re-imported while this
     // ran have stale finds.
     let library = lock(&library);
+    if installed_apps(library.apps().iter()) != found.examined {
+        found.checked = 0;
+    }
     found
         .available
         .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
-    found.failures.retain(|id, _| library.get(id).is_some());
+    found.failures.retain(|id, failure| {
+        library
+            .get(id)
+            .is_some_and(|app| failure.still_applies(app))
+    });
     drop(library);
     found
 }
 
-type Checks = tokio::task::JoinSet<(String, Result<CheckOutcome, updates::UpdateError>)>;
+pub(super) fn installed_apps<'a>(
+    apps: impl Iterator<Item = &'a AppRecord>,
+) -> HashMap<String, InstalledIdentity> {
+    apps.map(|app| (app.id.clone(), InstalledIdentity::from_record(app)))
+        .collect()
+}
+
+type Checks = tokio::task::JoinSet<(AppRecord, Result<CheckOutcome, updates::UpdateError>)>;
 
 /// Starts a check for each app with an update source; returns those and
 /// the apps with none (not yet looked up on GitHub).
@@ -82,7 +119,10 @@ fn start_checks(
         match updates::classify(&app) {
             Support::Supported(_) => {
                 let client = client.clone();
-                checks.spawn(async move { (app.id.clone(), client.check(&app).await) });
+                checks.spawn(async move {
+                    let outcome = client.check(&app).await;
+                    (app, outcome)
+                });
             }
             Support::Unknown if !suggested.contains(&app.id) => unknown.push(app),
             _ => {}

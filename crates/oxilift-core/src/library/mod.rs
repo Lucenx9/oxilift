@@ -13,7 +13,7 @@ mod reviewed;
 use std::path::PathBuf;
 
 pub use record::{command_name, AppRecord, AppSettings, Integration, KeptVersion, LaunchOptions};
-pub use removal::{RemovalItem, RemovalKind, RemovalPlan};
+pub use removal::{user_data_sizes, RemovalItem, RemovalKind, RemovalPlan};
 pub use reviewed::{stage, Leftover, Review, Seen, Staged};
 
 use crate::appimage::{self, InspectError};
@@ -226,12 +226,13 @@ impl Library {
         if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
             return Err(LibraryError::Changed(app.name.clone()));
         }
+        let owns_image = removal::verify_current_image(app)?;
         let was_removing = std::mem::replace(&mut self.apps[idx].removing, true);
         if let Err(error) = self.save() {
             self.apps[idx].removing = was_removing;
             return Err(error);
         }
-        let freed = match remove_files(plan, &self.apps[idx]) {
+        let freed = match remove_files(plan, &self.apps[idx], owns_image) {
             Ok(freed) => freed,
             Err(error) => {
                 if let Err(recovery) = self.recover_removals() {
@@ -292,6 +293,12 @@ fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
     {
         return false;
     }
+    app.versions.retain(|version| {
+        !version
+            .path
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    });
     match restore_desktop(paths, app) {
         Ok(()) => app.removing = false,
         Err(error) => {
@@ -317,10 +324,13 @@ fn restore_desktop(paths: &Paths, app: &AppRecord) -> Result<()> {
     .map_err(LibraryError::io("restoring desktop integration"))
 }
 
-fn remove_files(plan: &RemovalPlan, app: &AppRecord) -> Result<u64> {
+fn remove_files(plan: &RemovalPlan, app: &AppRecord, owns_image: bool) -> Result<u64> {
     let freed = plan.remove_selected_artifacts()?;
     if removal::FileStamp::of(&app.path) != plan.file {
         return Err(LibraryError::Changed(app.name.clone()));
+    }
+    if !owns_image {
+        return Ok(freed);
     }
     let image = fsutil::remove_file_counted(&app.path)
         .map_err(LibraryError::io(format!("removing {}", app.path.display())))?;

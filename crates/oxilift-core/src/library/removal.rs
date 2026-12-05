@@ -46,6 +46,8 @@ pub struct RemovalPlan {
     owned: [PathBuf; 2],
     versions: BTreeMap<PathBuf, String>,
     user_data: BTreeMap<PathBuf, (u64, u64)>,
+    command: PathBuf,
+    launcher: PathBuf,
     pub id: String,
     /// SHA-256 of the app the plan was made for: an update since then
     /// makes the plan stale.
@@ -116,6 +118,8 @@ impl RemovalPlan {
             owned,
             versions,
             user_data,
+            command: paths.bin_dir.join(app.command_name()),
+            launcher: paths.launcher(&app.id),
             id: app.id.clone(),
             sha256: app.sha256.clone(),
             file: FileStamp::of(&app.path),
@@ -134,7 +138,7 @@ impl RemovalPlan {
             .collect();
         self.items
             .iter()
-            .filter(|i| i.kind != RemovalKind::AppImage && (i.selected || i.required))
+            .filter(|item| self.should_remove(item))
             .try_fold(0, |freed, item| {
                 self.remove_item(item, &keep)
                     .map(|size| freed + size)
@@ -143,6 +147,12 @@ impl RemovalPlan {
                         item.path.display()
                     )))
             })
+    }
+
+    fn should_remove(&self, item: &RemovalItem) -> bool {
+        item.kind != RemovalKind::AppImage
+            && (item.selected || item.required)
+            && (item.path != self.command || integration::points_to(&item.path, &self.launcher))
     }
 
     fn remove_item(&self, item: &RemovalItem, keep: &[&Path]) -> io::Result<u64> {
@@ -190,6 +200,29 @@ impl RemovalPlan {
         {
             item.selected = selected;
         }
+    }
+}
+
+/// A regular AppImage must still have the installed bytes, even if it was
+/// replaced before the removal dialog opened. Missing files and other
+/// objects can be left in place while their library entry is removed.
+pub(super) fn verify_current_image(app: &AppRecord) -> super::Result<bool> {
+    use rustix::fs::{open, Mode, OFlags};
+
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let verify = || -> io::Result<Option<bool>> {
+        let file = std::fs::File::from(open(&app.path, flags, Mode::empty())?);
+        if !file.metadata()?.is_file() {
+            return Ok(None);
+        }
+        Ok(Some(appimage::sha256_at(&file)? == app.sha256))
+    };
+    match verify() {
+        Ok(Some(true)) => Ok(true),
+        Ok(Some(false)) => Err(LibraryError::Changed(app.name.clone())),
+        Ok(None) => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(LibraryError::io(format!("checking {}", app.path.display()))(error)),
     }
 }
 
@@ -284,6 +317,17 @@ fn remove_flat_dir(path: &Path, keep: &[&Path]) -> io::Result<u64> {
         tracing::debug!("kept {}: {e}", path.display());
     }
     Ok(freed)
+}
+
+/// Sizes of the app's detected user data folders, for the Details page.
+pub fn user_data_sizes(paths: &Paths, app: &AppRecord) -> Vec<(PathBuf, u64)> {
+    user_data_dirs(paths, app)
+        .into_keys()
+        .map(|path| {
+            let size = fsutil::disk_usage(&path);
+            (path, size)
+        })
+        .collect()
 }
 
 /// Existing per-app folders in the usual XDG places, matched by app name

@@ -7,7 +7,7 @@ use oxilift_core::library::Library;
 use oxilift_core::updates::Available;
 use serde::{Deserialize, Serialize};
 
-use super::State;
+use super::{check::CheckFailure, State};
 use crate::backend::lock;
 
 /// What the last check found, kept across restarts: a restart shouldn't
@@ -22,7 +22,12 @@ pub(super) struct LastCheck {
     #[serde(default)]
     pub(super) checked: usize,
     pub(super) available: BTreeMap<String, Available>,
-    pub(super) failures: BTreeMap<String, String>,
+    // Older caches stored only the message in `failures` and cannot say
+    // which installation those errors describe.
+    #[serde(default, rename = "check_failures")]
+    pub(super) failures: BTreeMap<String, CheckFailure>,
+    #[serde(default, rename = "failures", skip_serializing)]
+    legacy_failures: BTreeMap<String, serde::de::IgnoredAny>,
 }
 
 impl LastCheck {
@@ -38,6 +43,7 @@ impl LastCheck {
                 .filter_map(|(id, p)| Some((id.clone(), p.available.clone()?)))
                 .collect(),
             failures: state.failures.clone(),
+            legacy_failures: BTreeMap::new(),
         }
     }
 
@@ -48,9 +54,18 @@ impl LastCheck {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let library = lock(library);
+        let before = (last.available.len(), last.failures.len());
         last.available
             .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
-        last.failures.retain(|id, _| library.get(id).is_some());
+        last.failures.retain(|id, failure| {
+            library
+                .get(id)
+                .is_some_and(|app| failure.still_applies(app))
+        });
+        if before != (last.available.len(), last.failures.len()) || !last.legacy_failures.is_empty()
+        {
+            last.checked = 0;
+        }
         last
     }
 

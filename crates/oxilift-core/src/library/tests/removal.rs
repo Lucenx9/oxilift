@@ -73,21 +73,30 @@ fn ticking_user_data_deletes_it() {
 
 #[test]
 fn a_removal_plan_is_stale_once_the_file_is_replaced_on_disk() {
-    let env = env();
-    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
-    let mut lib = Library::open(env.paths.clone()).unwrap();
-    let rec = lib
-        .install(&old, &InstallOptions::default())
-        .unwrap()
-        .clone();
-    let plan = lib.removal_plan(&rec.id, false).unwrap();
-    // Something else now sits at the managed path.
-    let other = env.downloads.join("other.AppImage");
-    std::fs::write(&other, b"not the app").unwrap();
-    std::fs::rename(&other, &rec.path).unwrap();
-    let err = lib.remove(&plan).unwrap_err();
-    assert!(matches!(err, LibraryError::Changed(_)), "{err}");
-    assert!(rec.path.exists(), "the replacement was kept");
+    for replaced_before_review in [false, true] {
+        let env = env();
+        let image = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        let record = lib
+            .install(&image, &InstallOptions::default())
+            .unwrap()
+            .clone();
+        let other = env.downloads.join("other.AppImage");
+        std::fs::write(&other, b"unrelated file").unwrap();
+        let replace = || std::fs::rename(&other, &record.path).unwrap();
+        if replaced_before_review {
+            replace();
+        }
+        let plan = lib.removal_plan(&record.id, false).unwrap();
+        if !replaced_before_review {
+            replace();
+        }
+
+        assert!(matches!(lib.remove(&plan), Err(LibraryError::Changed(_))));
+        assert_eq!(std::fs::read(&record.path).unwrap(), b"unrelated file");
+        assert_eq!(lib.get(&record.id), Some(&record));
+        assert!(env.paths.desktop_file(&record.id).exists());
+    }
 }
 
 #[test]
@@ -339,14 +348,17 @@ fn reopening_reconciles_an_interrupted_removal() {
         let env = env();
         let mut lib = Library::open(env.paths.clone()).unwrap();
         let info = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
-        let record = lib
-            .install(&info, &InstallOptions::default())
-            .unwrap()
-            .clone();
+        lib.install(&info, &InstallOptions::default()).unwrap();
+        lib.install_update(&fixture(&env, "Obsidian-2.0.AppImage", "2.0"), 2)
+            .unwrap();
+        lib.install_update(&fixture(&env, "Obsidian-3.0.AppImage", "3.0"), 2)
+            .unwrap();
+        let mut record = lib.get(&info.app_id).unwrap().clone();
         lib.apps[0].removing = true;
         lib.save().unwrap();
         let desktop = env.paths.desktop_file(&record.id);
         std::fs::remove_file(&desktop).unwrap();
+        std::fs::remove_file(record.versions.remove(0).path).unwrap();
         if image_deleted {
             std::fs::remove_file(&record.path).unwrap();
         }

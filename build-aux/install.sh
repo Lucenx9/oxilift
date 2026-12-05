@@ -10,16 +10,16 @@ prefix=$(realpath -m -- "$prefix")
 id=io.github.lucenx9.Oxilift
 data=crates/oxilift-gtk/data
 
-if [ "$mode" != "--appdir" ] || [ ! -x target/release/oxilift ]; then
-    cargo build --release --locked -p oxilift-gtk
-fi
+target_dir=$(realpath -m -- "${CARGO_TARGET_DIR:-${CARGO_BUILD_TARGET_DIR:-target}}")
+cargo build --release --locked -p oxilift-gtk --target-dir "$target_dir"
+binary=$target_dir/release/oxilift
 
-install -Dm755 target/release/oxilift "$prefix/bin/oxilift"
+install -Dm755 "$binary" "$prefix/bin/oxilift"
 desktop="$prefix/share/applications/$id.desktop"
 if [ "$mode" = "--appdir" ]; then
     install -Dm644 "$data/$id.desktop" "$desktop"
 else
-    entry=$(target/release/oxilift --desktop-entry-for "$prefix/bin/oxilift")
+    entry=$("$prefix/bin/oxilift" --desktop-entry-for "$prefix/bin/oxilift")
     mkdir -p "$prefix/share/applications"
     printf '%s\n' "$entry" > "$desktop"
 fi

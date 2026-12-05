@@ -1935,3 +1935,11 @@ msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] "{n} file"
 msgstr[1] "{n} file"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:150
+msgid "View log"
+msgstr "Apri il registro"
+
+#: crates/oxilift-gtk/src/window.rs:732
+msgid "Couldn’t open the update log: {}"
+msgstr "Impossibile aprire il registro degli aggiornamenti: {}"

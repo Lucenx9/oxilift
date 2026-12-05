@@ -3,14 +3,14 @@
 use adw::prelude::*;
 use gtk::glib;
 use oxilift_core::integration;
-use oxilift_core::library::RemovalKind;
+use oxilift_core::library::user_data_sizes;
 
 use super::parts::{kv_grid, mono, panel, Ctx};
 use super::{copy, reveal, DetailsAction};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
-pub(super) fn file(ctx: &Ctx) -> gtk::Widget {
+pub(super) fn file(ctx: &Ctx) -> (gtk::Widget, gtk::Label) {
     let r = &ctx.record;
     let tools = hbox(2);
     let copy_button = icon_button("edit-copy-symbolic", &gettext("Copy path"));
@@ -40,45 +40,52 @@ pub(super) fn file(ctx: &Ctx) -> gtk::Widget {
     let data = label(&gettext("Looking…"), &["ox-muted"]);
     data.set_wrap(true);
     data.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    fill_user_data(ctx, &data);
     body.append(&kv_grid(vec![
         (gettext("Location"), mono(&ctx.display(&r.path))),
         ("SHA-256".to_owned(), sha.upcast()),
         (gettext("App ID"), mono(&r.id)),
-        (gettext("Data"), data.upcast()),
+        (gettext("Data"), data.clone().upcast()),
     ]));
-    card.upcast()
+    (card.upcast(), data)
 }
 
-/// Fills `label` with the app's data folders (from the removal plan).
-fn fill_user_data(ctx: &Ctx, target: &gtk::Label) {
-    let (ctx, target) = (ctx.clone(), target.clone());
+/// Both File cards show the same lookup without making a removal plan.
+pub(super) fn fill_user_data(ctx: &Ctx, targets: [gtk::Label; 2]) {
+    let ctx = ctx.clone();
+    let paths = ctx
+        .backend
+        .paths
+        .clone()
+        .with_apps_dir(Some(ctx.backend.apps_dir()));
+    let record = ctx.record.clone();
     glib::spawn_future_local(async move {
-        let text = match ctx.backend.removal_plan(&ctx.record.id).await {
-            Ok(plan) => {
-                let dirs: Vec<String> = plan
-                    .items
-                    .iter()
-                    .filter(|i| i.kind == RemovalKind::UserData)
-                    .map(|i| {
-                        fill(
-                            "{} · {}",
-                            &[&ctx.display(&i.path), &widgets::human_size(i.size)],
-                        )
-                    })
-                    .collect();
-                if dirs.is_empty() {
-                    gettext("None found")
-                } else {
-                    // Monospace only for paths, not for the status words.
-                    target.add_css_class("ox-mono");
-                    dirs.join("\n")
-                }
-            }
-            Err(e) => format!("{e:#}"),
+        let (text, has_paths) =
+            match crate::backend::blocking(move || user_data_sizes(&paths, &record)).await {
+                Ok(dirs) if dirs.is_empty() => (gettext("None found"), false),
+                Ok(dirs) => (
+                    dirs.iter()
+                        .map(|(path, size)| {
+                            fill(
+                                "{} · {}",
+                                &[&ctx.display(path), &widgets::human_size(*size)],
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    true,
+                ),
+                Err(e) => (format!("{e:#}"), false),
+            };
+        let classes: &[&str] = if has_paths {
+            &["ox-muted", "ox-mono"]
+        } else {
+            &["ox-muted"]
         };
-        target.set_text(&text);
-        target.set_tooltip_text(Some(&text));
+        for target in targets {
+            target.set_css_classes(classes);
+            target.set_text(&text);
+            target.set_tooltip_text(Some(&text));
+        }
     });
 }
 

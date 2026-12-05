@@ -286,19 +286,22 @@ impl DetailsPage {
                 ],
             );
         }
+        let (overview_file, overview_data) = files::file(ctx);
+        let (files_file, files_data) = files::file(ctx);
+        files::fill_user_data(ctx, [overview_data, files_data]);
         fill_box(
             &self.right,
             [
                 overview::update_source(ctx),
                 versions::versions(ctx),
-                files::file(ctx),
+                overview_file,
             ],
         );
         fill_box(
             &self.versions,
             [versions::versions(ctx), versions::versions_note(ctx)],
         );
-        fill_box(&self.files, [files::file(ctx), files::installed_files(ctx)]);
+        fill_box(&self.files, [files_file, files::installed_files(ctx)]);
         let n = ctx.record.versions.len() + 1;
         if let Some((_, b)) = self.tab_buttons.iter().find(|(n, _)| *n == "versions") {
             b.set_label(&fill("Versions {}", &[&n.to_string()]));

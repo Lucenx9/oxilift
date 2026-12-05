@@ -617,6 +617,77 @@ fn rollback_rejects_replaced_kept_bytes() {
 }
 
 #[test]
+fn removal_preserves_a_path_command_replaced_after_review() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&image, &InstallOptions::default()).unwrap();
+    lib.update_settings(&image.app_id, |settings| {
+        settings.integration.add_to_path = true
+    })
+    .unwrap();
+    let command = env.paths.bin_dir.join("obsidian");
+    let plan = lib.removal_plan(&image.app_id, false).unwrap();
+    assert!(plan.items.iter().any(|item| item.path == command));
+    std::fs::remove_file(&command).unwrap();
+    std::fs::write(&command, b"replacement command").unwrap();
+
+    lib.remove(&plan).unwrap();
+
+    assert_eq!(std::fs::read(&command).unwrap(), b"replacement command");
+    assert!(lib.get(&image.app_id).is_none());
+}
+
+#[test]
+fn recovery_reconciles_kept_versions_even_if_the_path_command_is_occupied() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&image, &InstallOptions::default()).unwrap();
+    lib.update_settings(&image.app_id, |settings| {
+        settings.integration.add_to_path = true
+    })
+    .unwrap();
+    lib.install_update(&fixture(&env, "Obsidian-2.0.AppImage", "2.0"), 1)
+        .unwrap();
+    lib.apps[0].removing = true;
+    lib.save().unwrap();
+    std::fs::remove_file(&lib.apps[0].versions[0].path).unwrap();
+    let command = env.paths.bin_dir.join("obsidian");
+    std::fs::remove_file(&command).unwrap();
+    std::fs::write(&command, b"replacement command").unwrap();
+
+    let lib = Library::open(env.paths).unwrap();
+
+    let record = lib.get(&image.app_id).unwrap();
+    assert!(record.versions.is_empty());
+    assert!(record.removing, "desktop recovery can be retried later");
+    assert_eq!(std::fs::read(&command).unwrap(), b"replacement command");
+}
+
+#[test]
+fn rollback_restores_an_app_when_its_current_file_is_missing() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    lib.install_update(&current, 1).unwrap();
+    std::fs::remove_file(&lib.get(&old.app_id).unwrap().path).unwrap();
+
+    lib.rollback(&old.app_id, &old.sha256, 1).unwrap();
+
+    let lib = Library::open(env.paths.clone()).unwrap();
+    let restored = lib.get(&old.app_id).unwrap();
+    assert_eq!(appimage::sha256_file(&restored.path).unwrap(), old.sha256);
+    assert!(restored.versions.is_empty());
+    assert_eq!(
+        env.paths.launcher(&old.app_id).read_link().unwrap(),
+        restored.path
+    );
+}
+
+#[test]
 fn new_apps_go_to_the_new_apps_folder_and_old_ones_stay() {
     let env = env();
     let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");

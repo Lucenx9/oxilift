@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
-use oxilift_core::updates::JobState;
+use oxilift_core::updates::{FailureReason, JobState};
 
 use super::{Emit, UpdatesAction};
 use crate::backend::Entry;
@@ -95,6 +95,7 @@ pub(super) fn available(
     entry: &Entry,
     pending: &Pending,
     center: &Rc<UpdateCenter>,
+    emit: &Emit,
 ) -> (gtk::Box, Live) {
     let row = row_box();
     let top = hbox(10);
@@ -128,10 +129,31 @@ pub(super) fn available(
         row.append(&progress);
         live.set_progress(pending);
     }
-    if let Some(note) = note(entry, pending) {
-        row.append(&note);
+    match &pending.job {
+        Some(JobState::Failed(failure)) if failure.reason == FailureReason::ChecksumMismatch => {
+            row.append(&checksum_note(&failure.detail, emit));
+        }
+        _ => {
+            if let Some(note) = note(entry, pending) {
+                row.append(&note);
+            }
+        }
     }
     (row, live)
+}
+
+fn checksum_note(detail: &str, emit: &Emit) -> gtk::Box {
+    let panel = vbox(6);
+    let note = widgets::wrapped(detail, &["ox-muted", "ox-label", "ox-update-note"]);
+    note.set_selectable(true);
+    panel.append(&note);
+    let log = gtk::Button::with_label(&gettext("View log"));
+    log.add_css_class("ox-small");
+    log.set_halign(gtk::Align::Start);
+    let emit = emit.clone();
+    log.connect_clicked(move |_| emit(UpdatesAction::ViewLog));
+    panel.append(&log);
+    panel
 }
 
 /// State label and action buttons for a job.
@@ -207,7 +229,7 @@ fn controls(id: &str, pending: &Pending, center: &Rc<UpdateCenter>) -> Vec<gtk::
 
 /// Both look for the release again first; a failure that would repeat
 /// says so.
-fn retry_label(reason: oxilift_core::updates::FailureReason) -> String {
+fn retry_label(reason: FailureReason) -> String {
     if reason.is_permanent() {
         gettext("Check again")
     } else {

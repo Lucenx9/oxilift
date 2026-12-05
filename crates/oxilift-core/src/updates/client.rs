@@ -39,7 +39,7 @@ impl Available {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct InstalledIdentity {
+pub struct InstalledIdentity {
     sha256: String,
     source: Option<String>,
 }
