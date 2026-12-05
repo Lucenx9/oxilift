@@ -396,7 +396,7 @@ impl Client {
             current_version: app.version.clone(),
             new_version: header
                 .get("Filename")
-                .and_then(|filename| Path::new(filename).file_stem()?.to_str())
+                .and_then(|filename| Path::new(filename).file_name()?.to_str())
                 .and_then(appimage::version_from_filename),
             url: header.url(&base)?.into(),
             filename: header

@@ -519,6 +519,7 @@ impl UpdateCenter {
         if downloading {
             // Approved once verified, in `on_state`.
             self.requested.borrow_mut().insert(id.to_owned());
+            self.updater.resume(id);
             return;
         }
         let fresh = self

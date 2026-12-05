@@ -506,7 +506,7 @@ impl Entry {
 
 fn unmanaged_entry(path: PathBuf) -> Entry {
     let stem = path
-        .file_stem()
+        .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     let (name, version) = appimage::name_and_version_from_filename(&stem);
