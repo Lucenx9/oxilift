@@ -60,6 +60,14 @@ pub fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
+pub fn horizontal_strip(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_child(Some(child));
+    scroll
+}
+
 /// Whether keyboard focus in `widget`'s window is in a text field, where
 /// Escape belongs to the field.
 pub fn typing(widget: &impl IsA<gtk::Widget>) -> bool {

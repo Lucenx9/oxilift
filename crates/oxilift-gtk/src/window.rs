@@ -402,6 +402,7 @@ impl Ui {
             self.library.add_compact_setters(bp);
         }
         self.details.add_narrow_setters(&narrow);
+        self.library.add_narrow_setters(&narrow);
         self.settings.add_narrow_setters(&narrow);
         self.window.add_breakpoint(compact);
         self.window.add_breakpoint(narrow);

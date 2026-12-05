@@ -31,7 +31,7 @@ pub(super) fn file(ctx: &Ctx) -> (gtk::Widget, gtk::Label) {
 
     let sha = gtk::Label::new(Some(&r.sha256));
     sha.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    sha.set_width_chars(17);
+    sha.set_max_width_chars(17);
     sha.add_css_class("ox-mono");
     sha.add_css_class("ox-muted");
     sha.set_xalign(0.0);

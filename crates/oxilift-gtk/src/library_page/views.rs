@@ -15,6 +15,7 @@ pub(super) struct States {
     pub column_view: gtk::ColumnView,
     pub grid: gtk::GridView,
     pub compact_columns: Vec<gtk::ColumnViewColumn>,
+    pub version_column: gtk::ColumnViewColumn,
     pub empty_body: gtk::Label,
     pub adopt_button: gtk::Button,
     pub loading_label: gtk::Label,
@@ -27,7 +28,7 @@ pub(super) fn states(
     emit: &Emit,
     weak: Weak<LibraryPage>,
 ) -> States {
-    let (column_view, compact_columns) = build_column_view(selection, emit.clone());
+    let (column_view, compact_columns, version_column) = build_column_view(selection, emit.clone());
     let grid = build_grid(selection, emit.clone());
     let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak.clone());
     let (loading, loading_label) = build_loading();
@@ -50,6 +51,7 @@ pub(super) fn states(
         column_view,
         grid,
         compact_columns,
+        version_column,
         empty_body,
         adopt_button,
         loading_label,
@@ -108,9 +110,7 @@ fn column(
     });
     let col = gtk::ColumnViewColumn::new(Some(&title.to_uppercase()), Some(factory));
     match width {
-        // Fixed widths are set for 10 pt text; larger text gets wider ones.
-        // ponytail: read at startup; a font change mid-session needs a restart.
-        Some(w) => col.set_fixed_width(scaled(w)),
+        Some(w) => col.set_fixed_width(w),
         None => col.set_expand(true),
     }
     col
@@ -124,7 +124,11 @@ fn scaled(px: i32) -> i32 {
 fn build_column_view(
     selection: &gtk::SingleSelection,
     emit: Emit,
-) -> (gtk::ColumnView, Vec<gtk::ColumnViewColumn>) {
+) -> (
+    gtk::ColumnView,
+    Vec<gtk::ColumnViewColumn>,
+    gtk::ColumnViewColumn,
+) {
     let view = gtk::ColumnView::new(Some(selection.clone()));
     view.add_css_class("ox-library");
     view.set_show_row_separators(false);
@@ -133,31 +137,22 @@ fn build_column_view(
         "Installed AppImages",
     ))]);
 
-    let name = column(&gettext("Name"), None, |e| {
-        let row = hbox(12);
-        row.append(&widgets::app_tile(&e.name, e.icon.as_deref(), 28));
-        let text = vbox(0);
-        text.set_valign(gtk::Align::Center);
-        text.append(&ellipsized(&e.name, &["ox-label"]));
-        text.append(&ellipsized(
-            &crate::paths_display(&e.path),
-            &["ox-mono-small", "ox-subtle"],
-        ));
-        row.append(&text);
-        row.upcast()
-    });
-    let version = column(&gettext("Version"), Some(100), |e| {
+    let version = column(&gettext("Version"), Some(scaled(100)), |e| {
         ellipsized(e.version.as_deref().unwrap_or("—"), &["ox-mono"]).upcast()
     });
-    let size = column(&gettext("Size"), Some(84), |e| {
+    let version_column = version.clone();
+    let name = column(&gettext("Name"), None, move |entry| {
+        app_identity_cell(entry, &version_column)
+    });
+    let size = column(&gettext("Size"), Some(scaled(84)), |e| {
         label(&widgets::human_size(e.size), &["ox-mono", "ox-muted"]).upcast()
     });
-    let source = column(&gettext("Source"), Some(88), |e| {
+    let source = column(&gettext("Source"), Some(scaled(88)), |e| {
         ellipsized(&widgets::source_label(e.source), &["ox-muted", "ox-label"]).upcast()
     });
     let status = column(&gettext("Status"), None, widgets::status_chip);
     status.set_expand(false);
-    let last = column(&gettext("Last used"), Some(84), |e| {
+    let last = column(&gettext("Last used"), Some(scaled(84)), |e| {
         let text = if e.running {
             gettext("Running")
         } else if e.status == Status::Unmanaged {
@@ -179,7 +174,34 @@ fn build_column_view(
             emit(Action::Launch(e));
         }
     });
-    (view, vec![size, source, last])
+    (view, vec![size, source, last], version)
+}
+
+fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> gtk::Widget {
+    let row = hbox(12);
+    row.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 28));
+    let text = vbox(0);
+    text.set_valign(gtk::Align::Center);
+    text.append(&ellipsized(&entry.name, &["ox-label"]));
+    let secondary = hbox(8);
+    if let Some(version) = &entry.version {
+        let inline = ellipsized(version, &["ox-mono-small", "ox-muted"]);
+        inline.set_max_width_chars(14);
+        version_column
+            .bind_property("visible", &inline, "visible")
+            .invert_boolean()
+            .sync_create()
+            .build();
+        secondary.append(&inline);
+    }
+    let path = ellipsized(
+        &crate::paths_display(&entry.path),
+        &["ox-mono-small", "ox-subtle"],
+    );
+    secondary.append(&path);
+    text.append(&secondary);
+    row.append(&text);
+    row.upcast()
 }
 
 fn row_actions(e: &Entry, emit: Emit) -> gtk::Widget {

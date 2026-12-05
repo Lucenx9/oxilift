@@ -313,7 +313,7 @@ impl DetailsPage {
 
 /// Left-packed text tabs (`Details.dc.html`); a plain StackSwitcher would
 /// stretch them across the width.
-fn tab_strip(stack: &gtk::Stack) -> (gtk::Box, Vec<(&'static str, gtk::ToggleButton)>) {
+fn tab_strip(stack: &gtk::Stack) -> (gtk::ScrolledWindow, Vec<(&'static str, gtk::ToggleButton)>) {
     // Tab roles, so screen readers announce "tab 2 of 4, selected".
     let strip = glib::Object::builder::<gtk::Box>()
         .property("orientation", gtk::Orientation::Horizontal)
@@ -351,7 +351,9 @@ fn tab_strip(stack: &gtk::Stack) -> (gtk::Box, Vec<(&'static str, gtk::ToggleBut
         strip.append(&b);
         buttons.push((name, b));
     }
-    (strip, buttons)
+    let scroll = crate::widgets::horizontal_strip(&strip);
+    scroll.add_css_class("ox-tabs-frame");
+    (scroll, buttons)
 }
 
 fn fill_box(target: &gtk::Box, children: impl IntoIterator<Item = gtk::Widget>) {

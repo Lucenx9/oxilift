@@ -7,7 +7,7 @@ use adw::prelude::*;
 use gtk::glib;
 use oxilift_core::updates::{FailureReason, JobState};
 
-use super::{Emit, UpdatesAction};
+use super::{Emit, UpdatesAction, UpdatesPage};
 use crate::backend::Entry;
 use crate::i18n::{fill, gettext};
 use crate::update_center::{github_source, Pending, Progress, UpdateCenter};
@@ -69,6 +69,37 @@ fn row_box() -> gtk::Box {
     row
 }
 
+fn row_heading(
+    lead: &gtk::Box,
+    controls: Vec<gtk::Widget>,
+    adaptive: &adw::BreakpointBin,
+) -> gtk::Box {
+    let heading = hbox(10);
+    heading.append(lead);
+    let actions = hbox(10);
+    actions.set_halign(gtk::Align::End);
+    actions.set_valign(gtk::Align::Center);
+    for control in &controls {
+        control.set_valign(gtk::Align::Center);
+        actions.append(control);
+    }
+    heading.append(&actions);
+    if controls.len() > 1 {
+        adaptive
+            .bind_property("current-breakpoint", &heading, "orientation")
+            .transform_to(|_, narrow: Option<adw::Breakpoint>| {
+                Some(if narrow.is_some() {
+                    gtk::Orientation::Vertical
+                } else {
+                    gtk::Orientation::Horizontal
+                })
+            })
+            .sync_create()
+            .build();
+    }
+    heading
+}
+
 /// A single label lets versions and download size wrap together.
 fn versions(pending: &Pending, entry: &Entry) -> gtk::Widget {
     let a = pending.available.as_ref();
@@ -91,26 +122,23 @@ fn versions(pending: &Pending, entry: &Entry) -> gtk::Widget {
     line.upcast()
 }
 
-pub(super) fn available(
-    entry: &Entry,
-    pending: &Pending,
-    center: &Rc<UpdateCenter>,
-    emit: &Emit,
-) -> (gtk::Box, Live) {
+pub(super) fn available(entry: &Entry, pending: &Pending, page: &UpdatesPage) -> (gtk::Box, Live) {
     let row = row_box();
-    let top = hbox(10);
     let subtitle = vbox(2);
     subtitle.append(&versions(pending, entry));
     if let Some(a) = &pending.available {
-        subtitle.append(&ellipsized(&a.source_label, &["ox-muted", "ox-label"]));
+        let source = ellipsized(&a.source_label, &["ox-muted", "ox-label"]);
+        source.set_wrap(true);
+        source.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        source.set_lines(2);
+        subtitle.append(&source);
     }
-    top.append(&lead(entry, &subtitle.upcast()));
     let id = entry.id().unwrap_or_default().to_owned();
-    for w in controls(&id, pending, center) {
-        w.set_valign(gtk::Align::Center);
-        top.append(&w);
-    }
-    row.append(&top);
+    row.append(&row_heading(
+        &lead(entry, &subtitle.upcast()),
+        controls(&id, pending, &page.center),
+        &page.adaptive,
+    ));
 
     let bar = gtk::ProgressBar::new();
     bar.add_css_class("ox-progress");
@@ -131,7 +159,7 @@ pub(super) fn available(
     }
     match &pending.job {
         Some(JobState::Failed(failure)) if failure.reason == FailureReason::ChecksumMismatch => {
-            row.append(&checksum_note(&failure.detail, emit));
+            row.append(&checksum_note(&failure.detail, &page.emit));
         }
         _ => {
             if let Some(note) = note(entry, pending) {
@@ -145,6 +173,7 @@ pub(super) fn available(
 fn checksum_note(detail: &str, emit: &Emit) -> gtk::Box {
     let panel = vbox(6);
     let note = widgets::wrapped(detail, &["ox-muted", "ox-label", "ox-update-note"]);
+    note.set_margin_start(44);
     note.set_selectable(true);
     panel.append(&note);
     let log = gtk::Button::with_label(&gettext("View log"));
@@ -267,6 +296,7 @@ fn note(entry: &Entry, pending: &Pending) -> Option<gtk::Widget> {
         _ => return None,
     };
     let l = widgets::wrapped(&text, &["ox-muted", "ox-label", "ox-update-note"]);
+    l.set_margin_start(44);
     Some(l.upcast())
 }
 
@@ -306,10 +336,9 @@ pub(super) fn in_app(entry: &Entry) -> gtk::Widget {
 pub(super) fn unknown(
     entry: &Entry,
     suggestion: Option<&(String, String)>,
-    emit: &Emit,
+    page: &UpdatesPage,
 ) -> gtk::Widget {
     let row = row_box();
-    let top = hbox(10);
     let sub = vbox(1);
     match suggestion {
         Some((owner, repo)) => {
@@ -323,10 +352,7 @@ pub(super) fn unknown(
         }
         None => sub.append(&wrapped(&gettext("No update info and no known source"))),
     }
-    top.append(&lead(entry, &sub.upcast()));
     let chip = label(&gettext("Unknown"), &["ox-chip", "unknown"]);
-    chip.set_valign(gtk::Align::Center);
-    top.append(&chip);
     let button = match suggestion {
         Some((owner, repo)) => {
             let b = gtk::Button::with_label(&gettext("Use GitHub"));
@@ -334,7 +360,7 @@ pub(super) fn unknown(
                 id: entry.id().unwrap_or_default().to_owned(),
                 source: Some(github_source(owner, repo)),
             };
-            let emit = emit.clone();
+            let emit = page.emit.clone();
             b.connect_clicked(move |b| {
                 b.set_sensitive(false);
                 emit(action.clone());
@@ -343,15 +369,17 @@ pub(super) fn unknown(
         }
         None => {
             let b = gtk::Button::with_label(&gettext("Set source…"));
-            let (emit, entry) = (emit.clone(), entry.clone());
+            let (emit, entry) = (page.emit.clone(), entry.clone());
             b.connect_clicked(move |_| emit(UpdatesAction::EditSource(Box::new(entry.clone()))));
             b
         }
     };
     button.add_css_class("ox-small");
-    button.set_valign(gtk::Align::Center);
-    top.append(&button);
-    row.append(&top);
+    row.append(&row_heading(
+        &lead(entry, &sub.upcast()),
+        vec![chip.upcast(), button.upcast()],
+        &page.adaptive,
+    ));
     row.upcast()
 }
 

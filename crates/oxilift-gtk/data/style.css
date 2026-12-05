@@ -7,6 +7,7 @@ window.oxilift { font-size: 0.975rem; }
 
 /* ---- Chrome ---- */
 .ox-sidebar { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; }
+.ox-sidebar:dir(rtl), .ox-rail:dir(rtl) { border-right: none; border-left: 1px solid @ox_border; }
 .ox-sidebar headerbar, .ox-content headerbar {
   min-height: 52px; background: transparent; box-shadow: none;
 }
@@ -59,8 +60,7 @@ button.destructive-action { background-color: @ox_danger_fill; color: #FFFFFF; f
 button:active { transform: scale(0.97); transition: transform 100ms cubic-bezier(0.2, 0, 0, 1); }
 columnview > header > button:active, windowcontrols > button:active { transform: none; }
 entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
-/* Natural width ~260px (mockup, max-width-chars in chrome.rs); shrinks to
-   128px so the header fits just above the 900px compact breakpoint. */
+/* Keep the search entry usable when the title and header actions share space. */
 .ox-search { min-width: 128px; }
 .ox-kbd {
   font-family: monospace; font-size: 0.75rem; color: @ox_text_subtle;
@@ -75,7 +75,7 @@ entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 }
 .ox-segmented > button.image-button { padding: 0; min-width: 26px; }
 .ox-segmented > button:hover { background: alpha(@ox_text, 0.05); }
-.ox-segmented .ox-count { font-family: monospace; font-size: 0.825rem; color: @ox_text_subtle; margin-left: 6px; }
+.ox-segmented .ox-count { font-family: monospace; font-size: 0.825rem; color: @ox_text_subtle; }
 menubutton.ox-sort > button {
   min-height: 28px; font-size: 0.9rem; color: @ox_text_muted; padding: 0 10px;
   background: transparent; border: 1px solid @ox_border; box-shadow: none;
@@ -186,7 +186,8 @@ button.ox-outline { background: @ox_surface_raised; border: 1px solid @ox_border
 button.ox-outline:hover { background: alpha(@ox_text, 0.08); }
 .ox-hero button.suggested-action { min-height: 30px; padding: 0 14px; }
 menubutton.ox-more > button { min-width: 28px; min-height: 28px; padding: 0; border: 1px solid @ox_border; background: transparent; }
-.ox-tabs { padding: 0 24px; border-bottom: 1px solid @ox_border; }
+.ox-tabs-frame { border-bottom: 1px solid @ox_border; }
+.ox-tabs { padding: 0 24px; }
 .ox-tabs > button {
   background: none; border: none; border-radius: 0; box-shadow: none;
   padding: 4px 6px 10px; margin-right: 8px; min-height: 0; border-radius: 4px 4px 0 0;
@@ -199,6 +200,9 @@ menubutton.ox-more > button { min-width: 28px; min-height: 28px; padding: 0; bor
 .ox-tabs > button:focus-visible { outline-offset: -2px; }
 /* The padding gives the ring room; the first label still lines up with the content. */
 .ox-tabs > button:first-child { margin-left: -6px; }
+.ox-tabs > button:dir(rtl) { margin-left: 8px; margin-right: 0; }
+.ox-tabs > button:first-child:dir(rtl) { margin-right: -6px; }
+flowbox.ox-verification > flowboxchild { padding: 0; }
 
 .ox-panel { background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; }
 .ox-panel-header { padding: 11px 14px 0 14px; min-height: 24px; }
@@ -265,15 +269,17 @@ check:checked, radio:checked { background: @ox_accent; color: @accent_fg_color; 
 
 /* Updates (Updates.dc.html) */
 .ox-updates-main { padding: 18px 20px 24px 20px; }
+button.ox-outline.ox-check-compact, button.ox-update-all { padding: 0 8px; }
 .ox-update-row { padding: 12px 14px; }
 .ox-update-row + .ox-update-row { border-top: 1px solid @ox_border; }
 .ox-row-title { font-weight: 500; }
 .ox-row-state { color: @ox_text; font-size: 0.9rem; font-weight: 500; }
-.ox-update-note { margin-left: 44px; padding-top: 8px; border-top: 1px dashed @ox_border; }
+.ox-update-note { padding-top: 8px; border-top: 1px dashed @ox_border; }
 progressbar.ox-progress > trough { min-height: 4px; border-radius: 2px; background: alpha(@ox_text, 0.08); }
 progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2px; background: @ox_accent; }
 .ox-history { padding: 16px 18px; border-left: 1px solid @ox_border; background: @ox_bg_window; }
-.ox-history.stacked { border-left: none; border-top: 1px solid @ox_border; padding: 22px 0 0; background: none; }
+.ox-history:dir(rtl) { border-left: none; border-right: 1px solid @ox_border; }
+.ox-history.stacked { border-left: none; border-right: none; border-top: 1px solid @ox_border; padding: 22px 0 0; background: none; }
 .ox-history-item { padding: 8px 0; border-bottom: 1px solid @ox_border; }
 .ox-queue-card { margin: 18px 12px 0 12px; padding: 12px; border: 1px solid @ox_border; border-radius: 10px; background: @ox_surface; }
 

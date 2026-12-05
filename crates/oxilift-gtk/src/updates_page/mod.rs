@@ -31,6 +31,7 @@ type Emit = Rc<dyn Fn(UpdatesAction)>;
 
 pub struct UpdatesPage {
     root: adw::ToolbarView,
+    adaptive: adw::BreakpointBin,
     checked: gtk::Label,
     check: CheckButton,
     update_all: gtk::Button,
@@ -77,6 +78,11 @@ impl UpdatesPage {
         // Large text or a narrow window: the header keeps its buttons on screen.
         narrow.add_setter(&check.text, "visible", Some(&false.to_value()));
         narrow.add_setter(&checked, "visible", Some(&false.to_value()));
+        narrow.add_setter(
+            &check.button,
+            "css-classes",
+            Some(&gtk::glib::StrV::from(["ox-outline", "ox-check-compact"]).to_value()),
+        );
         {
             let (pane, b, l) = (history_pane.clone(), body.clone(), left.clone());
             narrow.connect_apply(move |_| history::stack(&pane, &b, &l, true));
@@ -92,6 +98,7 @@ impl UpdatesPage {
 
         let page = Rc::new(Self {
             root,
+            adaptive,
             checked,
             check,
             update_all,
@@ -220,7 +227,7 @@ impl UpdatesPage {
             };
             size += pending.available.as_ref().and_then(|a| a.size).unwrap_or(0);
             saved += pending.progress.map_or(0, |p| p.delta_saved);
-            let (row, live) = rows::available(&entry, pending, &self.center, &self.emit);
+            let (row, live) = rows::available(&entry, pending, self);
             self.available.list.append(&row);
             self.rows.borrow_mut().insert(id.clone(), live);
         }
@@ -279,9 +286,7 @@ impl UpdatesPage {
             let row = match updates::classify(record) {
                 Support::Supported(_) => continue,
                 Support::Unavailable => rows::in_app(entry),
-                Support::Unknown => {
-                    rows::unknown(entry, state.suggestions.get(&record.id), &self.emit)
-                }
+                Support::Unknown => rows::unknown(entry, state.suggestions.get(&record.id), self),
             };
             self.manual.list.append(&row);
             n += 1;
@@ -347,7 +352,10 @@ fn header() -> (adw::HeaderBar, gtk::Label, CheckButton, gtk::Button) {
     bar.set_title_widget(Some(&hbox(0)));
     let title = hbox(10);
     title.set_margin_start(8);
-    title.append(&label(&gettext("Updates"), &["ox-title"]));
+    title.set_margin_end(8);
+    let name = ellipsized(&gettext("Updates"), &["ox-title"]);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.append(&name);
     let checked = ellipsized("", &["ox-subtle", "ox-label"]);
     checked.set_max_width_chars(24);
     title.append(&checked);
@@ -357,12 +365,15 @@ fn header() -> (adw::HeaderBar, gtk::Label, CheckButton, gtk::Button) {
 
     let all = gtk::Button::new();
     let content = hbox(8);
-    content.append(&gtk::Label::new(Some(&gettext("Update all"))));
+    let caption = ellipsized(&gettext("Update all"), &[]);
+    caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    content.append(&caption);
     content.append(&label("0", &["ox-count"]));
     all.set_child(Some(&content));
     all.add_css_class("suggested-action");
     // Same height as Check now and Library's Add AppImage.
     all.add_css_class("text-button");
+    all.add_css_class("ox-update-all");
     all.set_valign(gtk::Align::Center);
     all.set_visible(false);
     bar.pack_end(&all);
@@ -373,8 +384,8 @@ fn header() -> (adw::HeaderBar, gtk::Label, CheckButton, gtk::Button) {
 fn section(title: &str) -> Section {
     let root = vbox(10);
     let head = hbox(8);
-    head.append(&label(title, &["ox-section-title"]));
-    let meta = label("", &["ox-subtle", "ox-label"]);
+    head.append(&widgets::wrapped(title, &["ox-section-title"]));
+    let meta = widgets::wrapped("", &["ox-subtle", "ox-label"]);
     head.append(&meta);
     root.append(&head);
     let list = vbox(0);

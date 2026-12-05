@@ -360,6 +360,14 @@ impl LibraryPage {
         });
     }
 
+    pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
+        bp.add_setter(
+            &self.states.version_column,
+            "visible",
+            Some(&false.to_value()),
+        );
+    }
+
     fn replace_entries(&self, mut entries: Vec<Entry>) {
         let updates = self.updates.borrow();
         for e in &mut entries {

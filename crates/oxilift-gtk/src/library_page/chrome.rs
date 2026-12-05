@@ -9,7 +9,7 @@ use oxilift_core::config::LibraryView;
 
 use super::{Action, BuildArgs, Emit, Filter, LibraryPage, Sort};
 use crate::i18n::{fill, gettext, pgettext};
-use crate::widgets::{ellipsized, hbox, icon_button, label};
+use crate::widgets::{hbox, icon_button, label};
 
 pub(super) struct Header {
     pub bar: adw::HeaderBar,
@@ -37,6 +37,7 @@ pub(super) fn header(emit: &Emit) -> Header {
     count_label.set_max_width_chars(36);
     let title_box = hbox(10);
     title_box.set_margin_start(8);
+    title_box.set_margin_end(8);
     title_box.append(&label(&gettext("Library"), &["ox-title"]));
     title_box.append(&count_label);
     bar.pack_start(&title_box);
@@ -67,7 +68,7 @@ pub(super) fn header(emit: &Emit) -> Header {
     search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
     search.add_css_class("ox-search");
     search.set_width_chars(10);
-    search.set_max_width_chars(30);
+    search.set_max_width_chars(18);
     search.set_valign(gtk::Align::Center);
     let kbd = label("Ctrl K", &["ox-kbd"]);
     kbd.set_valign(gtk::Align::Center);
@@ -173,12 +174,11 @@ pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
     if let Some(first) = &first {
         first.set_active(true);
     }
-    bar.append(&segmented);
-
-    // Keeps Sort and the view toggle at the end even when compact hides Sort.
-    let spacer = hbox(0);
-    spacer.set_hexpand(true);
-    bar.append(&spacer);
+    segmented.set_halign(gtk::Align::Start);
+    let filters = crate::widgets::horizontal_strip(&segmented);
+    filters.set_hexpand(true);
+    filters.set_valign(gtk::Align::Center);
+    bar.append(&filters);
     let sort_button = sort_button();
     bar.append(&sort_button);
 
@@ -216,8 +216,8 @@ fn filter_chip(f: Filter, text: &str, a: &BuildArgs) -> (Filter, gtk::ToggleButt
     let b = gtk::ToggleButton::new();
     // The caption and count are child labels; name the button itself.
     b.update_property(&[gtk::accessible::Property::Label(text)]);
-    let inner = hbox(0);
-    inner.append(&ellipsized(text, &[]));
+    let inner = hbox(6);
+    inner.append(&label(text, &[]));
     let count = label("0", &["ox-count"]);
     inner.append(&count);
     b.set_child(Some(&inner));
