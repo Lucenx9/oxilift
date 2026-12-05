@@ -1266,6 +1266,9 @@ version = "0.1.0"
 dependencies = [
  "backhand",
  "futures-util",
+ "gio",
+ "gio-unix",
+ "glib",
  "goblin",
  "hex",
  "md4",

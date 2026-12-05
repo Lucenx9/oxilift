@@ -12,8 +12,11 @@ use std::process::{Command, Stdio};
 use crate::appimage::{Icon, IconFormat};
 use crate::desktop_entry::{DesktopFile, MAIN_GROUP};
 use crate::fsutil;
-use crate::library::{AppRecord, LaunchOptions};
+use crate::library::AppRecord;
 use crate::paths::Paths;
+
+mod exec;
+pub use exec::rewrite_exec;
 
 const TEMPLATE: &str = "template.desktop";
 const STANDARD_SIZES: [u32; 11] = [16, 22, 24, 32, 48, 64, 96, 128, 192, 256, 512];
@@ -73,7 +76,7 @@ pub(crate) fn apply_recording(
 
     let desktop = paths.desktop_file(&app.id);
     if wanted.menu_entry {
-        let entry = desktop_entry(paths, app, &launcher, icon_name.as_deref());
+        let (entry, _) = desktop_entry(paths, app, &launcher, icon_name.as_deref());
         fsutil::write_atomic(&desktop, entry.to_string().as_bytes())?;
         changed(&desktop);
     } else {
@@ -147,7 +150,7 @@ fn desktop_entry(
     app: &AppRecord,
     launcher: &Path,
     icon: Option<&str>,
-) -> DesktopFile {
+) -> (DesktopFile, exec::DesktopExec) {
     let template = std::fs::read_to_string(paths.app_meta_dir(&app.id).join(TEMPLATE)).ok();
     let mut entry = match template {
         Some(text) => DesktopFile::parse(&text),
@@ -157,7 +160,13 @@ fn desktop_entry(
         ),
     };
     let launch = &app.settings.launch;
-    for group in entry.groups() {
+    let main = exec::DesktopExec::new(entry.main("Exec").unwrap_or("AppRun"), launch);
+    entry.set(MAIN_GROUP, "Exec", &main.render(launcher));
+    for group in entry
+        .groups()
+        .into_iter()
+        .filter(|group| group != MAIN_GROUP)
+    {
         if let Some(exec) = entry.get(&group, "Exec").map(str::to_owned) {
             entry.set(&group, "Exec", &rewrite_exec(&exec, launcher, launch));
         }
@@ -184,135 +193,14 @@ fn desktop_entry(
         app.version.as_deref().unwrap_or(""),
     );
     entry.set(MAIN_GROUP, "X-Oxilift-AppId", &app.id);
-    entry
+    (entry, main)
 }
 
-/// Replaces the program of an `Exec` line with the launcher, adding launch
-/// options and keeping the original arguments and field codes.
-pub fn rewrite_exec(exec: &str, launcher: &Path, launch: &LaunchOptions) -> String {
-    let exec = exec.trim_start();
-    let (program, rest) = split_arg(exec);
-    let (env, rest) = if matches!(
-        program.trim_matches('"'),
-        "env" | "/usr/bin/env" | "/bin/env"
-    ) {
-        let command = after_env_options(rest);
-        let prefix = exec[..exec.len() - command.len()].trim_end();
-        (Some(prefix), split_arg(command).1)
-    } else {
-        (None, rest)
-    };
-    let mut parts = Vec::new();
-    if let Some(prefix) = env {
-        parts.push(prefix.to_owned());
-    }
-    if !launch.env.is_empty() {
-        if env.is_none() {
-            parts.push("env".to_owned());
-        }
-        parts.extend(
-            launch
-                .env
-                .iter()
-                .map(|(k, v)| quote_arg(&format!("{k}={v}"))),
-        );
-    }
-    let launcher = launcher.to_string_lossy();
-    if launcher.contains('%') {
-        // GIO probes the executable before expanding field codes. Put the
-        // path in an argument and forward it without shell interpolation.
-        parts.extend([
-            "/bin/sh".into(),
-            "-c".into(),
-            quote_arg(r#"exec "$0" "$@""#),
-        ]);
-    }
-    parts.push(quote_arg(&launcher));
-    parts.extend(launch.args.iter().map(|a| quote_arg(a)));
-    if !rest.is_empty() {
-        parts.push(rest.to_owned());
-    }
-    parts.join(" ")
-}
-
-fn split_arg(exec: &str) -> (&str, &str) {
-    let end = if let Some(quoted) = exec.strip_prefix('"') {
-        let mut escaped = false;
-        quoted
-            .char_indices()
-            .find(|&(_, c)| {
-                let close = c == '"' && !escaped;
-                escaped = c == '\\' && !escaped;
-                close
-            })
-            .map_or(exec.len(), |(i, _)| i + 2)
-    } else {
-        exec.find(char::is_whitespace).unwrap_or(exec.len())
-    };
-    (&exec[..end], exec[end..].trim_start())
-}
-
-fn after_env_options(args: &str) -> &str {
-    let mut args = skip_env_flags(args);
-    loop {
-        let (arg, rest) = split_arg(args);
-        if !arg.contains('=') {
-            return args;
-        }
-        args = rest;
-    }
-}
-
-fn skip_env_flags(mut args: &str) -> &str {
-    loop {
-        let (arg, rest) = split_arg(args);
-        let arg = arg.trim_matches('"');
-        args = match arg {
-            "--" => {
-                return match split_arg(rest) {
-                    ("-" | "\"-\"", after_dash) => after_dash,
-                    _ => rest,
-                };
-            }
-            "-" => return rest,
-            "-i" | "--ignore-environment" => rest,
-            "-u" | "--unset" | "-C" | "--chdir" => split_arg(rest).1,
-            _ if ["-u", "-C", "--unset=", "--chdir="]
-                .iter()
-                .any(|option| arg.starts_with(option)) =>
-            {
-                rest
-            }
-            _ => return args,
-        };
-    }
-}
-
-/// Quotes per the Desktop Entry spec, then escapes for the string level.
-fn quote_arg(arg: &str) -> String {
-    const RESERVED: &[char] = &[
-        ' ', '\t', '\n', '\r', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#',
-        '(', ')', '`',
-    ];
-    let arg = arg.replace('%', "%%");
-    let quoted = if arg.contains(RESERVED) || arg.is_empty() {
-        let mut s = String::from("\"");
-        for c in arg.chars() {
-            if matches!(c, '"' | '`' | '$' | '\\') {
-                s.push('\\');
-            }
-            s.push(c);
-        }
-        s.push('"');
-        s
-    } else {
-        arg
-    };
-    quoted
-        .replace('\\', "\\\\")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
-        .replace('\t', "\\t")
+/// Build the same command even for installations with menu integration disabled.
+pub(crate) fn managed_entry(paths: &Paths, app: &AppRecord) -> (DesktopFile, exec::DesktopExec) {
+    let icon = (app.settings.integration.icon && !icon_files(paths, &app.id).is_empty())
+        .then(|| icon_name(&app.id));
+    desktop_entry(paths, app, &paths.launcher(&app.id), icon.as_deref())
 }
 
 fn icon_name(id: &str) -> String {
@@ -419,6 +307,8 @@ fn link_command(launcher: &Path, link: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::LaunchOptions;
+    use exec::quote_arg;
 
     #[test]
     fn exec_rewrite_preserves_env_assignments_and_then_overrides_them() {
@@ -437,7 +327,7 @@ mod tests {
                 launcher,
                 &LaunchOptions::default()
             ),
-            "/usr/bin/env -u FOO -- BAR=1 /test/launcher %F"
+            "env -u FOO BAR=1 /test/launcher %F"
         );
         assert_eq!(
             rewrite_exec(
@@ -445,7 +335,7 @@ mod tests {
                 launcher,
                 &LaunchOptions::default()
             ),
-            r#"/usr/bin/env -uFOO "APP.SETTING=1" /test/launcher %F"#
+            "env -u FOO APP.SETTING=1 /test/launcher %F"
         );
         assert_eq!(
             rewrite_exec(
@@ -453,8 +343,31 @@ mod tests {
                 launcher,
                 &LaunchOptions::default()
             ),
-            "env -- - FIXTURE=1 /test/launcher marker"
+            "env -i FIXTURE=1 /test/launcher marker"
         );
+    }
+
+    #[test]
+    fn unsupported_env_options_cannot_select_another_program() {
+        let path = Path::new("/test/launcher");
+        let exec = rewrite_exec(
+            "env --split-string=AppRun original",
+            path,
+            &LaunchOptions::default(),
+        );
+        assert_eq!(exec, "/test/launcher");
+    }
+
+    #[test]
+    fn env_receives_equals_in_the_launcher_path_as_an_argument() {
+        let path = Path::new("/test/a=b/image");
+        let exec = rewrite_exec(
+            "env MODE=1 AppRun --profile",
+            path,
+            &LaunchOptions::default(),
+        );
+        assert!(exec.starts_with("env MODE=1 /bin/sh -c "));
+        assert!(exec.ends_with(" /test/a=b/image --profile"));
     }
 
     #[test]

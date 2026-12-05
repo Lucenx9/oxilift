@@ -10,19 +10,32 @@ use std::process::{Command, Stdio};
 use crate::library::LaunchOptions;
 use rustix::fs::{open, Mode, OFlags};
 
+mod managed;
+pub use managed::launch_managed;
+
 /// Starts `program` (normally an app's launcher link) detached from Oxilift,
 /// with the app's launch options plus `extra` arguments. Returns the PID.
 pub fn launch(program: &Path, opts: &LaunchOptions, extra: &[OsString]) -> io::Result<u32> {
+    let mut command = host_command(program);
+    command
+        .args(&opts.args)
+        .args(extra)
+        .envs(opts.env.iter().map(|(key, value)| (key, value)));
+    spawn(command)
+}
+
+fn host_command(program: &Path) -> Command {
     let mut command = Command::new(program);
     if let Some(appdir) = std::env::var_os("APPDIR").filter(|p| Path::new(p).is_absolute()) {
         host_environment(&mut command, Path::new(&appdir), |key| {
             std::env::var_os(key)
         });
     }
+    command
+}
+
+fn spawn(mut command: Command) -> io::Result<u32> {
     let mut child = command
-        .args(&opts.args)
-        .args(extra)
-        .envs(opts.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

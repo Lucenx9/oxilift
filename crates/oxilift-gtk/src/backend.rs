@@ -405,7 +405,7 @@ impl Backend {
                     let current = library
                         .get(&id)
                         .ok_or_else(|| LibraryError::NotFound(id.clone()))?;
-                    launcher::launch(&paths.launcher(&id), &current.settings.launch, &[])?;
+                    launcher::launch_managed(&paths, current)?;
                     library.mark_launched(&id)?;
                 }
                 None => {
