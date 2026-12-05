@@ -58,7 +58,7 @@ async fn full_retry_verifies_sha1_learned_from_control() {
     assert!(
         matches!(terminal(&mut events).await, JobState::Failed(message) if message.detail.starts_with("checksum mismatch:"))
     );
-    assert_eq!(sample.harness.app(), sample.old);
+    sample.assert_original_preserved();
 }
 
 #[tokio::test]
@@ -198,6 +198,10 @@ impl Sample {
     fn assert_original_preserved(&self) {
         assert_eq!(self.harness.app(), self.old);
         assert_eq!(std::fs::read(&self.old.path).unwrap(), self.seed);
+        assert_eq!(
+            std::fs::read(self.harness.paths.launcher(ID)).unwrap(),
+            self.seed
+        );
         self.harness.assert_no_temps();
     }
 }

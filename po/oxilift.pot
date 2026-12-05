@@ -702,6 +702,18 @@ msgstr ""
 msgid "Add to app menu"
 msgstr ""
 
+#: crates/oxilift-gtk/src/import_page/review.rs
+msgid "Use the app’s default name"
+msgstr ""
+
+#: crates/oxilift-gtk/src/import_page/review.rs
+msgid "Register desktop entry (hidden from app menu)"
+msgstr ""
+
+#: crates/oxilift-gtk/src/import_page/review.rs
+msgid "Desktop entry name"
+msgstr ""
+
 #: crates/oxilift-gtk/src/import_page/review.rs:344
 msgid "Install icon · none in this AppImage"
 msgstr ""
