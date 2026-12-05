@@ -31,8 +31,9 @@ window.oxilift { font-size: 0.975rem; }
 .ox-nav > row:selected, .ox-nav > row.active { background: @ox_accent_subtle; color: @ox_accent_text; font-weight: 600; }
 .ox-nav > row:focus-visible { outline: 2px solid @ox_accent_text; outline-offset: -2px; }
 .ox-badge {
-  background: @ox_accent; color: @accent_fg_color; border-radius: 9px;
-  padding: 1px 7px; font-family: monospace; font-size: 0.825rem; font-weight: 500;
+  background: @ox_accent; color: @accent_fg_color; border-radius: 9999px;
+  min-width: 8px; min-height: 18px; padding: 0 5px;
+  font-size: 0.825rem; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .ox-dot { min-width: 7px; min-height: 7px; border-radius: 4px; }
 .ox-dot.ok { background: @ox_success; }
@@ -47,8 +48,8 @@ window.oxilift { font-size: 0.975rem; }
 
 /* Icon rail (compact) */
 .ox-rail { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; padding: 12px 0; }
-.ox-rail button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 6px; }
-.ox-rail button.active { background: alpha(@ox_text, 0.08); }
+.ox-rail button.flat.ox-icon { min-width: 36px; min-height: 36px; border-radius: 7px; }
+.ox-rail button.flat.ox-icon.active { background: @ox_accent_subtle; color: @ox_accent_text; }
 
 /* ---- Controls ---- */
 button { min-height: 30px; border-radius: 7px; }
@@ -56,10 +57,15 @@ button.flat.ox-icon { min-width: 28px; min-height: 28px; padding: 0; border-radi
 button.flat.ox-icon:hover { color: @ox_text; }
 menubutton.ox-icon > button { min-width: 28px; min-height: 28px; padding: 0; border-radius: 6px; color: @ox_text_muted; }
 menubutton.ox-icon > button:hover { color: @ox_text; }
+.ox-content headerbar button.flat.ox-icon, .ox-content headerbar menubutton.ox-icon > button {
+  min-width: 32px; min-height: 32px; border-radius: 7px;
+}
+button.ox-add-app { min-width: 16px; min-height: 32px; padding: 0 8px; }
 button.suggested-action { background-color: @ox_accent; color: @accent_fg_color; font-weight: 500; }
 button.destructive-action { background-color: @ox_danger_fill; color: #FFFFFF; font-weight: 500; }
 button:active { transform: scale(0.97); transition: transform 100ms cubic-bezier(0.2, 0, 0, 1); }
-columnview > header > button:active, windowcontrols > button:active { transform: none; }
+columnview > header > button:active, windowcontrols > button:active,
+.ox-rail button:active, .ox-segmented > button:active { transform: none; }
 entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 /* Keep the search entry usable when the title and header actions share space. */
 .ox-settings-search { background: @ox_surface; border: 1px solid @ox_border_strong; border-radius: 8px; }
@@ -75,12 +81,19 @@ entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 /* Segmented control (filter chips, view toggle) */
 .ox-segmented { background: @ox_surface; border: 1px solid @ox_border; border-radius: 8px; padding: 2px; }
 .ox-segmented > button {
-  min-height: 24px; min-width: 0; padding: 0 10px; border-radius: 6px; font-size: 0.9rem;
+  min-height: 24px; min-width: 0; padding: 0 10px; border-radius: 5px; font-size: 0.9rem;
   background: transparent; color: @ox_text_muted; box-shadow: none; border: none;
 }
 .ox-segmented > button.image-button { padding: 0; min-width: 26px; }
 .ox-segmented > button:hover { background: alpha(@ox_text, 0.05); }
+.ox-segmented > button:active { background: alpha(@ox_text, 0.10); }
+.ox-segmented > button:focus-visible { outline-offset: -2px; }
+.ox-segmented > button:checked {
+  background: @ox_accent_subtle; color: @ox_accent_text;
+  box-shadow: inset 0 0 0 1px alpha(@ox_accent_text, 0.35);
+}
 .ox-segmented .ox-count { font-family: monospace; font-size: 0.825rem; color: @ox_text_subtle; }
+.ox-segmented > button:checked .ox-count { color: inherit; }
 menubutton.ox-sort > button {
   min-height: 28px; font-size: 0.9rem; color: @ox_text_muted; padding: 0 10px;
   background: transparent; border: 1px solid @ox_border; box-shadow: none;
@@ -190,9 +203,14 @@ button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus
 .ox-meta.missing { background: @ox_danger_subtle; color: @ox_danger; border-color: transparent; font-family: inherit; }
 .ox-meta .ox-dot { min-width: 6px; min-height: 6px; border-radius: 3px; }
 button.ox-outline { background: @ox_surface_raised; border: 1px solid @ox_border_strong; padding: 0 14px; min-height: 28px; font-weight: 500; }
-button.ox-outline:hover { background: alpha(@ox_text, 0.08); }
 .ox-hero button.suggested-action { min-height: 30px; padding: 0 14px; }
 menubutton.ox-more > button { min-width: 28px; min-height: 28px; padding: 0; border: 1px solid @ox_border; background: transparent; }
+button.ox-outline:hover, button.ox-small:hover, menubutton.ox-more > button:hover {
+  background: alpha(@ox_text, 0.08);
+}
+button.ox-outline:active, button.ox-small:active, menubutton.ox-more > button:checked {
+  background: alpha(@ox_text, 0.12);
+}
 .ox-tabs-frame { border-bottom: 1px solid @ox_border; }
 .ox-tabs { padding: 0 24px; }
 .ox-tabs > button {
@@ -244,7 +262,6 @@ switch:checked > slider { background: @accent_fg_color; }
 /* libadwaita makes button labels bold; the design uses 500 (and 400 in tabs/chips). */
 button { font-weight: 500; }
 .ox-segmented > button, .ox-tabs > button { font-weight: 400; }
-.ox-segmented > button:checked { font-weight: 500; }
 /* 30 px controls (tokens size.control): drop libadwaita's vertical padding. */
 button.text-button { padding: 0 12px; }
 .ox-tabs > button.text-button { padding: 4px 6px 10px; }
@@ -278,8 +295,10 @@ check:checked, radio:checked { background: @ox_accent; color: @accent_fg_color; 
 
 /* Updates (Updates.dc.html) */
 .ox-updates-main { padding: 18px 20px 24px 20px; }
-.ox-update-all .ox-count { min-height: 18px; background: alpha(@accent_fg_color, 0.16); border-radius: 9px; min-width: 18px; font-variant-numeric: tabular-nums; }
-button.ox-outline.ox-check-compact, button.ox-update-all { padding: 0 8px; }
+.ox-update-all .ox-badge { background: alpha(#000000, 0.14); color: inherit; }
+.ox-content headerbar button.ox-outline { min-height: 30px; }
+button.ox-outline.ox-check-compact { padding: 0 7px; }
+button.ox-update-all { min-height: 32px; padding: 0 8px; }
 .ox-update-row { padding: 10px 14px; }
 .ox-update-row + .ox-update-row { border-top: 1px solid @ox_border; }
 .ox-row-title { font-weight: 600; }
@@ -312,10 +331,6 @@ dropdown.ox-select > button, button.ox-select {
 .ox-stepper { border: 1px solid @ox_border_strong; border-radius: 7px; background: @ox_surface; }
 .ox-stepper > button { min-height: 26px; min-width: 28px; padding: 0; border: none; background: none; box-shadow: none; border-radius: 6px; }
 .ox-library-filters > button { padding: 0 8px; }
-.ox-segmented > button:checked {
-  background: @ox_accent_subtle; color: @ox_accent_text;
-  box-shadow: inset 0 0 0 1px alpha(@ox_accent_text, 0.35);
-}
 .ox-theme-card { padding: 4px; font-size: 0.9rem; color: @ox_text_muted; }
 .ox-theme-card:checked { background: transparent; color: @ox_accent_text; }
 .ox-theme-swatch .mini-sidebar { min-width: 12px; margin: 4px; border-radius: 3px; background: alpha(#808080, 0.28); }

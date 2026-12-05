@@ -14,7 +14,6 @@ use crate::widgets::{hbox, icon_button, label};
 pub(super) struct Header {
     pub bar: adw::HeaderBar,
     pub count_label: gtk::Label,
-    pub add_icon: gtk::Image,
     pub add_label: gtk::Label,
     pub search: gtk::SearchEntry,
     pub search_box: gtk::Box,
@@ -42,17 +41,18 @@ pub(super) fn header(emit: &Emit) -> Header {
     title_box.append(&count_label);
     bar.pack_start(&title_box);
 
-    // Label normally; icon only in compact mode (see `add_compact_setters`).
+    // The label hides in compact mode (see `add_compact_setters`).
     let add_icon = gtk::Image::from_icon_name("list-add-symbolic");
-    add_icon.set_visible(false);
     let add_label = gtk::Label::new(Some(&gettext("Add AppImage")));
-    let add_content = hbox(0);
+    add_label.set_margin_end(4);
+    let add_content = hbox(6);
+    add_content.set_halign(gtk::Align::Center);
     add_content.append(&add_icon);
     add_content.append(&add_label);
     let add_button = gtk::Button::new();
     add_button.set_child(Some(&add_content));
     add_button.add_css_class("suggested-action");
-    add_button.add_css_class("text-button");
+    add_button.add_css_class("ox-add-app");
     add_button.set_tooltip_text(Some(&gettext("Add AppImage (Ctrl+O)")));
     add_button.update_property(&[gtk::accessible::Property::Label(&gettext("Add AppImage"))]);
     add_button.set_valign(gtk::Align::Center);
@@ -77,7 +77,6 @@ pub(super) fn header(emit: &Emit) -> Header {
     Header {
         bar,
         count_label,
-        add_icon,
         add_label,
         search,
         search_box,

@@ -342,7 +342,6 @@ impl LibraryPage {
             self.header.search_toggle.clone().upcast::<glib::Object>(),
             self.header.search_bar.clone().upcast(),
             self.header.sort_icon.clone().upcast(),
-            self.header.add_icon.clone().upcast(),
         ] {
             bp.add_setter(&obj, "visible", Some(&true.to_value()));
         }

@@ -68,7 +68,9 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
     });
     let facts = widgets::wrapped(&texts.join("  ·  "), &["ox-label", "ox-muted"]);
     chips.append(&facts);
-    chips.append(&state_chip(ctx));
+    let status = state_chip(ctx);
+    status.set_halign(gtk::Align::Start);
+    chips.append(&status);
     let mut child = chips.first_child();
     while let Some(item) = child {
         item.set_focusable(false);

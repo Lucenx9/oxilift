@@ -363,12 +363,12 @@ fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
 fn grid_card(e: &Entry, emit: Emit) -> gtk::Widget {
     let card = vbox(12);
     card.add_css_class("ox-card");
-    let top = hbox(0);
+    let top = hbox(8);
     let tile = widgets::app_tile(&e.name, e.icon.as_deref(), 40);
     top.append(&tile);
-    let actions = hbox(2);
+    let actions = hbox(4);
     actions.set_halign(gtk::Align::End);
-    actions.set_valign(gtk::Align::Start);
+    actions.set_valign(gtk::Align::Center);
     actions.set_hexpand(true);
     actions.append(&launch_button(e, &emit));
     actions.append(&inspect_button(e, &emit));
