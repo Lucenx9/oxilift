@@ -43,6 +43,8 @@ pub(super) struct Handlers {
 pub(super) struct View {
     pub widget: gtk::Widget,
     pub primary: gtk::Button,
+    /// Cancel, or Skip file while more files wait.
+    pub cancel: gtk::Button,
     location: Rc<Location>,
     usage: gtk::Label,
     size: u64,
@@ -100,9 +102,11 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
         &space_summary(info.size, subject.inspected.free),
         &["ox-muted"],
     );
+    let (bar, cancel) = footer(&usage, &primary, handlers);
     View {
-        widget: adaptive_panel(&left, &right, &footer(&usage, &primary, handlers)),
+        widget: adaptive_panel(&left, &right, &bar),
         primary,
+        cancel,
         location,
         usage,
         size: info.size,
@@ -492,7 +496,11 @@ fn space_summary(size: u64, free: Option<u64>) -> String {
     text
 }
 
-fn footer(usage: &gtk::Label, primary: &gtk::Button, handlers: &Handlers) -> gtk::Widget {
+fn footer(
+    usage: &gtk::Label,
+    primary: &gtk::Button,
+    handlers: &Handlers,
+) -> (gtk::Widget, gtk::Button) {
     let bar = hbox(8);
     bar.add_css_class("ox-import-footer");
     usage.set_hexpand(true);
@@ -512,5 +520,5 @@ fn footer(usage: &gtk::Label, primary: &gtk::Button, handlers: &Handlers) -> gtk
             _ => false,
         };
     });
-    bar.upcast()
+    (bar.upcast(), cancel)
 }

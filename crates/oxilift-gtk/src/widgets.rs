@@ -181,6 +181,14 @@ fn tint_index(name: &str) -> usize {
 
 /// Status chip; never color-only (always text, plus a dot or an arrow).
 pub fn status_chip(entry: &Entry) -> gtk::Widget {
+    if entry.missing {
+        let chip = label(&gettext("File missing"), &["ox-chip", "failed"]);
+        chip.set_tooltip_text(Some(&fill(
+            "Not found at {}",
+            &[&entry.path.display().to_string()],
+        )));
+        return valign_center(chip.upcast());
+    }
     if let Some(next) = &entry.update {
         let chip = ellipsized(
             &format!("↑ {next}"),
@@ -295,6 +303,9 @@ pub fn now() -> u64 {
 /// language, anything else as its chain.
 pub fn error_text(e: &anyhow::Error) -> String {
     use oxilift_core::library::LibraryError;
+    if let Some(text) = e.downcast_ref().map(inspect_error_text) {
+        return text;
+    }
     match e.downcast_ref::<LibraryError>() {
         Some(LibraryError::Running(name)) => fill("Quit {} first, then try again.", &[name]),
         Some(LibraryError::Changed(name)) => fill(
@@ -302,6 +313,23 @@ pub fn error_text(e: &anyhow::Error) -> String {
             &[name],
         ),
         _ => format!("{e:#}"),
+    }
+}
+
+/// Why a file couldn't be inspected, in the user's language. The
+/// technical detail stays in the log.
+fn inspect_error_text(e: &oxilift_core::appimage::InspectError) -> String {
+    use oxilift_core::appimage::InspectError as E;
+    tracing::info!("inspect: {e}");
+    match e {
+        E::Io(io) if io.kind() == std::io::ErrorKind::PermissionDenied => {
+            gettext("You don’t have permission to read this file.")
+        }
+        E::Io(_) => gettext("Oxilift couldn’t read this file."),
+        E::NotAppImage(_) => gettext("This file isn’t an AppImage."),
+        E::Payload(_) => gettext(
+            "This AppImage’s contents can’t be read. The file may be damaged or incomplete.",
+        ),
     }
 }
 
@@ -374,6 +402,16 @@ pub fn update_failure_text(reason: oxilift_core::updates::FailureReason) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Inspection failures reach the import screen as plain sentences,
+    /// even through added context.
+    #[test]
+    fn inspect_errors_are_sentences() {
+        use oxilift_core::appimage::InspectError;
+        let e = anyhow::Error::from(InspectError::NotAppImage("file is too small".into()))
+            .context("reading x.AppImage");
+        assert_eq!(error_text(&e), "This file isn’t an AppImage.");
+    }
 
     #[test]
     fn formats() {

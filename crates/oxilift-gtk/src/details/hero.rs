@@ -68,6 +68,25 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
     for t in texts {
         chips.append(&widgets::ellipsized(&t, &["ox-meta"]));
     }
+    chips.append(&state_chip(ctx));
+    let mut child = chips.first_child();
+    while let Some(item) = child {
+        item.set_focusable(false);
+        child = item.next_sibling();
+    }
+    chips
+}
+
+/// Integrated or not; File missing outranks both.
+fn state_chip(ctx: &Ctx) -> gtk::Widget {
+    if ctx.entry.missing {
+        let chip = widgets::ellipsized(&gettext("File missing"), &["ox-meta", "missing"]);
+        chip.set_tooltip_text(Some(&fill(
+            "Not found at {}",
+            &[&ctx.record.path.display().to_string()],
+        )));
+        return chip.upcast();
+    }
     let integrated = ctx.entry.status == Status::Integrated;
     let state = hbox(5);
     state.add_css_class("ox-meta");
@@ -84,13 +103,7 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
     } else {
         gettext("Not integrated")
     })));
-    chips.append(&state);
-    let mut child = chips.first_child();
-    while let Some(item) = child {
-        item.set_focusable(false);
-        child = item.next_sibling();
-    }
-    chips
+    state.upcast()
 }
 
 fn launch_button(ctx: &Ctx) -> gtk::Widget {
@@ -102,6 +115,7 @@ fn launch_button(ctx: &Ctx) -> gtk::Widget {
     b.add_css_class("ox-outline");
     b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some(&fill("Launch {}", &[&ctx.record.name])));
+    b.set_sensitive(!ctx.entry.missing);
     let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
     b.connect_clicked(move |_| emit(DetailsAction::Launch(entry.clone())));
     b.upcast()

@@ -48,7 +48,7 @@ pub async fn choose(
     }
     let note = wrapped(
         &fill(
-            "Files you made with {} outside these folders are never touched.",
+            "Files you made with {} elsewhere are never touched.",
             &[name],
         ),
         &["ox-muted"],

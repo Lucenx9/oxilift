@@ -1,6 +1,8 @@
 //! Launch options editor: arguments and environment, used by the menu
 //! entry and by Launch in Oxilift.
 
+use std::rc::Rc;
+
 use adw::prelude::*;
 use oxilift_core::library::LaunchOptions;
 
@@ -46,7 +48,7 @@ pub(super) fn editor(ctx: &Ctx) -> gtk::Widget {
         &body,
         &gettext("Environment"),
         &env_scroll,
-        &gettext("One KEY=value per line."),
+        &gettext("One <tt>KEY=value</tt> per line."),
     );
 
     let error = label("", &["ox-error-text"]);
@@ -65,10 +67,34 @@ pub(super) fn editor(ctx: &Ctx) -> gtk::Widget {
     body.append(&buttons);
 
     let form = Form { args, env, error };
+    let dirty = track_changes(&form, opts, &revert, &save);
     let (f, original) = (form.clone(), opts.clone());
     revert.connect_clicked(move |_| f.reset(&original));
-    connect_save(ctx, &save, form);
+    connect_save(ctx, &save, form, dirty);
     card.upcast()
+}
+
+/// Revert and Save act only on a change; returns the check, rerun after a
+/// save attempt.
+fn track_changes(
+    form: &Form,
+    original: &LaunchOptions,
+    revert: &gtk::Button,
+    save: &gtk::Button,
+) -> Rc<dyn Fn()> {
+    let (args0, env0) = (join_args(&original.args), format_env(&original.env));
+    let (f, revert, save) = (form.clone(), revert.clone(), save.clone());
+    let check: Rc<dyn Fn()> = Rc::new(move || {
+        let dirty = f.args.text() != args0 || f.env_text() != env0;
+        revert.set_sensitive(dirty);
+        save.set_sensitive(dirty);
+    });
+    check();
+    let c = check.clone();
+    form.args.connect_changed(move |_| c());
+    let c = check.clone();
+    form.env.buffer().connect_changed(move |_| c());
+    check
 }
 
 /// The editor's inputs and its error line.
@@ -86,10 +112,16 @@ impl Form {
         self.error.set_visible(false);
     }
 
+    fn env_text(&self) -> String {
+        let buffer = self.env.buffer();
+        buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .into()
+    }
+
     /// Parsed arguments and environment, or the first problem (shown).
     fn values(&self) -> Option<LaunchOptions> {
-        let buffer = self.env.buffer();
-        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        let text = self.env_text();
         let parsed = parse_args(&self.args.text()).and_then(|args| {
             Ok(LaunchOptions {
                 args,
@@ -108,19 +140,19 @@ impl Form {
 }
 
 /// Validates both fields; saves, or shows what is wrong.
-fn connect_save(ctx: &Ctx, save: &gtk::Button, form: Form) {
+fn connect_save(ctx: &Ctx, save: &gtk::Button, form: Form, dirty: Rc<dyn Fn()>) {
     let ctx = ctx.clone();
     save.connect_clicked(move |b| {
         let Some(launch) = form.values() else {
             return;
         };
         b.set_sensitive(false);
-        let (button, c) = (b.clone(), ctx.clone());
+        let (dirty, c) = (dirty.clone(), ctx.clone());
         ctx.save(
             move |s| s.launch = launch,
             false,
             move |ok| {
-                button.set_sensitive(true);
+                dirty();
                 if ok {
                     c.toast(gettext("Launch options saved"));
                 }
@@ -136,7 +168,9 @@ fn field(body: &gtk::Box, title: &str, input: &impl IsA<gtk::Widget>, help: &str
         .as_ref()
         .update_property(&[gtk::accessible::Property::Label(title)]);
     group.append(input);
-    let h = label(help, &["ox-subtle", "ox-label"]);
+    // Markup, so syntax can be set in monospace.
+    let h = label("", &["ox-subtle", "ox-label"]);
+    h.set_markup(help);
     h.set_wrap(true);
     group.append(&h);
     body.append(&group);

@@ -180,6 +180,7 @@ button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus
 }
 .ox-meta.integrated { background: @ox_success_subtle; color: @ox_success; border-color: transparent; font-family: inherit; }
 .ox-meta.plain { font-family: inherit; }
+.ox-meta.missing { background: @ox_danger_subtle; color: @ox_danger; border-color: transparent; font-family: inherit; }
 .ox-meta .ox-dot { min-width: 6px; min-height: 6px; border-radius: 3px; }
 button.ox-outline { background: @ox_surface_raised; border: 1px solid @ox_border_strong; padding: 0 14px; min-height: 32px; font-weight: 500; }
 button.ox-outline:hover { background: alpha(@ox_text, 0.08); }

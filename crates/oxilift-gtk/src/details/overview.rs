@@ -183,6 +183,10 @@ pub(super) fn update_source(ctx: &Ctx) -> gtk::Widget {
         l.set_wrap(true);
         body.append(&l);
     }
+    // A self-updating app ignores any source; offering one would mislead.
+    if support == Support::Unavailable {
+        return card.upcast();
+    }
     let set = small_button(&if support == Support::Unknown {
         gettext("Set source…")
     } else {
@@ -393,7 +397,7 @@ pub(super) fn remove(ctx: &Ctx) -> gtk::Widget {
         &["ox-section-title"],
     ));
     let note = label(
-        &gettext("Deletes the AppImage, menu entry and icon. You see and choose everything else before it goes."),
+        &gettext("Deletes the AppImage, menu entry and icon. You choose what else goes in the next step."),
         &["ox-muted", "ox-label"],
     );
     note.set_wrap(true);

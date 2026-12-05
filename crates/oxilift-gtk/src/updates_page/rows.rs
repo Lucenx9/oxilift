@@ -310,7 +310,7 @@ pub(super) fn unknown(
             let b = gtk::Button::with_label(&gettext("Use GitHub"));
             let action = UpdatesAction::UseSource {
                 id: entry.id().unwrap_or_default().to_owned(),
-                source: github_source(owner, repo),
+                source: Some(github_source(owner, repo)),
             };
             let emit = emit.clone();
             b.connect_clicked(move |b| {
@@ -331,13 +331,11 @@ pub(super) fn unknown(
                     b,
                     record.settings.update_source.as_deref(),
                     record.update_info.as_deref(),
-                    move |value| {
-                        if let Some(source) = value {
-                            emit(UpdatesAction::UseSource {
-                                id: id.clone(),
-                                source,
-                            });
-                        }
+                    move |source| {
+                        emit(UpdatesAction::UseSource {
+                            id: id.clone(),
+                            source,
+                        });
                     },
                 );
             });

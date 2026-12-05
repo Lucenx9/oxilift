@@ -136,7 +136,7 @@ impl DetailsPage {
             e.update = update;
             self.ctx(e.clone(), record)
         };
-        self.render(&ctx, false);
+        self.render(&ctx, false, false);
     }
 
     /// Shows `entry` (a managed app). Re-renders only when what is on screen
@@ -145,24 +145,8 @@ impl DetailsPage {
         let Some(record) = entry.record.clone() else {
             return;
         };
-        let (same_record, same_settings) = self
-            .shown
-            .borrow()
-            .as_ref()
-            .and_then(|old| old.record.as_ref())
-            .map_or((false, false), |old| {
-                (
-                    *old == record,
-                    old.id == record.id && old.settings == record.settings,
-                )
-            });
-        let unchanged = same_record
-            && self
-                .shown
-                .borrow()
-                .as_ref()
-                .is_some_and(|old| old.running == entry.running && old.update == entry.update);
-        if unchanged {
+        let same = Sameness::of(self.shown.borrow().as_ref(), &entry, &record);
+        if same.everything {
             return;
         }
         let first = self.app_id().as_deref() != Some(record.id.as_str());
@@ -170,8 +154,8 @@ impl DetailsPage {
         self.crumb.set_text(&record.name);
         let ctx = self.ctx(entry, record);
         // Launching (last used), running or update state keep the
-        // launch-options draft; only new settings rebuild the editor.
-        self.render(&ctx, !same_settings);
+        // launch-options draft; only new launch options rebuild the editor.
+        self.render(&ctx, !same.settings, !same.launch);
         if first {
             self.select_tab("overview");
         }
@@ -197,7 +181,7 @@ impl DetailsPage {
             e.record = Some(record.clone());
             self.ctx(e.clone(), record)
         };
-        self.render(&ctx, false);
+        self.render(&ctx, false, false);
     }
 
     /// Redraws the app on screen after a Settings change (e.g. how many
@@ -210,7 +194,7 @@ impl DetailsPage {
             };
             self.ctx(e.clone(), r)
         };
-        self.render(&ctx, false);
+        self.render(&ctx, false, false);
     }
 
     /// Forgets the app on screen, so opening it again starts fresh.
@@ -251,12 +235,14 @@ impl DetailsPage {
     }
 
     /// Builds the page for `ctx`. `full: false` (a quiet save) leaves the
-    /// controls the user may be in alone: the integration card with its
-    /// focused switch, and the launch editor with any unsaved draft.
-    fn render(&self, ctx: &parts::Ctx, full: bool) {
+    /// integration card the user may be in alone, with its focused switch.
+    /// Only `launch` rebuilds the launch editor, dropping any draft.
+    fn render(&self, ctx: &parts::Ctx, full: bool, launch: bool) {
         fill_box(&self.hero, hero::hero(ctx));
-        if full {
+        if launch {
             fill_box(&self.launch, [launch_tab::editor(ctx)]);
+        }
+        if full {
             fill_box(
                 &self.left,
                 [
@@ -307,7 +293,11 @@ fn tab_strip(stack: &gtk::Stack) -> (gtk::Box, Vec<(&'static str, gtk::ToggleBut
             .property("label", &title)
             .property("accessible-role", gtk::AccessibleRole::Tab)
             .build();
-        b.update_relation(&[gtk::accessible::Relation::Controls(&[stack.upcast_ref()])]);
+        // Each tab names its own panel, and the panel takes the tab's name.
+        if let Some(panel) = stack.child_by_name(name) {
+            b.update_relation(&[gtk::accessible::Relation::Controls(&[panel.upcast_ref()])]);
+            panel.update_relation(&[gtk::accessible::Relation::LabelledBy(&[b.upcast_ref()])]);
+        }
         b.update_state(&[gtk::accessible::State::Selected(Some(false))]);
         if let Some((_, first)) = buttons.first() {
             b.set_group(Some(first));
@@ -334,15 +324,22 @@ fn fill_box(target: &gtk::Box, children: impl IntoIterator<Item = gtk::Widget>) 
     }
 }
 
-fn tab_scroller(child: &gtk::Box) -> gtk::ScrolledWindow {
+/// A tab's page: a tab panel (role set at construction), scrolling.
+fn tab_scroller(child: &gtk::Box) -> gtk::Box {
     child.set_margin_start(24);
     child.set_margin_end(24);
     child.set_margin_top(16);
     child.set_margin_bottom(24);
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_vexpand(true);
     scroll.set_child(Some(child));
-    scroll
+    let panel = glib::Object::builder::<gtk::Box>()
+        .property("orientation", gtk::Orientation::Vertical)
+        .property("accessible-role", gtk::AccessibleRole::TabPanel)
+        .build();
+    panel.append(&scroll);
+    panel
 }
 
 fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Label) {
@@ -403,4 +400,33 @@ fn short_date(ts: u64) -> String {
         .and_then(|d| d.format("%e %b").ok())
         .map(|s| s.trim().to_owned())
         .unwrap_or_default()
+}
+
+/// What a newly shown entry shares with the one on screen.
+struct Sameness {
+    /// Nothing on screen would change.
+    everything: bool,
+    settings: bool,
+    launch: bool,
+}
+
+impl Sameness {
+    fn of(old: Option<&Entry>, new: &Entry, record: &oxilift_core::library::AppRecord) -> Self {
+        let Some((old, old_record)) = old.and_then(|o| Some((o, o.record.as_ref()?))) else {
+            return Self {
+                everything: false,
+                settings: false,
+                launch: false,
+            };
+        };
+        let same_app = old_record.id == record.id;
+        Self {
+            everything: old_record == record
+                && old.running == new.running
+                && old.update == new.update
+                && old.missing == new.missing,
+            settings: same_app && old_record.settings == record.settings,
+            launch: same_app && old_record.settings.launch == record.settings.launch,
+        }
+    }
 }

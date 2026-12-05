@@ -307,7 +307,12 @@ fn fill_chips(ctx: &C, chips: &gtk::FlowBox) {
     for dir in folders {
         let chip = hbox(2);
         chip.add_css_class("ox-folder-chip");
-        chip.append(&label(&ctx.backend.display(&dir), &["ox-mono-small"]));
+        let path = label(&ctx.backend.display(&dir), &["ox-mono-small"]);
+        // A deep path must leave the remove button and Add… on screen.
+        path.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        path.set_max_width_chars(32);
+        path.set_tooltip_text(Some(&ctx.backend.display(&dir)));
+        chip.append(&path);
         let remove = icon_button(
             "window-close-symbolic",
             &fill("Stop watching {}", &[&ctx.backend.display(&dir)]),

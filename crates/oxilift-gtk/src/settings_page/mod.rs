@@ -61,9 +61,13 @@ impl Section {
         }
     }
 
+    /// The row is found by `search` and by every text it shows, such as
+    /// its description ("For rollback").
     fn push(&mut self, search: &str, row: gtk::Box) {
         self.group.append(&row);
-        self.rows.push((search.to_lowercase(), row.upcast()));
+        let mut text = search.to_lowercase();
+        label_texts(row.upcast_ref(), &mut text);
+        self.rows.push((text, row.upcast()));
     }
 
     fn add(&mut self, (search, row): (String, gtk::Box)) {
@@ -81,6 +85,18 @@ impl Section {
             any |= shown;
         }
         any
+    }
+}
+
+fn label_texts(widget: &gtk::Widget, out: &mut String) {
+    if let Some(l) = widget.downcast_ref::<gtk::Label>() {
+        out.push('\n');
+        out.push_str(&l.text().to_lowercase());
+    }
+    let mut child = widget.first_child();
+    while let Some(c) = child {
+        label_texts(&c, out);
+        child = c.next_sibling();
     }
 }
 

@@ -84,6 +84,10 @@ pub struct Entry {
     pub installed_at: u64,
     /// Newer version found by the last update check.
     pub update: Option<String>,
+    /// A managed app whose AppImage isn't at its recorded path (moved or
+    /// deleted outside Oxilift). Kept for Details and removal; not
+    /// launchable.
+    pub missing: bool,
 }
 
 impl Entry {
@@ -120,13 +124,15 @@ pub struct Backend {
     config_requested: Cell<u64>,
     /// False when an unreadable config couldn't be set aside.
     config_writable: bool,
-    /// Told when a change can't be saved, so the user learns it won't last.
-    pub on_save_failed: RefCell<Option<SaveFailed>>,
+    /// Told how each settings save went, so the user learns when changes
+    /// won't last.
+    pub on_save: RefCell<Option<SaveResult>>,
     pub downloads: Option<PathBuf>,
 }
 
-/// Called with the error when a settings change can't be written.
-pub type SaveFailed = Rc<dyn Fn(&str)>;
+/// Called after each settings write: `None` when it was saved, else the
+/// error.
+pub type SaveResult = Rc<dyn Fn(Option<&str>)>;
 
 impl Backend {
     pub fn load() -> Result<Self> {
@@ -158,7 +164,7 @@ impl Backend {
             config: RefCell::new(config),
             config_requested: Cell::new(0),
             config_writable: writable,
-            on_save_failed: RefCell::default(),
+            on_save: RefCell::default(),
             downloads: gtk::glib::user_special_dir(gtk::glib::UserDirectory::Downloads),
         })
     }
@@ -167,14 +173,14 @@ impl Backend {
     /// earlier write never overwrites a later one.
     pub fn save_config(&self) {
         let job = self.config_write(Write::Always);
-        let report = self.on_save_failed.borrow().clone();
+        let report = self.on_save.borrow().clone();
         gtk::glib::spawn_future_local(async move {
             let failed = match blocking(job).await {
                 Ok(result) => result.err(),
                 Err(e) => Some(format!("{e:#}")),
             };
-            if let (Some(e), Some(report)) = (failed, report) {
-                report(&e);
+            if let Some(report) = report {
+                report(failed.as_deref());
             }
         });
     }
@@ -476,6 +482,7 @@ impl Entry {
             last_used: r.last_used,
             installed_at: r.installed_at,
             update: None,
+            missing: !r.path.exists(),
             record: Some(r.clone()),
         }
     }
@@ -501,6 +508,7 @@ fn unmanaged_entry(path: PathBuf) -> Entry {
         last_used: None,
         installed_at: 0,
         update: None,
+        missing: false,
         path,
     }
 }

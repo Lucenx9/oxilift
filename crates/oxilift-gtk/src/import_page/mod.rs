@@ -396,6 +396,8 @@ impl ImportPage {
         };
         let view = review::view(&self.backend, &subject, &handlers);
         self.set_content(&view.widget);
+        // Cancelling one file of a batch moves on to the next.
+        self.track_next(&view.cancel, gettext("Skip file"), gettext("Cancel"));
         *self.review.borrow_mut() = Some(view);
         self.set_step(3);
         if self.backend.apps_dir() != inspected.destination {
@@ -410,6 +412,7 @@ impl ImportPage {
         };
         view.primary.set_sensitive(true);
         self.set_content(&view.widget);
+        self.track_next(&view.cancel, gettext("Skip file"), gettext("Cancel"));
         self.set_step(3);
         true
     }
@@ -507,7 +510,7 @@ impl ImportPage {
         let page = adw::StatusPage::new();
         page.set_icon_name(Some("dialog-warning-symbolic"));
         page.set_title(&fill("Couldn’t read {}", &[&file_name(path)]));
-        page.set_description(Some(&glib::markup_escape_text(&format!("{error:#}"))));
+        page.set_description(Some(&glib::markup_escape_text(&widgets::error_text(error))));
         page.add_css_class("ox-import-status");
         page.add_css_class("compact");
         let buttons = hbox(8);

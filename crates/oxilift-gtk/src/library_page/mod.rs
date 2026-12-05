@@ -234,10 +234,12 @@ impl LibraryPage {
             })
             .count();
         let count = plural("{n} app", "{n} apps", n);
-        self.header.count_label.set_text(&match location {
+        let text = match location {
             Some(_) => fill("{} in {}", &[&count, &self.query.location_name.borrow()]),
             None => count,
-        });
+        };
+        self.header.count_label.set_tooltip_text(Some(&text));
+        self.header.count_label.set_text(&text);
     }
 
     fn reset_filters(&self) {
@@ -259,6 +261,10 @@ impl LibraryPage {
             .filter_map(|o| entry_of(&o))
             .collect();
         self.replace_entries(entries);
+    }
+
+    pub fn set_checked(&self, checked: &str) {
+        self.footer.check.set_text(checked);
     }
 
     pub fn set_footer(&self, checked: &str, updates: &str, apps_dir: &str) {

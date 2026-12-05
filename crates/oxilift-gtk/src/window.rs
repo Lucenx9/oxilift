@@ -117,15 +117,21 @@ impl Ui {
         })
     }
 
-    /// Toasts the first failed settings save. Once per session is enough:
-    /// every later change fails the same way.
+    /// Toasts the first failed settings save of each run of failures:
+    /// until a save works again, later changes fail the same way.
     fn report_save_failures(&self, weak: std::rc::Weak<Ui>) {
         let told = std::cell::Cell::new(false);
         let file = self.backend.display(&self.backend.paths.config_file());
-        *self.backend.on_save_failed.borrow_mut() = Some(Rc::new(move |_| {
+        *self.backend.on_save.borrow_mut() = Some(Rc::new(move |error| {
+            // A save that works again ends the run of failures.
+            if error.is_none() {
+                told.set(false);
+                return;
+            }
             if let Some(ui) = weak.upgrade().filter(|_| !told.replace(true)) {
+                // The consequence first: a narrow toast may cut the path.
                 ui.toast(&fill(
-                    "Couldn’t save settings to {}. Changes last until you quit.",
+                    "Settings will last only until you quit. Couldn’t write {}.",
                     &[&file],
                 ));
             }
@@ -165,6 +171,7 @@ impl Ui {
                 let Some(ui) = weak.upgrade() else {
                     return glib::ControlFlow::Break;
                 };
+                ui.refresh_times();
                 let interval = ui.backend.config.borrow().updates.check;
                 if ui.center.due(interval, widgets::now()) {
                     ui.center.check();
@@ -426,6 +433,14 @@ impl Ui {
     }
 
     fn launch(self: &Rc<Self>, entry: Entry) {
+        // Enter on a row reaches here even though its Launch button is off.
+        if entry.missing {
+            self.toast(&fill(
+                "{} isn’t at {}. Move it back, or remove it from Oxilift.",
+                &[&entry.name, &self.backend.display(&entry.path)],
+            ));
+            return;
+        }
         let ui = self.clone();
         glib::spawn_future_local(async move {
             match ui.backend.launch(&entry).await {
@@ -533,7 +548,7 @@ impl Ui {
                 glib::spawn_future_local(async move {
                     let result = ui
                         .backend
-                        .update_settings(&id, move |s| s.update_source = Some(source))
+                        .update_settings(&id, move |s| s.update_source = source)
                         .await;
                     match result {
                         Ok(_) => {
@@ -610,20 +625,30 @@ impl Ui {
         app.send_notification(Some("updates"), &n);
     }
 
+    /// "Checked N min ago" in the library footer.
+    fn checked_text(&self) -> String {
+        let state = self.center.state();
+        if state.checking {
+            gettext("Checking for updates…")
+        } else {
+            state.last_checked.map_or_else(
+                || gettext("Not checked yet"),
+                |t| widgets::checked_ago(widgets::now().saturating_sub(t)),
+            )
+        }
+    }
+
+    /// Relative times age while the window stays open; the minute tick
+    /// redraws them.
+    fn refresh_times(&self) {
+        self.library.set_checked(&self.checked_text());
+        self.updates.refresh_times();
+    }
+
     /// Badge, library chips, footer and queue card from the update state.
     fn refresh_update_summary(&self) {
-        let (versions, checked) = {
-            let state = self.center.state();
-            let checked = if state.checking {
-                gettext("Checking for updates…")
-            } else {
-                state.last_checked.map_or_else(
-                    || gettext("Not checked yet"),
-                    |t| widgets::checked_ago(widgets::now().saturating_sub(t)),
-                )
-            };
-            (state.versions(), checked)
-        };
+        let checked = self.checked_text();
+        let versions = self.center.state().versions();
         let n = versions.len();
         if let Some(id) = self.details.app_id() {
             self.details.set_update(versions.get(&id).cloned());

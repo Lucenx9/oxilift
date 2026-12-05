@@ -19,7 +19,7 @@ mod rows;
 #[derive(Debug, Clone)]
 pub enum UpdatesAction {
     /// Use a found GitHub repo as an app's update source.
-    UseSource { id: String, source: String },
+    UseSource { id: String, source: Option<String> },
 }
 
 type Emit = Rc<dyn Fn(UpdatesAction)>;
@@ -147,7 +147,18 @@ impl UpdatesPage {
         self.render_available();
         self.render_failed();
         self.render_manual();
+        self.render_history();
+    }
+
+    fn render_history(&self) {
         history::show(&self.history, &self.center.history(), |id| self.name_of(id));
+    }
+
+    /// Redraws the "N min ago" texts. History rows hold no focusable
+    /// widgets, so redrawing them can't move focus.
+    pub fn refresh_times(&self) {
+        self.render_header();
+        self.render_history();
     }
 
     fn render_header(&self) {

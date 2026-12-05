@@ -100,6 +100,9 @@ fn column(
             return;
         };
         let child = item.item().and_then(|o| entry_of(&o)).map(|e| bind(&e));
+        if let Some(c) = &child {
+            select_on_focus(c, item);
+        }
         item.set_child(child.as_ref());
     });
     let col = gtk::ColumnViewColumn::new(Some(&title.to_uppercase()), Some(factory));
@@ -181,6 +184,7 @@ fn row_actions(e: &Entry, emit: Emit) -> gtk::Widget {
     let entry = e.clone();
     let em = emit.clone();
     launch.connect_clicked(move |_| em(Action::Launch(entry.clone())));
+    launch.set_sensitive(!e.missing);
     b.append(&launch);
     if e.record.is_some() {
         let details = icon_button("go-next-symbolic", &fill("Details for {}", &[&e.name]));
@@ -196,6 +200,33 @@ fn row_actions(e: &Entry, emit: Emit) -> gtk::Widget {
     b.upcast()
 }
 
+/// Tabbing to a row's buttons selects the row, so Delete and a reload act
+/// on the app that has focus, not the one clicked earlier.
+fn select_on_focus(child: &gtk::Widget, item: &gtk::ListItem) {
+    let focus = gtk::EventControllerFocus::new();
+    let item = item.downgrade();
+    focus.connect_enter(move |c| {
+        let (Some(item), Some(w)) = (item.upgrade(), c.widget()) else {
+            return;
+        };
+        let model = w
+            .ancestor(gtk::ColumnView::static_type())
+            .and_downcast::<gtk::ColumnView>()
+            .and_then(|v| v.model())
+            .or_else(|| {
+                w.ancestor(gtk::GridView::static_type())
+                    .and_downcast::<gtk::GridView>()
+                    .and_then(|g| g.model())
+            });
+        if let Some(sel) = model.and_downcast::<gtk::SingleSelection>() {
+            if sel.selected() != item.position() {
+                sel.set_selected(item.position());
+            }
+        }
+    });
+    child.add_controller(focus);
+}
+
 fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
     let card_emit = emit.clone();
     let factory = gtk::SignalListItemFactory::new();
@@ -207,6 +238,9 @@ fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
             .item()
             .and_then(|o| entry_of(&o))
             .map(|e| grid_card(&e, card_emit.clone()));
+        if let Some(c) = &card {
+            select_on_focus(c, item);
+        }
         item.set_child(card.as_ref());
     });
     let grid = gtk::GridView::new(Some(selection.clone()), Some(factory));

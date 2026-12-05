@@ -31,6 +31,10 @@ pub(super) fn header(emit: &Emit) -> Header {
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
     let count_label = label("", &["ox-subtle", "ox-label"]);
+    // "N apps in <folder>": a deep folder must not push the header's
+    // buttons off screen.
+    count_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    count_label.set_max_width_chars(36);
     let title_box = hbox(10);
     title_box.set_margin_start(8);
     title_box.append(&label(&gettext("Library"), &["ox-title"]));
