@@ -259,6 +259,7 @@ fn watch_folders(ctx: &C) -> (String, gtk::Box) {
     let title = gettext("Watch folders");
     let chips = gtk::FlowBox::new();
     chips.set_selection_mode(gtk::SelectionMode::None);
+    chips.set_halign(gtk::Align::Start);
     chips.set_column_spacing(6);
     chips.set_row_spacing(6);
     chips.set_max_children_per_line(8);
@@ -305,8 +306,9 @@ fn fill_chips(ctx: &C, chips: &gtk::FlowBox) {
         chips.append(&label(&gettext("None"), &["ox-set-desc"]));
     }
     for dir in folders {
-        let chip = hbox(2);
+        let chip = hbox(4);
         chip.add_css_class("ox-folder-chip");
+        chip.set_halign(gtk::Align::Start);
         let path = label(&ctx.backend.display(&dir), &["ox-mono-small"]);
         // A deep path must leave the remove button and Add… on screen.
         path.set_ellipsize(gtk::pango::EllipsizeMode::Middle);

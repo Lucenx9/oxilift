@@ -198,7 +198,7 @@ fn file_card(
     ));
     head.append(&names);
     let change = gtk::Button::with_label(&gettext("Change file…"));
-    change.add_css_class("ox-small");
+    change.add_css_class("ox-outline");
     change.set_valign(gtk::Align::Center);
     let h = handlers.change_file.clone();
     change.connect_clicked(move |_| h());
@@ -475,6 +475,7 @@ impl Location {
         folder.set_selectable(true);
         row.append(&folder);
         let change = gtk::Button::with_label(&gettext("Change…"));
+        change.add_css_class("ox-outline");
         change.set_tooltip_text(Some(&gettext(
             "The apps folder is set in Settings → Storage",
         )));
