@@ -105,8 +105,16 @@ pub fn text_scale(settings: &gtk::Settings) -> f64 {
 }
 
 pub fn width_breakpoint(max_width: f64, settings: &gtk::Settings) -> adw::Breakpoint {
+    width_breakpoint_with_text_allowance(max_width, 240.0, settings)
+}
+
+pub fn width_breakpoint_with_text_allowance(
+    max_width: f64,
+    text_allowance: f64,
+    settings: &gtk::Settings,
+) -> adw::Breakpoint {
     let condition = move |settings: &gtk::Settings| {
-        let allowance = (text_scale(settings) - 1.0) * 240.0;
+        let allowance = (text_scale(settings) - 1.0) * text_allowance;
         adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
             max_width + allowance,

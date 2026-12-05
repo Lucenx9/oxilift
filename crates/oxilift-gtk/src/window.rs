@@ -392,7 +392,7 @@ impl Ui {
     /// the Library column and sidebar setters they still need.
     fn add_breakpoints(&self) {
         let settings = self.window.settings();
-        let fewer_columns = widgets::width_breakpoint(980.0, &settings);
+        let fewer_columns = library_page::secondary_columns_breakpoint(&settings);
         self.library.add_compact_setters(&fewer_columns);
         self.window.add_breakpoint(fewer_columns);
         let compact = widgets::width_breakpoint(900.0, &settings);

@@ -298,6 +298,7 @@ fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> g
     row.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 28));
     let text = vbox(0);
     text.set_valign(gtk::Align::Center);
+    text.set_hexpand(true);
     let name = app_name(entry);
     version_column
         .bind_property("visible", &name, "width-chars")
@@ -524,6 +525,7 @@ fn build_error(emit: Emit) -> (gtk::Box, gtk::Label) {
 mod tests {
     use std::rc::Rc;
 
+    use adw::prelude::AdwWindowExt;
     use gtk::{gio, glib};
 
     use super::*;
@@ -559,22 +561,16 @@ mod tests {
         }));
         let selection = gtk::SingleSelection::new(Some(store));
         let (view, ..) = build_column_view(&selection, Rc::new(|_| {}));
+        let scroll = scrolled(&view);
         let window = gtk::Window::builder()
             .default_width(1100)
             .default_height(300)
-            .child(&scrolled(&view))
+            .child(&scroll)
             .build();
         window.add_css_class("oxilift");
-        window.present();
 
-        let Some(clock) = window.frame_clock() else {
-            panic!("Expected a frame clock for the Library window");
-        };
-        let main = glib::MainLoop::new(None, false);
-        let quit = main.clone();
-        let after_paint = clock.connect_after_paint(move |_| quit.quit());
-        main.run();
-        clock.disconnect(after_paint);
+        present_and_wait_for_layout(&window);
+        assert_fits_horizontally(&scroll);
 
         for text in [
             "Example".to_owned(),
@@ -586,22 +582,104 @@ mod tests {
             gettext("Launch"),
             gettext("Import"),
         ] {
-            let Some(label) = find_label(view.upcast_ref(), &text) else {
-                panic!("Missing Library label {text:?}");
-            };
-            let layout = label.layout();
-            let (width, height) = layout.pixel_size();
-            assert!(!layout.is_ellipsized(), "Ellipsized Library label {text:?}");
+            assert_label_fits(&view, &text);
+        }
+        window.close();
+
+        settings.set_gtk_font_name(Some("Sans 18"));
+        settings.set_gtk_xft_dpi(96 * 1024);
+        assert_library_fits_at_the_compact_breakpoint(&settings);
+    }
+
+    fn assert_library_fits_at_the_compact_breakpoint(settings: &gtk::Settings) {
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        store.append(&glib::BoxedAnyObject::new(Entry {
+            record: None,
+            name: "Local app".into(),
+            version: Some("1.1.1".into()),
+            path: "/apps/Local.AppImage".into(),
+            size: 39_700_000,
+            status: Status::NotIntegrated,
+            source: SourceKind::Unknown,
+            running: false,
+            icon: None,
+            last_used: Some(widgets::now() - 8 * 86_400),
+            installed_at: 0,
+            update: Some("2026.02.0".into()),
+            missing: false,
+        }));
+        let selection = gtk::SingleSelection::new(Some(store));
+        let (view, compact_columns, ..) = build_column_view(&selection, Rc::new(|_| {}));
+        let scroll = scrolled(&view);
+        scroll.set_hexpand(true);
+        let sidebar = hbox(0);
+        sidebar.set_width_request(216);
+        let content = hbox(0);
+        content.append(&sidebar);
+        content.append(&scroll);
+
+        let window = adw::Window::builder()
+            .default_width(1240)
+            .default_height(300)
+            .content(&content)
+            .build();
+        window.add_css_class("oxilift");
+        let breakpoint = super::super::secondary_columns_breakpoint(settings);
+        for column in &compact_columns {
+            breakpoint.add_setter(column, "visible", Some(&false.to_value()));
+        }
+        window.add_breakpoint(breakpoint);
+
+        present_and_wait_for_layout(window.upcast_ref());
+        assert_fits_horizontally(&scroll);
+        assert_label_fits(&view, &fill("Available {}", &["2026.02.0"]));
+        for column in &compact_columns {
             assert!(
-                label.width() >= width,
-                "Library label {text:?} is too narrow"
-            );
-            assert!(
-                label.height() >= height,
-                "Library label {text:?} is too short"
+                !column.is_visible(),
+                "Expected the compact Library layout at {} px",
+                window.width()
             );
         }
         window.close();
+    }
+
+    fn assert_fits_horizontally(scroll: &gtk::ScrolledWindow) {
+        let adjustment = scroll.hadjustment();
+        assert!(
+            adjustment.upper() <= adjustment.page_size(),
+            "Library columns need {} px in a {} px viewport",
+            adjustment.upper(),
+            adjustment.page_size(),
+        );
+    }
+
+    fn present_and_wait_for_layout(window: &gtk::Window) {
+        window.present();
+        let Some(clock) = window.frame_clock() else {
+            panic!("Expected a frame clock for the Library window");
+        };
+        let main = glib::MainLoop::new(None, false);
+        let quit = main.clone();
+        let after_paint = clock.connect_after_paint(move |_| quit.quit());
+        main.run();
+        clock.disconnect(after_paint);
+    }
+
+    fn assert_label_fits(view: &gtk::ColumnView, text: &str) {
+        let Some(label) = find_label(view.upcast_ref(), text) else {
+            panic!("Missing Library label {text:?}");
+        };
+        let layout = label.layout();
+        let (width, height) = layout.pixel_size();
+        assert!(!layout.is_ellipsized(), "Ellipsized Library label {text:?}");
+        assert!(
+            label.width() >= width,
+            "Library label {text:?} is too narrow"
+        );
+        assert!(
+            label.height() >= height,
+            "Library label {text:?} is too short"
+        );
     }
 
     fn find_label(widget: &gtk::Widget, text: &str) -> Option<gtk::Label> {

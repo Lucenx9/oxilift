@@ -28,7 +28,7 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
             &fill("Available {}", &[next]),
             &["ox-label", "ox-library-available"],
         );
-        available.set_max_width_chars(16);
+        available.set_max_width_chars(24);
         available.set_ellipsize(gtk::pango::EllipsizeMode::Start);
         line.append(&available);
     }
