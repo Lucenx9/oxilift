@@ -198,6 +198,77 @@ async fn named_release_encodes_tag_and_falls_back_to_zsync_sha1() {
 }
 
 #[tokio::test]
+async fn obsidian_selects_the_x86_64_appimage_with_a_generic_pattern() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    app.arch = appimage::Arch::X86_64;
+    app.settings.update_source = Some("github|obsidianmd|obsidian-releases|*.AppImage".into());
+    const ARM: &str = "Obsidian-1.15.1-arm64.AppImage";
+    const X86: &str = "Obsidian-1.15.1.AppImage";
+    const X86_SHA256: &str = "515ff49bb263d08841069adc46002dae94562e5041fb7762b3a1dcb7be10a51a";
+    const LATEST: &str = "/repos/obsidianmd/obsidian-releases/releases/latest";
+    // https://github.com/obsidianmd/obsidian-releases/releases/tag/v1.15.1
+    server.json(
+        LATEST,
+        release(
+            "v1.15.1",
+            &[
+                server.asset(
+                    ARM,
+                    Some("2a0c0cae8329c708035c8aff905ba6bdec4153be300657cccb5a94ff0bbba898"),
+                ),
+                server.asset(X86, Some(X86_SHA256)),
+            ],
+        ),
+    );
+    let client = server.client();
+    let update = available(client.check(&app).await.unwrap());
+    assert_eq!(update.filename.as_deref(), Some(X86));
+
+    app.version = Some("1.15.1".into());
+    app.sha256 = X86_SHA256.into();
+    assert_eq!(client.check(&app).await.unwrap(), CheckOutcome::UpToDate);
+    assert_eq!(server.requests(), [LATEST, LATEST]);
+
+    app.arch = appimage::Arch::Aarch64;
+    let mut update = available(client.check(&app).await.unwrap());
+    assert_eq!(update.filename.as_deref(), Some(ARM));
+    app.arch = appimage::Arch::X86_64;
+    assert!(!update.still_applies(&app));
+    update.filename = None;
+    assert!(!update.still_applies(&app));
+}
+
+#[tokio::test]
+async fn github_zsync_refuses_a_release_with_only_foreign_appimages() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    app.arch = appimage::Arch::I686;
+    app.settings.update_source =
+        Some("gh-releases-zsync|someone|demo|latest|*.AppImage.zsync".into());
+    let latest = format!("{RELEASES}/latest");
+    server.json(
+        &latest,
+        release(
+            "v2",
+            &[
+                server.asset("Demo-x86_64.AppImage", None),
+                server.asset("Demo-x86_64.AppImage.zsync", None),
+                server.asset("Demo-arm64.AppImage", None),
+                server.asset("Demo-arm64.AppImage.zsync", None),
+            ],
+        ),
+    );
+    assert!(matches!(
+        server.client().check(&app).await,
+        Err(UpdateError::NoAsset(_))
+    ));
+    assert_eq!(server.requests(), [latest]);
+}
+
+#[tokio::test]
 async fn direct_release_selects_installed_architecture_for_named_tag() {
     let h = Harness::new();
     let server = Server::start().await;
@@ -209,6 +280,7 @@ async fn direct_release_selects_installed_architecture_for_named_tag() {
         release(
             "v2",
             &[
+                server.asset("Demo.AppImage", None),
                 server.asset("Demo-aarch64.AppImage", None),
                 server.asset("Demo-x86_64.AppImage", None),
             ],
