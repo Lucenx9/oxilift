@@ -378,7 +378,7 @@ fn header() -> (adw::HeaderBar, gtk::Label, CheckButton, gtk::Button) {
     let caption = ellipsized(&gettext("Update all"), &[]);
     caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
     content.append(&caption);
-    let count = label("0", &["ox-count"]);
+    let count = label("0", &["ox-badge"]);
     count.set_xalign(0.5);
     count.set_valign(gtk::Align::Center);
     content.append(&count);
