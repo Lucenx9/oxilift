@@ -4,14 +4,10 @@ use std::rc::Weak;
 
 use gtk::prelude::*;
 
-use super::{entry_of, Action, Emit, LibraryPage};
+use super::{entry_of, rows, Action, Emit, Filter, LibraryPage, Query};
 use crate::backend::{Entry, Status};
 use crate::i18n::{fill, gettext};
-use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
-
-const LAUNCH: &str = "library-launch";
-const DETAILS: &str = "library-details";
-const ADOPT: &str = "library-adopt";
+use crate::widgets::{self, ellipsized, hbox, label, vbox};
 
 /// The page's stack of content views and the widgets it updates later.
 pub(super) struct States {
@@ -25,7 +21,7 @@ pub(super) struct States {
     pub adopt_button: gtk::Button,
     pub loading_label: gtk::Label,
     pub error_label: gtk::Label,
-    pub no_results: gtk::Label,
+    pub no_results: NoResults,
 }
 
 pub(super) fn states(
@@ -39,7 +35,7 @@ pub(super) fn states(
     let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak.clone());
     let (loading, loading_label) = build_loading();
     let (error, error_label) = build_error(emit.clone());
-    let (no_results_box, no_results) = build_no_results(weak, emit.clone());
+    let no_results = NoResults::new(weak, emit.clone());
 
     let stack = gtk::Stack::new();
     stack.set_hhomogeneous(false);
@@ -50,7 +46,7 @@ pub(super) fn states(
     stack.add_named(&empty, Some("empty"));
     stack.add_named(&loading, Some("loading"));
     stack.add_named(&error, Some("error"));
-    stack.add_named(&no_results_box, Some("noresults"));
+    stack.add_named(&no_results.root, Some("noresults"));
     stack.set_visible_child_name("loading");
     States {
         stack,
@@ -72,8 +68,8 @@ impl States {
         let flags = gtk::ListScrollFlags::FOCUS;
         let name = previous.widget_name();
         let action = match name.as_str() {
-            LAUNCH => Some(0),
-            DETAILS | ADOPT => Some(1),
+            rows::LAUNCH => Some(0),
+            rows::DETAILS | rows::ADOPT => Some(1),
             _ => None,
         };
         if self.stack.visible_child_name().as_deref() == Some("grid") {
@@ -120,29 +116,95 @@ fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     scroll
 }
 
-fn build_no_results(weak: Weak<LibraryPage>, emit: Emit) -> (gtk::Box, gtk::Label) {
-    let text = widgets::wrapped("", &["ox-muted"]);
-    text.set_halign(gtk::Align::Center);
-    text.set_justify(gtk::Justification::Center);
-    text.set_max_width_chars(55);
-    text.set_lines(2);
-    text.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    let b = vbox(10);
-    b.set_margin_start(20);
-    b.set_margin_end(20);
-    b.set_valign(gtk::Align::Center);
-    b.append(&text);
-    let reset = gtk::Button::with_label(&gettext("Clear search and filters"));
-    reset.add_css_class("flat");
-    reset.set_halign(gtk::Align::Center);
-    reset.connect_clicked(move |_| {
-        if let Some(page) = weak.upgrade() {
-            page.reset_filters();
-            emit(Action::FiltersReset);
+pub(super) struct NoResults {
+    root: gtk::Box,
+    text: gtk::Label,
+    search: gtk::Button,
+    filter: gtk::Button,
+    location: gtk::Button,
+}
+
+impl NoResults {
+    fn new(weak: Weak<LibraryPage>, emit: Emit) -> Self {
+        let text = widgets::wrapped("", &["ox-muted"]);
+        text.set_halign(gtk::Align::Center);
+        text.set_justify(gtk::Justification::Center);
+        text.set_max_width_chars(55);
+        text.set_lines(2);
+        text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+
+        let search = reset_button(&gettext("Clear search"));
+        let page = weak.clone();
+        search.connect_clicked(move |_| {
+            if let Some(page) = page.upgrade() {
+                page.clear_search();
+            }
+        });
+        let filter = reset_button(&gettext("Show all statuses"));
+        filter.connect_clicked(move |_| {
+            if let Some(page) = weak.upgrade() {
+                page.focus_filter(Filter::All);
+            }
+        });
+        let location = reset_button(&gettext("Show all locations"));
+        super::chrome::connect_emit(&location, &emit, Action::ClearLocation);
+
+        let actions = gtk::FlowBox::new();
+        actions.set_selection_mode(gtk::SelectionMode::None);
+        actions.set_max_children_per_line(3);
+        actions.set_halign(gtk::Align::Center);
+        actions.set_column_spacing(6);
+        for button in [&search, &filter, &location] {
+            let child = gtk::FlowBoxChild::new();
+            child.set_focusable(false);
+            child.set_child(Some(button));
+            actions.append(&child);
         }
-    });
-    b.append(&reset);
-    (b, text)
+        let root = vbox(8);
+        root.set_margin_start(20);
+        root.set_margin_end(20);
+        root.set_valign(gtk::Align::Center);
+        root.append(&text);
+        root.append(&actions);
+        Self {
+            root,
+            text,
+            search,
+            filter,
+            location,
+        }
+    }
+
+    pub fn show(&self, query: &Query) {
+        let search = &query.text.borrow().entered;
+        let filter = query.filter.get();
+        let has_search = !search.is_empty();
+        let has_status = filter != Filter::All;
+        let has_location = query.location.borrow().is_some();
+        let text = if !has_search {
+            gettext(filter.empty_message())
+        } else if has_status || has_location {
+            fill("No results for “{}” with the current filters.", &[search])
+        } else {
+            fill("No apps match “{}”.", &[search])
+        };
+        self.text.set_text(&text);
+        for (button, visible) in [
+            (&self.search, has_search),
+            (&self.filter, has_status),
+            (&self.location, has_location),
+        ] {
+            if let Some(child) = button.parent() {
+                child.set_visible(visible);
+            }
+        }
+    }
+}
+
+fn reset_button(title: &str) -> gtk::Button {
+    let button = gtk::Button::with_label(title);
+    button.add_css_class("flat");
+    button
 }
 
 fn column(
@@ -189,26 +251,24 @@ fn build_column_view(
     view.set_reorderable(false);
     view.update_property(&[gtk::accessible::Property::Label(&gettext("AppImages"))]);
 
-    let version = column(&gettext("Version"), Some(scaled(100)), |e| {
-        ellipsized(e.version.as_deref().unwrap_or("—"), &["ox-mono"]).upcast()
+    let version = column(&gettext("Version"), Some(scaled(125)), |entry| {
+        rows::version(entry, false).upcast()
     });
     let version_column = version.clone();
     let name = column(&gettext("Name"), None, move |entry| {
         app_identity_cell(entry, &version_column)
     });
-    let size = column(&gettext("Size"), Some(scaled(84)), |e| {
-        label(&widgets::human_size(e.size), &["ox-mono", "ox-muted"]).upcast()
-    });
-    let source = column(&gettext("Source"), Some(scaled(88)), |e| {
-        ellipsized(&widgets::source_label(e.source), &["ox-muted", "ox-label"]).upcast()
-    });
-    let status = column(&gettext("Status"), None, widgets::status_chip);
-    status.set_expand(false);
-    let last = column(&gettext("Last used"), Some(scaled(84)), |e| {
+    let source = column(
+        &gettext("Source and size"),
+        Some(scaled(137)),
+        source_and_size,
+    );
+    let status = column(&gettext("Status"), Some(scaled(128)), rows::status);
+    let last = column(&gettext("Last used"), Some(scaled(79)), |e| {
         let text = if e.running {
             gettext("Running")
         } else if e.status == Status::Unmanaged {
-            // Oxilift doesn't launch these, so it can't know.
+            // Oxilift doesn't track the last launch for unmanaged apps.
             "—".to_owned()
         } else {
             widgets::relative_time(e.last_used, widgets::now())
@@ -216,15 +276,14 @@ fn build_column_view(
         ellipsized(&text, &["ox-subtle", "ox-label"]).upcast()
     });
     let launch_emit = emit.clone();
-    let launch = column("", Some(34), move |e| {
-        launch_button(e, &launch_emit).upcast()
+    let launch = column(&gettext("Actions"), Some(scaled(79)), move |entry| {
+        rows::launch(entry, &launch_emit)
     });
     let inspect_emit = emit.clone();
-    let inspect = column("", None, move |e| inspect_button(e, &inspect_emit).upcast());
-    inspect.set_expand(false);
-    for c in [
-        &name, &version, &size, &source, &status, &last, &launch, &inspect,
-    ] {
+    let inspect = column("", Some(scaled(76)), move |entry| {
+        rows::inspect(entry, &inspect_emit)
+    });
+    for c in [&name, &version, &source, &status, &last, &launch, &inspect] {
         view.append_column(c);
     }
     let sel = selection.clone();
@@ -233,74 +292,43 @@ fn build_column_view(
             emit(Action::Launch(e));
         }
     });
-    (view, vec![size, source, last], version, [launch, inspect])
+    (view, vec![source, last], version, [launch, inspect])
+}
+
+fn source_and_size(entry: &Entry) -> gtk::Widget {
+    ellipsized(
+        &format!(
+            "{} · {}",
+            widgets::source_label(entry.source),
+            widgets::human_size(entry.size)
+        ),
+        &["ox-muted", "ox-label"],
+    )
+    .upcast()
+}
+
+fn app_name(entry: &Entry) -> gtk::Label {
+    let name = ellipsized(&entry.name, &["ox-app-name"]);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    name.set_tooltip_text(Some(&crate::paths_display(&entry.path)));
+    name
 }
 
 fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> gtk::Widget {
-    let row = hbox(12);
+    let row = hbox(10);
     row.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 28));
     let text = vbox(0);
     text.set_valign(gtk::Align::Center);
-    text.append(&ellipsized(&entry.name, &["ox-app-name"]));
-    let secondary = hbox(8);
-    if let Some(version) = &entry.version {
-        let inline = ellipsized(version, &["ox-mono-small", "ox-muted"]);
-        inline.set_max_width_chars(14);
-        version_column
-            .bind_property("visible", &inline, "visible")
-            .invert_boolean()
-            .sync_create()
-            .build();
-        secondary.append(&inline);
-    }
-    let full_path = crate::paths_display(&entry.path);
-    let filename = entry
-        .path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(&full_path);
-    let path = ellipsized(filename, &["ox-mono-small", "ox-subtle"]);
-    path.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    path.set_tooltip_text(Some(&full_path));
-    secondary.append(&path);
-    text.append(&secondary);
+    text.append(&app_name(entry));
+    let version = rows::version(entry, true);
+    version_column
+        .bind_property("visible", &version, "visible")
+        .invert_boolean()
+        .sync_create()
+        .build();
+    text.append(&version);
     row.append(&text);
     row.upcast()
-}
-
-fn launch_button(e: &Entry, emit: &Emit) -> gtk::Button {
-    let launch = icon_button(
-        "media-playback-start-symbolic",
-        &fill("Launch {}", &[&e.name]),
-    );
-    let entry = e.clone();
-    let em = emit.clone();
-    launch.connect_clicked(move |_| em(Action::Launch(entry.clone())));
-    launch.set_sensitive(!e.missing);
-    launch.set_widget_name(LAUNCH);
-    launch
-}
-
-fn inspect_button(e: &Entry, emit: &Emit) -> gtk::Button {
-    let emit = emit.clone();
-    if e.record.is_some() {
-        let details = icon_button("go-next-symbolic", &fill("Details for {}", &[&e.name]));
-        let entry = e.clone();
-        details.connect_clicked(move |_| emit(Action::Details(entry.clone())));
-        details.set_widget_name(DETAILS);
-        details
-    } else {
-        let adopt = gtk::Button::with_label(&gettext("Adopt"));
-        adopt.add_css_class("ox-small");
-        adopt.set_valign(gtk::Align::Center);
-        let description = fill("Adopt {}", &[&e.name]);
-        adopt.set_tooltip_text(Some(&description));
-        adopt.update_property(&[gtk::accessible::Property::Label(&description)]);
-        let path = e.path.clone();
-        adopt.connect_clicked(move |_| emit(Action::Adopt(vec![path.clone()])));
-        adopt.set_widget_name(ADOPT);
-        adopt
-    }
 }
 
 /// Tabbing to a row's buttons selects the row, so Delete and a reload act
@@ -354,41 +382,33 @@ fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
         }
     });
     grid.add_css_class("ox-grid");
-    grid.set_max_columns(4);
+    grid.set_max_columns(3);
     grid.set_min_columns(2);
     grid.update_property(&[gtk::accessible::Property::Label(&gettext("AppImages"))]);
     grid
 }
 
-fn grid_card(e: &Entry, emit: Emit) -> gtk::Widget {
-    let card = vbox(12);
+fn grid_card(entry: &Entry, emit: Emit) -> gtk::Widget {
+    let card = vbox(8);
     card.add_css_class("ox-card");
-    let top = hbox(8);
-    let tile = widgets::app_tile(&e.name, e.icon.as_deref(), 40);
-    top.append(&tile);
+
+    let identity = hbox(10);
+    identity.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 40));
+    let title = vbox(2);
+    title.set_valign(gtk::Align::Center);
+    title.append(&app_name(entry));
+    title.append(&source_and_size(entry));
+    identity.append(&title);
+    card.append(&identity);
+    card.append(&rows::version(entry, false));
+    card.append(&rows::status(entry));
+
     let actions = hbox(4);
-    actions.set_halign(gtk::Align::End);
-    actions.set_valign(gtk::Align::Center);
-    actions.set_hexpand(true);
-    actions.append(&launch_button(e, &emit));
-    actions.append(&inspect_button(e, &emit));
-    top.append(&actions);
-    card.append(&top);
-    let text = vbox(2);
-    text.add_css_class("ox-card-text");
-    text.append(&ellipsized(&e.name, &["ox-app-name"]));
-    let meta = hbox(6);
-    let style = &["ox-mono-small", "ox-subtle"];
-    let version = ellipsized(e.version.as_deref().unwrap_or("—"), style);
-    version.set_max_width_chars(18);
-    meta.append(&version);
-    meta.append(&label("·", style));
-    meta.append(&label(&widgets::human_size(e.size), style));
-    text.append(&meta);
-    card.append(&text);
-    let status = widgets::status_chip(e);
-    status.set_size_request(-1, 22);
-    card.append(&status);
+    actions.set_vexpand(true);
+    actions.set_valign(gtk::Align::End);
+    actions.append(&rows::launch(entry, &emit));
+    actions.append(&rows::inspect(entry, &emit));
+    card.append(&actions);
     card.upcast()
 }
 

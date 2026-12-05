@@ -82,10 +82,22 @@ def search_text(search, atspi):
     return atspi.Text.get_text(search, 0, atspi.Text.get_character_count(search))
 
 
+def library_search(desktop, atspi):
+    def visible_entry():
+        fields = [
+            item for item in accessibles(desktop)
+            if item.get_name() == "Search apps"
+            and item.get_state_set().contains(atspi.StateType.SHOWING)
+        ]
+        if len(fields) == 1:
+            return fields[0]
+
+    return wait_for(visible_entry, "one visible Library search field before using a shortcut")
+
+
 def check_library_search(window, desktop, atspi, query):
+    search = library_search(desktop, atspi)
     subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
-    wait_for(lambda: "Search apps" in accessible_names(desktop), "the Library search field")
-    search = next(item for item in accessibles(desktop) if item.get_name() == "Search apps")
     status = next(item for item in accessibles(desktop) if item.get_name() == "Not checked yet")
     wait_for(lambda: has_focus(search, atspi), "Ctrl+K to focus the Library search")
     subprocess.run(["xdotool", "key", "ctrl+a", "type", query], check=True)
@@ -249,13 +261,25 @@ def launch_native(handler):
         timeout=15,
     ).splitlines()[0]
     desktop = Atspi.get_desktop(0)
-    # Start narrow so Ctrl+K opens the closed compact search bar.
-    resize_window(window, 800, 700)
+    resize_window(window, 640, 480)
     subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
-    wait_for(lambda: "Search (Ctrl+K)" in accessible_names(desktop), "the compact search button")
     check_library_search(window, desktop, Atspi, "compact")
+    subprocess.run(["xdotool", "key", "ctrl+f"], check=True)
+    search = library_search(desktop, Atspi)
+    wait_for(lambda: has_focus(search, Atspi), "Ctrl+F to focus the compact Library search")
     resize_window(window, 1920, 1034)
-    wait_for(lambda: "Search apps" in accessible_names(desktop), "the Library header")
+    wait_for(
+        lambda: search.get_extents(Atspi.CoordType.WINDOW).width > 640
+        and has_focus(search, Atspi),
+        "the same focused Library search in the wide layout",
+    )
+    subprocess.run(["xdotool", "key", "End", "type", "x"], check=True)
+    wait_for(
+        lambda: search_text(search, Atspi) == "compactx",
+        "the same Library search receiving input after widening",
+    )
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(lambda: not search_text(search, Atspi), "Escape to clear the Library search")
     check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
     check_return_to_library(desktop, Atspi)

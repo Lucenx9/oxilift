@@ -74,7 +74,7 @@ entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 .ox-search-box { background: @ox_surface; border: 1px solid @ox_border_strong; border-radius: 8px; padding-right: 7px; }
 .ox-search-box:dir(rtl) { padding-right: 0; padding-left: 7px; }
 .ox-search-box:focus-within { outline: 2px solid @ox_accent_text; outline-offset: -1px; }
-.ox-search-box > .ox-search { min-width: 128px; background: none; box-shadow: none; outline: none; }
+.ox-search-box > .ox-search { min-width: 112px; min-height: 34px; background: none; box-shadow: none; outline: none; }
 .ox-kbd {
   font-family: monospace; font-size: 0.75rem; color: @ox_text_subtle;
   border: 1px solid @ox_border_strong; border-radius: 4px; padding: 0 5px;
@@ -97,7 +97,7 @@ entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 .ox-segmented .ox-count { font-family: monospace; font-size: 0.825rem; color: @ox_text_subtle; }
 .ox-segmented > button:checked .ox-count { color: inherit; }
 menubutton.ox-sort > button {
-  min-height: 28px; font-size: 0.9rem; color: @ox_text_muted; padding: 0 10px;
+  min-height: 34px; font-size: 0.9rem; color: @ox_text_muted; padding: 0 9px;
   background: transparent; border: 1px solid @ox_border; box-shadow: none;
 }
 menubutton.ox-sort > button:hover { background: alpha(@ox_text, 0.04); }
@@ -110,8 +110,24 @@ menubutton.ox-sort > button:hover { background: alpha(@ox_text, 0.04); }
 .ox-banner button { min-height: 24px; padding: 0 10px; font-size: 0.9rem; }
 .ox-banner.update { background: @ox_accent_subtle; border-color: transparent; color: @ox_accent_text; }
 
-/* ---- Library list ---- */
-columnview.ox-library { margin: 0 20px; background: transparent; }
+/* ---- Library ---- */
+.ox-library-toolbar { padding: 10px 16px 0; }
+.ox-library-toolbar .ox-segmented > button { min-height: 30px; padding: 0 8px; }
+.ox-library-toolbar .ox-segmented > button.image-button { min-width: 30px; padding: 0; }
+.ox-library-filters { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; }
+.ox-library-summary { min-height: 34px; border-bottom: 1px solid @ox_border; font-size: 0.9rem; }
+button.ox-library-check { min-height: 32px; padding: 0 9px; }
+button.ox-library-action { min-height: 40px; padding: 0 5px; font-size: 0.9rem; color: @ox_text_muted; }
+button.ox-library-action:hover { color: @ox_text; }
+button.ox-library-found { min-height: 32px; padding: 0 5px; font-size: 0.9rem; }
+button.ox-library-found, button.ox-library-import, .ox-library-available {
+  color: @ox_accent_text; font-weight: 600;
+}
+button.ox-library-action:focus-visible, button.ox-library-found:focus-visible { outline: 2px solid @ox_accent_text; outline-offset: -2px; }
+.ox-library-integrated { color: @ox_success; -gtk-icon-size: 13px; }
+.ox-library-missing { color: @ox_danger; font-weight: 600; }
+
+columnview.ox-library { margin: 0 16px; background: transparent; }
 columnview.ox-library > listview { background: transparent; }
 columnview.ox-library > header { background: transparent; border-bottom: 1px solid @ox_border; box-shadow: none; }
 columnview.ox-library > header > button {
@@ -120,7 +136,7 @@ columnview.ox-library > header > button {
 }
 columnview.ox-library > header label { font-size: 0.9rem; font-weight: 600; color: @ox_text_muted; opacity: 1; }
 columnview.ox-library > listview > row {
-  min-height: 44px; border-radius: 0; padding: 0;
+  min-height: 46px; border-radius: 0; padding: 0;
 }
 columnview.ox-library > listview > row + row { box-shadow: inset 0 1px alpha(@ox_text, 0.055); }
 columnview.ox-library > listview > row:hover { background: alpha(@ox_text, 0.03); }
@@ -142,14 +158,11 @@ gridview.ox-grid > child:selected .ox-card { border-color: @ox_border_strong; ba
 
 /* Status chips: never color-only — always text and/or icon */
 .ox-chip { border-radius: 11px; padding: 0 8px; min-height: 22px; font-size: 0.825rem; font-weight: 500; }
-.ox-chip.update { background: @ox_accent_subtle; color: @ox_accent_text; }
 .ox-chip.unmanaged, .ox-chip.unknown { border: 1px dashed @ox_border_strong; color: @ox_text_muted; }
 .ox-chip.unavailable { background: @ox_warning_subtle; color: @ox_warning; }
 .ox-chip.failed { background: @ox_danger_subtle; color: @ox_danger; }
 .ox-chip.verified { background: @ox_success_subtle; color: @ox_success; }
 .ox-chip.neutral { background: @ox_surface_raised; color: @ox_text_muted; }
-.ox-integrated { font-size: 0.9rem; color: @ox_text_muted; }
-.ox-integrated .ox-dot { min-width: 6px; min-height: 6px; border-radius: 3px; background: @ox_success; }
 
 /* Footer status bar */
 .ox-statusbar { min-height: 30px; padding: 0 20px; border-top: 1px solid @ox_border; font-size: 0.825rem; color: @ox_text_subtle; }
