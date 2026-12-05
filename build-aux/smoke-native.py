@@ -114,28 +114,65 @@ def check_settings_search(window, desktop, atspi):
         lambda: "Export report…" in accessible_names(desktop),
         "Escape to clear the search and restore the active category",
     )
+    subprocess.run(["xdotool", "type", "metered"], check=True)
+    wait_for(
+        lambda: "Skip on metered connections" in accessible_names(desktop),
+        "typing to restart the Settings search after focus was cleared",
+    )
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(lambda: "Export report…" in accessible_names(desktop), "the category after type-to-search")
 
 
 def resize_window(window, width, height):
     subprocess.run(["xdotool", "windowsize", "--sync", window, str(width), str(height)], check=True)
 
 
-def check_settings_navigation(window, desktop, atspi):
-    def select_section(name):
-        row = wait_for(
-            lambda: next((item for item in accessibles(desktop) if item.get_name() == name), None),
-            f"the Settings category {name}",
-        )
-        click_accessible(window, row, atspi)
+def click_named(window, desktop, atspi, name):
+    item = wait_for(
+        lambda: next((item for item in accessibles(desktop) if item.get_name() == name), None),
+        f"the {name} control",
+    )
+    click_accessible(window, item, atspi)
 
+
+def check_settings_license(window, desktop, atspi):
+    click_named(window, desktop, atspi, "Legal")
+    button = wait_for(
+        lambda: next(
+            (item for item in accessibles(desktop)
+             if item.get_name() == "View license" and item.get_role() == atspi.Role.PUSH_BUTTON),
+            None,
+        ),
+        "the View license button",
+    )
+    if not button.get_action_iface().do_action(0):
+        raise RuntimeError("Could not activate the license button")
+    wait_for(
+        lambda: "Oxilift license" in accessible_names(desktop, atspi.Role.TEXT),
+        "the license reader",
+    )
+    subprocess.run(["xdotool", "key", "alt+Left", "type", "metered"], check=True)
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(
+        lambda: "Oxilift license" not in accessible_names(desktop, atspi.Role.TEXT),
+        "Escape to close the license reader",
+    )
+    wait_for(
+        lambda: "View license" in accessible_names(desktop, atspi.Role.PUSH_BUTTON),
+        "the same Settings category after the license dialog closes",
+    )
+
+
+def check_settings_navigation(window, desktop, atspi):
     resize_window(window, 1920, 1034)
     subprocess.run(["xdotool", "key", "ctrl+comma"], check=True)
     wait_for(lambda: "Default folder" in accessible_names(desktop), "the Storage category")
-    select_section("Updates")
+    click_named(window, desktop, atspi, "Updates")
     wait_for(lambda: "Check automatically" in accessible_names(desktop), "the Updates category")
     if "Default folder" in accessible_names(desktop):
         raise RuntimeError("The inactive Settings category is still accessible")
-    select_section("Advanced & diagnostics")
+    check_settings_license(window, desktop, atspi)
+    click_named(window, desktop, atspi, "Advanced & diagnostics")
     wait_for(
         lambda: "Export report…" in accessible_names(desktop, atspi.Role.PUSH_BUTTON),
         "the Settings export button's accessible name",
@@ -143,18 +180,30 @@ def check_settings_navigation(window, desktop, atspi):
     check_settings_search(window, desktop, atspi)
 
     resize_window(window, 640, 480)
-    back = wait_for(
-        lambda: next((item for item in accessibles(desktop) if item.get_name() == "All categories"), None),
-        "the compact All categories button",
-    )
-    click_accessible(window, back, atspi)
+    click_named(window, desktop, atspi, "All categories")
     wait_for(lambda: "Export report…" not in accessible_names(desktop), "the compact category list")
-    select_section("Appearance")
+    resize_window(window, 1920, 1034)
+    wait_for(lambda: "Export report…" in accessible_names(desktop), "the category in the wide layout")
+    resize_window(window, 640, 480)
+    click_named(window, desktop, atspi, "All categories")
+    wait_for(lambda: "Export report…" not in accessible_names(desktop), "the category list after resizing")
+    click_named(window, desktop, atspi, "Appearance")
     wait_for(lambda: "Density" in accessible_names(desktop), "the compact Appearance category")
     resize_window(window, 1920, 1034)
     wait_for(lambda: "All categories" not in accessible_names(desktop), "the wide Settings layout")
     if "Density" not in accessible_names(desktop):
         raise RuntimeError("Resizing lost the active Settings category")
+
+
+def check_return_to_library(desktop, atspi):
+    subprocess.run(["xdotool", "key", "Escape", "ctrl+k"], check=True)
+    search = wait_for(
+        lambda: next((item for item in accessibles(desktop) if item.get_name() == "Search apps"), None),
+        "the Library search field after leaving Settings",
+    )
+    wait_for(lambda: has_focus(search, atspi), "the Library search to regain keyboard input")
+    subprocess.run(["xdotool", "key", "ctrl+a", "type", "after settings"], check=True)
+    wait_for(lambda: search_text(search, atspi) == "after settings", "typing in the Library search")
 
 
 def launch_native(handler):
@@ -180,6 +229,7 @@ def launch_native(handler):
     wait_for(lambda: "Search apps" in accessible_names(desktop), "the Library header")
     check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
+    check_return_to_library(desktop, Atspi)
     subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
     bus = Gio.DBusProxy.new_for_bus_sync(
         Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,

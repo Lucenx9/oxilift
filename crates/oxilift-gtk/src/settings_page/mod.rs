@@ -162,8 +162,6 @@ impl SettingsPage {
         root.add_css_class("ox-content");
         root.add_top_bar(&header(&categories_back, &search));
         root.set_content(Some(&split));
-        search.set_key_capture_widget(Some(&root));
-
         let page = Rc::new(Self {
             root,
             split,
@@ -179,6 +177,7 @@ impl SettingsPage {
             search,
         });
         page.connect(&emit);
+        page.connect_search_capture(window);
         page.connect_back_keys(window, emit);
         page.filter();
         page
@@ -247,7 +246,15 @@ impl SettingsPage {
                 }
             }
         };
-        self.split.connect_collapsed_notify(sync_back.clone());
+        self.split.connect_collapsed_notify({
+            let sync_back = sync_back.clone();
+            move |split| {
+                if !split.is_collapsed() {
+                    split.set_show_content(true);
+                }
+                sync_back(split);
+            }
+        });
         self.split.connect_show_content_notify(sync_back);
         self.nav.connect_row_activated({
             let weak = Rc::downgrade(self);
@@ -260,15 +267,11 @@ impl SettingsPage {
         self.search.connect_search_started(|entry| {
             entry.grab_focus();
         });
-        self.search.connect_search_changed({
+        self.search.connect_changed({
             let weak = Rc::downgrade(self);
             move |_| {
                 if let Some(page) = weak.upgrade() {
-                    page.filter();
-                    page.scroll_to_top();
-                    if !page.search.text().trim().is_empty() {
-                        page.split.set_show_content(true);
-                    }
+                    page.update_preferences();
                 }
             }
         });
@@ -283,10 +286,44 @@ impl SettingsPage {
         });
     }
 
+    fn connect_search_capture(&self, window: &adw::ApplicationWindow) {
+        let sync = {
+            let window = window.downgrade();
+            let search = self.search.downgrade();
+            let root = self.root.downgrade();
+            move || {
+                let (Some(window), Some(search), Some(root)) =
+                    (window.upgrade(), search.upgrade(), root.upgrade())
+                else {
+                    return;
+                };
+                let capture = root.is_mapped() && window.visible_dialog().is_none();
+                search.set_key_capture_widget(capture.then_some(&window));
+            }
+        };
+        // A click outside the search entry can leave the window without focus.
+        self.root.connect_map({
+            let sync = sync.clone();
+            move |_| sync()
+        });
+        self.root.connect_unmap({
+            let sync = sync.clone();
+            move |_| sync()
+        });
+        window.connect_visible_dialog_notify(move |_| sync());
+    }
+
     fn connect_back_keys(self: &Rc<Self>, window: &adw::ApplicationWindow, emit: Emit) {
         let keys = gtk::EventControllerKey::new();
         let weak = Rc::downgrade(self);
+        let window_ref = window.downgrade();
         keys.connect_key_pressed(move |keys, key, _, state| {
+            if window_ref
+                .upgrade()
+                .is_some_and(|window| window.visible_dialog().is_some())
+            {
+                return glib::Propagation::Proceed;
+            }
             let typing = keys.widget().is_some_and(|w| widgets::typing(&w));
             let back = (key == gdk::Key::Escape && !typing)
                 || (key == gdk::Key::Left && state.contains(gdk::ModifierType::ALT_MASK));
@@ -297,7 +334,6 @@ impl SettingsPage {
             }
             glib::Propagation::Proceed
         });
-        // A click outside the search entry can leave the window without focus.
         window.add_controller(keys);
     }
 
@@ -340,9 +376,24 @@ impl SettingsPage {
         scroll.set_value(scroll.lower());
     }
 
-    fn show_categories(&self) {
-        self.search.set_text("");
+    fn update_preferences(&self) {
         self.filter();
+        self.scroll_to_top();
+        if !self.search.text().trim().is_empty() {
+            self.split.set_show_content(true);
+        }
+    }
+
+    fn clear_search(&self) {
+        if self.search.text().is_empty() {
+            self.update_preferences();
+        } else {
+            self.search.set_text("");
+        }
+    }
+
+    fn show_categories(&self) {
+        self.clear_search();
         self.split.set_show_content(false);
         if let Some(row) = self.nav.row_at_index(self.active.get() as i32) {
             row.grab_focus();
@@ -352,8 +403,6 @@ impl SettingsPage {
     fn go_back(&self, emit: &Emit) {
         if !self.search.text().is_empty() {
             self.search.set_text("");
-            self.filter();
-            self.scroll_to_top();
         } else if self.split.is_collapsed() && self.split.shows_content() {
             self.show_categories();
         } else {
@@ -373,9 +422,7 @@ impl SettingsPage {
 
     fn reveal(&self, index: usize) {
         self.active.set(index);
-        self.search.set_text("");
-        self.filter();
-        self.scroll_to_top();
+        self.clear_search();
         self.split.set_show_content(true);
     }
 }
@@ -411,7 +458,7 @@ fn sidebar(nav: &gtk::ListBox, exit: &gtk::Button) -> gtk::Box {
     let head = hbox(0);
     head.add_css_class("ox-sidebar-head");
     head.append(exit);
-    side.append(&head);
+    side.append(&clamp(&head));
 
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -435,6 +482,7 @@ fn section_navigation(sections: &[Section]) -> gtk::ListBox {
         let content = hbox(10);
         let icon = gtk::Image::from_icon_name(section.icon);
         icon.set_pixel_size(16);
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
         content.append(&icon);
         content.append(&widgets::wrapped(&section.title, &[]));
         row.set_child(Some(&content));
@@ -447,8 +495,10 @@ fn section_navigation(sections: &[Section]) -> gtk::ListBox {
 }
 
 fn about() -> gtk::Box {
-    let foot = vbox(2);
+    let foot = vbox(0);
     foot.add_css_class("ox-settings-about");
+    let content = vbox(2);
+    content.add_css_class("ox-settings-about-content");
     let name = hbox(8);
     let mark = gtk::Image::from_icon_name(crate::APP_ID);
     mark.set_pixel_size(16);
@@ -458,10 +508,11 @@ fn about() -> gtk::Box {
         env!("CARGO_PKG_VERSION"),
         &["ox-mono-small", "ox-subtle"],
     ));
-    foot.append(&name);
+    content.append(&name);
     let line = label(&system::toolkit_line(), &["ox-subtle", "ox-label"]);
     line.set_wrap(true);
-    foot.append(&line);
+    content.append(&line);
+    foot.append(&clamp(&content));
     foot
 }
 
