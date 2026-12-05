@@ -65,6 +65,7 @@ pub(super) fn header(emit: &Emit) -> Header {
 
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some(&gettext("Search apps")));
+    search.connect_stop_search(|search| search.set_text(""));
     search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
     search.add_css_class("ox-search");
     search.set_width_chars(10);
