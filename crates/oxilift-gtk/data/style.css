@@ -184,8 +184,8 @@ button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus
 .ox-meta .ox-dot { min-width: 6px; min-height: 6px; border-radius: 3px; }
 button.ox-outline { background: @ox_surface_raised; border: 1px solid @ox_border_strong; padding: 0 14px; min-height: 28px; font-weight: 500; }
 button.ox-outline:hover { background: alpha(@ox_text, 0.08); }
-.ox-hero button.suggested-action { min-height: 32px; padding: 0 14px; }
-menubutton.ox-more > button { min-width: 32px; min-height: 32px; padding: 0; border: 1px solid @ox_border; background: transparent; }
+.ox-hero button.suggested-action { min-height: 30px; padding: 0 14px; }
+menubutton.ox-more > button { min-width: 28px; min-height: 28px; padding: 0; border: 1px solid @ox_border; background: transparent; }
 .ox-tabs { padding: 0 24px; border-bottom: 1px solid @ox_border; }
 .ox-tabs > button {
   background: none; border: none; border-radius: 0; box-shadow: none;

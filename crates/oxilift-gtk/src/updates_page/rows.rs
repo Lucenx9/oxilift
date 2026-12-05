@@ -98,12 +98,12 @@ pub(super) fn available(
 ) -> (gtk::Box, Live) {
     let row = row_box();
     let top = hbox(10);
-    top.append(&lead(entry, &versions(pending, entry)));
+    let subtitle = vbox(2);
+    subtitle.append(&versions(pending, entry));
     if let Some(a) = &pending.available {
-        let source = ellipsized(&a.source_label, &["ox-muted", "ox-label"]);
-        source.set_max_width_chars(32);
-        top.append(&source);
+        subtitle.append(&ellipsized(&a.source_label, &["ox-muted", "ox-label"]));
     }
+    top.append(&lead(entry, &subtitle.upcast()));
     let id = entry.id().unwrap_or_default().to_owned();
     for w in controls(&id, pending, center) {
         w.set_valign(gtk::Align::Center);

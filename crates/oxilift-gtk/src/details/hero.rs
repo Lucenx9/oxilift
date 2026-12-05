@@ -144,11 +144,13 @@ fn more_menu(ctx: &Ctx) -> gtk::Widget {
     let group = gio::SimpleActionGroup::new();
     let path = ctx.record.path.clone();
     let w = button.downgrade();
+    let emit = ctx.emit.clone();
     add_action(&group, "reveal", move || {
         if let Some(w) = w.upgrade() {
-            reveal(&w, &path);
+            reveal(&w, &path, emit.clone());
         }
-    });
+    })
+    .set_enabled(!ctx.entry.missing);
     let path = ctx.record.path.display().to_string();
     let (w, emit) = (button.downgrade(), ctx.emit.clone());
     add_action(&group, "copy-path", move || {
@@ -165,8 +167,13 @@ fn more_menu(ctx: &Ctx) -> gtk::Widget {
     button.upcast()
 }
 
-fn add_action(group: &gio::SimpleActionGroup, name: &str, f: impl Fn() + 'static) {
+fn add_action(
+    group: &gio::SimpleActionGroup,
+    name: &str,
+    f: impl Fn() + 'static,
+) -> gio::SimpleAction {
     let action = gio::SimpleAction::new(name, None::<&glib::VariantTy>);
     action.connect_activate(move |_, _| f());
     group.add_action(&action);
+    action
 }

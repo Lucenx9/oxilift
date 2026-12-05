@@ -1,9 +1,11 @@
 //! Launch options editor: arguments and environment, used by the menu
 //! entry and by Launch in Oxilift.
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gtk::glib;
 use oxilift_core::library::LaunchOptions;
 
 use super::launch::{format_env, join_args, parse_args, parse_env};
@@ -66,34 +68,58 @@ pub(super) fn editor(ctx: &Ctx) -> gtk::Widget {
     buttons.append(&save);
     body.append(&buttons);
 
-    let form = Form { args, env, error };
-    let dirty = track_changes(&form, opts, &revert, &save);
-    let (f, original) = (form.clone(), opts.clone());
-    revert.connect_clicked(move |_| f.reset(&original));
+    let form = Form {
+        args,
+        env,
+        error,
+        draft: Rc::new(Draft {
+            saved: RefCell::new(format_options(opts)),
+            saving: Cell::new(false),
+        }),
+    };
+    let dirty = track_changes(&form, &revert, &save);
+    let f = form.clone();
+    revert.connect_clicked(move |_| {
+        let saved = f.draft.saved.borrow().clone();
+        f.reset(&saved);
+    });
     connect_save(ctx, &save, form, dirty);
     card.upcast()
 }
 
 /// Revert and Save act only on a change; returns the check, rerun after a
 /// save attempt.
-fn track_changes(
-    form: &Form,
-    original: &LaunchOptions,
-    revert: &gtk::Button,
-    save: &gtk::Button,
-) -> Rc<dyn Fn()> {
-    let (args0, env0) = (join_args(&original.args), format_env(&original.env));
-    let (f, revert, save) = (form.clone(), revert.clone(), save.clone());
-    let check: Rc<dyn Fn()> = Rc::new(move || {
-        let dirty = f.args.text() != args0 || f.env_text() != env0;
-        revert.set_sensitive(dirty);
-        save.set_sensitive(dirty);
-    });
+fn track_changes(form: &Form, revert: &gtk::Button, save: &gtk::Button) -> Rc<dyn Fn()> {
+    let draft = form.draft.clone();
+    let check: Rc<dyn Fn()> = Rc::new(glib::clone!(
+        #[weak(rename_to = args)]
+        form.args,
+        #[weak(rename_to = env)]
+        form.env,
+        #[weak]
+        revert,
+        #[weak]
+        save,
+        move || {
+            let dirty = !draft.saving.get() && text(&args, &env) != *draft.saved.borrow();
+            revert.set_sensitive(dirty);
+            save.set_sensitive(dirty);
+        }
+    ));
     check();
-    let c = check.clone();
-    form.args.connect_changed(move |_| c());
-    let c = check.clone();
-    form.env.buffer().connect_changed(move |_| c());
+    let edited = Rc::new(glib::clone!(
+        #[weak(rename_to = error)]
+        form.error,
+        #[strong]
+        check,
+        move || {
+            error.set_visible(false);
+            check();
+        }
+    ));
+    let on_edit = edited.clone();
+    form.args.connect_changed(move |_| on_edit());
+    form.env.buffer().connect_changed(move |_| edited());
     check
 }
 
@@ -103,29 +129,27 @@ struct Form {
     args: gtk::Entry,
     env: gtk::TextView,
     error: gtk::Label,
+    draft: Rc<Draft>,
+}
+
+struct Draft {
+    saved: RefCell<(String, String)>,
+    saving: Cell<bool>,
 }
 
 impl Form {
-    fn reset(&self, opts: &LaunchOptions) {
-        self.args.set_text(&join_args(&opts.args));
-        self.env.buffer().set_text(&format_env(&opts.env));
+    fn reset(&self, (args, env): &(String, String)) {
+        self.args.set_text(args);
+        self.env.buffer().set_text(env);
         self.error.set_visible(false);
     }
 
-    fn env_text(&self) -> String {
-        let buffer = self.env.buffer();
-        buffer
-            .text(&buffer.start_iter(), &buffer.end_iter(), false)
-            .into()
-    }
-
     /// Parsed arguments and environment, or the first problem (shown).
-    fn values(&self) -> Option<LaunchOptions> {
-        let text = self.env_text();
-        let parsed = parse_args(&self.args.text()).and_then(|args| {
+    fn values(&self, (args, env): &(String, String)) -> Option<LaunchOptions> {
+        let parsed = parse_args(args).and_then(|args| {
             Ok(LaunchOptions {
                 args,
-                env: parse_env(&text)?,
+                env: parse_env(env)?,
             })
         });
         self.error.set_visible(parsed.is_err());
@@ -139,23 +163,41 @@ impl Form {
     }
 }
 
+fn text(args: &gtk::Entry, env: &gtk::TextView) -> (String, String) {
+    let buffer = env.buffer();
+    let env = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+    (args.text().into(), env.into())
+}
+
+fn format_options(options: &LaunchOptions) -> (String, String) {
+    (join_args(&options.args), format_env(&options.env))
+}
+
 /// Validates both fields; saves, or shows what is wrong.
 fn connect_save(ctx: &Ctx, save: &gtk::Button, form: Form, dirty: Rc<dyn Fn()>) {
     let ctx = ctx.clone();
-    save.connect_clicked(move |b| {
-        let Some(launch) = form.values() else {
+    save.connect_clicked(move |_| {
+        let submitted = text(&form.args, &form.env);
+        let Some(launch) = form.values(&submitted) else {
             return;
         };
-        b.set_sensitive(false);
-        let (dirty, c) = (dirty.clone(), ctx.clone());
+        let saved = format_options(&launch);
+        form.draft.saving.set(true);
+        dirty();
+        let (form, dirty, c) = (form.clone(), dirty.clone(), ctx.clone());
         ctx.save(
             move |s| s.launch = launch,
-            false,
+            true,
             move |ok| {
-                dirty();
                 if ok {
+                    if saved != submitted && text(&form.args, &form.env) == submitted {
+                        form.reset(&saved);
+                    }
+                    *form.draft.saved.borrow_mut() = saved;
                     c.toast(gettext("Launch options saved"));
                 }
+                form.draft.saving.set(false);
+                dirty();
             },
         );
     });

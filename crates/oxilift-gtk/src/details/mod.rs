@@ -48,6 +48,7 @@ pub struct DetailsPage {
     columns: gtk::Grid,
     left: gtk::Box,
     right: gtk::Box,
+    launch_summary: gtk::Box,
     versions: gtk::Box,
     launch: gtk::Box,
     files: gtk::Box,
@@ -68,6 +69,7 @@ impl DetailsPage {
             columns.set_row_spacing(14);
             columns.set_column_homogeneous(true);
             let (left, right) = (vbox(14), vbox(14));
+            let launch_summary = vbox(0);
             left.set_hexpand(true);
             right.set_hexpand(true);
             columns.attach(&left, 0, 0, 1, 1);
@@ -107,6 +109,7 @@ impl DetailsPage {
                 columns,
                 left,
                 right,
+                launch_summary,
                 versions,
                 launch,
                 files,
@@ -180,7 +183,7 @@ impl DetailsPage {
     /// shows it, except the integration card whose switch has focus.
     /// Ignored when another app is on screen by now.
     fn remember(&self, record: oxilift_core::library::AppRecord) {
-        let ctx = {
+        let (ctx, launch_changed) = {
             let mut shown = self.shown.borrow_mut();
             let Some(e) = shown
                 .as_mut()
@@ -188,15 +191,22 @@ impl DetailsPage {
             else {
                 return;
             };
+            let launch_changed = e
+                .record
+                .as_ref()
+                .is_some_and(|old| old.settings.launch != record.settings.launch);
             e.status = if record.settings.integration.is_integrated() {
                 Status::Integrated
             } else {
                 Status::NotIntegrated
             };
             e.record = Some(record.clone());
-            self.ctx(e.clone(), record)
+            (self.ctx(e.clone(), record), launch_changed)
         };
         self.render(&ctx, false, false);
+        if launch_changed {
+            fill_box(&self.launch_summary, [overview::launch_summary(&ctx)]);
+        }
     }
 
     /// Redraws the app on screen after a Settings change (e.g. how many
@@ -266,11 +276,12 @@ impl DetailsPage {
             fill_box(&self.launch, [launch_tab::editor(ctx)]);
         }
         if full {
+            fill_box(&self.launch_summary, [overview::launch_summary(ctx)]);
             fill_box(
                 &self.left,
                 [
                     overview::integration(ctx),
-                    overview::launch_summary(ctx),
+                    self.launch_summary.clone().upcast(),
                     overview::remove(ctx),
                 ],
             );
@@ -406,13 +417,24 @@ fn copy(widget: &impl IsA<gtk::Widget>, text: &str) {
 }
 
 /// Opens the folder containing `path`, with the file selected.
-fn reveal(widget: &impl IsA<gtk::Widget>, path: &std::path::Path) {
+fn reveal(widget: &impl IsA<gtk::Widget>, path: &std::path::Path, emit: Emit) {
     let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
     let window = widget.as_ref().root().and_downcast::<gtk::Window>();
-    launcher.open_containing_folder(window.as_ref(), gio::Cancellable::NONE, |r| {
-        if let Err(e) = r {
-            tracing::warn!("cannot open file manager: {e}");
+    launcher.open_containing_folder(window.as_ref(), gio::Cancellable::NONE, move |r| {
+        let Err(e) = r else { return };
+        if e.matches(gio::IOErrorEnum::Cancelled)
+            || matches!(
+                e.kind(),
+                Some(gtk::DialogError::Cancelled | gtk::DialogError::Dismissed)
+            )
+        {
+            return;
         }
+        tracing::warn!("cannot open file manager: {e}");
+        emit(DetailsAction::Toast(fill(
+            "Couldn’t open the file manager: {}",
+            &[e.message()],
+        )));
     });
 }
 

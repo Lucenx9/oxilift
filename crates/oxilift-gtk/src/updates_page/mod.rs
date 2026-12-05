@@ -27,7 +27,7 @@ type Emit = Rc<dyn Fn(UpdatesAction)>;
 pub struct UpdatesPage {
     root: adw::ToolbarView,
     checked: gtk::Label,
-    check_button: gtk::Button,
+    check: CheckButton,
     update_all: gtk::Button,
     available: Section,
     failed: Section,
@@ -48,7 +48,7 @@ struct Section {
 
 impl UpdatesPage {
     pub fn new(center: Rc<UpdateCenter>, emit: Emit) -> Rc<Self> {
-        let (bar, checked, check_button, update_all, check_text) = header();
+        let (bar, checked, check, update_all) = header();
         let available = section(&gettext("Available"));
         let failed = section(&gettext("Couldn’t check"));
         let manual = section(&gettext("Not checked automatically"));
@@ -70,7 +70,7 @@ impl UpdatesPage {
         adaptive.set_size_request(460, 120);
         let narrow = widgets::width_breakpoint(800.0, &body.settings());
         // Large text or a narrow window: the header keeps its buttons on screen.
-        narrow.add_setter(&check_text, "visible", Some(&false.to_value()));
+        narrow.add_setter(&check.text, "visible", Some(&false.to_value()));
         narrow.add_setter(&checked, "visible", Some(&false.to_value()));
         {
             let (pane, b, l) = (history_pane.clone(), body.clone(), left.clone());
@@ -88,7 +88,7 @@ impl UpdatesPage {
         let page = Rc::new(Self {
             root,
             checked,
-            check_button,
+            check,
             update_all,
             available,
             failed,
@@ -110,7 +110,7 @@ impl UpdatesPage {
 
     fn connect_header(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
-        self.check_button.connect_clicked(move |_| {
+        self.check.button.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
                 p.center.check();
             }
@@ -172,7 +172,7 @@ impl UpdatesPage {
             }
         };
         self.checked.set_text(&text);
-        self.check_button.set_sensitive(!state.checking);
+        self.check.set_checking(state.checking);
         let actionable = state.actionable().count();
         self.update_all.set_visible(actionable > 0);
         if let Some(count) = self
@@ -220,7 +220,9 @@ impl UpdatesPage {
             self.rows.borrow_mut().insert(id.clone(), live);
         }
         let n = self.rows.borrow().len();
-        let mut meta = if n > 0 {
+        let mut meta = if state.checking {
+            gettext("Checking…")
+        } else if n > 0 {
             fill(
                 "{} · {}",
                 &[
@@ -228,8 +230,6 @@ impl UpdatesPage {
                     &widgets::human_size(size),
                 ],
             )
-        } else if state.checking {
-            gettext("Checking…")
         } else if state.last_checked.is_none() {
             gettext("Not checked yet")
         } else if state.all_checked() {
@@ -284,13 +284,57 @@ impl UpdatesPage {
     }
 }
 
-fn header() -> (
-    adw::HeaderBar,
-    gtk::Label,
-    gtk::Button,
-    gtk::Button,
-    gtk::Label,
-) {
+struct CheckButton {
+    button: gtk::Button,
+    text: gtk::Label,
+    indicator: gtk::Stack,
+    spinner: gtk::Spinner,
+}
+
+impl CheckButton {
+    fn new() -> Self {
+        let spinner = gtk::Spinner::new();
+        let indicator = gtk::Stack::new();
+        indicator.add_named(
+            &gtk::Image::from_icon_name("view-refresh-symbolic"),
+            Some("idle"),
+        );
+        indicator.add_named(&spinner, Some("busy"));
+        let text = gtk::Label::new(Some(&gettext("Check now")));
+        let content = hbox(6);
+        content.append(&indicator);
+        content.append(&text);
+        let button = gtk::Button::new();
+        button.set_child(Some(&content));
+        button.add_css_class("ox-outline");
+        button.set_valign(gtk::Align::Center);
+        button.set_tooltip_text(Some(&gettext("Check for updates (Ctrl+U)")));
+        Self {
+            button,
+            text,
+            indicator,
+            spinner,
+        }
+    }
+
+    fn set_checking(&self, checking: bool) {
+        self.indicator
+            .set_visible_child_name(if checking { "busy" } else { "idle" });
+        self.spinner.set_spinning(checking);
+        self.button.set_sensitive(!checking);
+        let label = if checking {
+            gettext("Checking…")
+        } else {
+            gettext("Check now")
+        };
+        self.button
+            .update_property(&[gtk::accessible::Property::Label(&label)]);
+        self.button
+            .update_state(&[gtk::accessible::State::Busy(checking)]);
+    }
+}
+
+fn header() -> (adw::HeaderBar, gtk::Label, CheckButton, gtk::Button) {
     let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
@@ -302,17 +346,7 @@ fn header() -> (
     title.append(&checked);
     bar.pack_start(&title);
 
-    let check = gtk::Button::new();
-    let content = hbox(6);
-    content.append(&gtk::Image::from_icon_name("view-refresh-symbolic"));
-    let check_text = gtk::Label::new(Some(&gettext("Check now")));
-    content.append(&check_text);
-    check.set_child(Some(&content));
-    // Still named when compact layouts hide the text.
-    check.update_property(&[gtk::accessible::Property::Label(&gettext("Check now"))]);
-    check.add_css_class("ox-outline");
-    check.set_valign(gtk::Align::Center);
-    check.set_tooltip_text(Some(&gettext("Check for updates (Ctrl+U)")));
+    let check = CheckButton::new();
 
     let all = gtk::Button::new();
     let content = hbox(8);
@@ -325,8 +359,8 @@ fn header() -> (
     all.set_valign(gtk::Align::Center);
     all.set_visible(false);
     bar.pack_end(&all);
-    bar.pack_end(&check);
-    (bar, checked, check, all, check_text)
+    bar.pack_end(&check.button);
+    (bar, checked, check, all)
 }
 
 fn section(title: &str) -> Section {

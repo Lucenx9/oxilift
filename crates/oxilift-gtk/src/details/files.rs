@@ -21,8 +21,10 @@ pub(super) fn file(ctx: &Ctx) -> gtk::Widget {
         emit(DetailsAction::Toast(gettext("Path copied")));
     });
     let reveal_button = icon_button("folder-open-symbolic", &gettext("Show in file manager"));
+    reveal_button.set_sensitive(!ctx.entry.missing);
     let path = r.path.clone();
-    reveal_button.connect_clicked(move |b| reveal(b, &path));
+    let emit = ctx.emit.clone();
+    reveal_button.connect_clicked(move |b| reveal(b, &path, emit.clone()));
     tools.append(&copy_button);
     tools.append(&reveal_button);
     let (card, body) = panel(&gettext("File"), Some(&tools.upcast()), false);
