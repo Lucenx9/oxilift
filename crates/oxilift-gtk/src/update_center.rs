@@ -60,6 +60,14 @@ impl Pending {
         matches!(&self.job, Some(JobState::Failed(failure)) if failure.reason.is_permanent())
     }
 
+    /// Downloading or verifying: not yet waiting for approval.
+    fn downloading(&self) -> bool {
+        matches!(
+            self.job,
+            Some(JobState::Queued | JobState::Downloading | JobState::Paused | JobState::Verifying)
+        )
+    }
+
     fn is_idle(&self) -> bool {
         self.available.is_some()
             && match &self.job {
@@ -291,6 +299,8 @@ pub struct UpdateCenter {
     require_checksum: Cell<bool>,
     /// Retried updates that wait for a check to find them again.
     retry: RefCell<HashSet<String>>,
+    /// A check was asked for while one ran; it may predate the request.
+    check_again: Cell<bool>,
     listener: RefCell<Option<Listener>>,
 }
 
@@ -324,6 +334,7 @@ impl UpdateCenter {
             auto_download: Cell::new(downloads(config)),
             require_checksum: Cell::new(config.updates.require_checksum),
             retry: RefCell::default(),
+            check_again: Cell::default(),
             listener: RefCell::default(),
         });
         // tokio's channel doesn't need the tokio runtime to be awaited.
@@ -394,6 +405,7 @@ impl UpdateCenter {
     /// policies, queues what was found.
     pub fn check(&self) {
         if self.state.borrow().checking {
+            self.check_again.set(true);
             return;
         }
         let searched = {
@@ -447,7 +459,11 @@ impl UpdateCenter {
         if !new.is_empty() {
             self.notify(Change::Found(new));
         }
-        self.check_for_retries();
+        if self.check_again.take() {
+            self.check();
+        } else {
+            self.check_for_retries();
+        }
     }
 
     fn save_check(&self) {
@@ -492,6 +508,17 @@ impl UpdateCenter {
 
     fn request_update(&self, id: &str) {
         if self.updater.approve(id) {
+            return;
+        }
+        let downloading = self
+            .state
+            .borrow()
+            .pending
+            .get(id)
+            .is_some_and(Pending::downloading);
+        if downloading {
+            // Approved once verified, in `on_state`.
+            self.requested.borrow_mut().insert(id.to_owned());
             return;
         }
         let fresh = self

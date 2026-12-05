@@ -18,10 +18,12 @@ impl DesktopFile {
         }
     }
 
-    /// Value of `key` in `group` (unlocalized key only).
+    /// Value of `key` in `group` (unlocalized key only). Like GLib, the
+    /// last of repeated keys wins.
     pub fn get(&self, group: &str, key: &str) -> Option<&str> {
         self.entries(group)
-            .find(|(k, _, _)| *k == key)
+            .filter(|(k, _, _)| *k == key)
+            .last()
             .map(|(_, v, _)| v)
     }
 
@@ -187,6 +189,12 @@ mod tests {
         assert_eq!(execs, 1, "{out}");
         assert!(out.contains("Exec=/launcher\n"));
         assert!(out.contains("X-AppImage-Version=1.0 Exec=evil3 \n"));
+    }
+
+    #[test]
+    fn repeated_keys_read_like_glib() {
+        let d = DesktopFile::parse("[Desktop Entry]\nExec=first\nExec=second\n");
+        assert_eq!(d.main("Exec"), Some("second"));
     }
 
     #[test]

@@ -163,6 +163,8 @@ fn desktop_entry(
         }
     }
     entry.remove(MAIN_GROUP, "TryExec");
+    // GIO would start it over D-Bus and skip Exec; AppImages own no such service.
+    entry.remove(MAIN_GROUP, "DBusActivatable");
     entry.remove(MAIN_GROUP, "Name");
     entry.set(MAIN_GROUP, "Name", app.menu_name());
     entry.set(
