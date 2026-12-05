@@ -28,7 +28,8 @@ md4.workspace = true
 hex.workspace = true
 roxmltree.workspace = true
 tempfile.workspace = true
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
+tar = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 gio-unix = "0.22"

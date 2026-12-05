@@ -28,6 +28,7 @@ with open(sys.argv[1], encoding="utf-8") as messages:
 PY
 )
 
+build-aux/dwarfs-readers.sh "$prefix/libexec/oxilift"
 install -Dm755 "$binary" "$prefix/bin/oxilift"
 desktop="$prefix/share/applications/$id.desktop"
 if [ "$mode" = "--appdir" ]; then

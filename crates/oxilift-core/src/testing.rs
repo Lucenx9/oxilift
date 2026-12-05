@@ -113,7 +113,7 @@ impl Fixture {
     }
 
     /// ELF64 LE header + section data + section header table.
-    fn runtime(&self) -> Vec<u8> {
+    pub(crate) fn runtime(&self) -> Vec<u8> {
         let upd = pad(self.update_info.as_deref().unwrap_or("").as_bytes(), 1024);
         let sig = if self.signed {
             vec![0xAB; 1024]

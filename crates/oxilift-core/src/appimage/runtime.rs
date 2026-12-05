@@ -4,7 +4,7 @@
 //! the runtime is never executed.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::FileExt;
 
 use goblin::elf::{header, section_header, Elf};
 
@@ -14,23 +14,28 @@ use super::{AppImageKind, Arch, InspectError, Signature};
 const MAX_RUNTIME_LEN: u64 = 64 * 1024 * 1024;
 /// Large enough for both ELF32 (52) and ELF64 (64) headers.
 const EHDR_LEN: usize = 64;
-const SQUASHFS_MAGIC: &[u8; 4] = b"hsqs";
 /// Type 1 images store update info at a fixed ISO 9660 offset.
 const TYPE1_UPDATE_INFO: (u64, usize) = (33651, 512);
+
+#[derive(Debug)]
+pub(super) enum Filesystem {
+    Squashfs(u64),
+    Dwarfs(u64),
+    Iso9660,
+}
 
 #[derive(Debug)]
 pub(super) struct Runtime {
     pub kind: AppImageKind,
     pub arch: Arch,
-    /// Byte offset of the filesystem payload (squashfs for type 2).
-    pub payload_offset: u64,
+    pub filesystem: Filesystem,
     pub update_info: Option<String>,
     pub signature: Signature,
 }
 
-pub(super) fn read(file: &mut File, size: u64) -> Result<Runtime, InspectError> {
+pub(super) fn read(file: &File, size: u64) -> Result<Runtime, InspectError> {
     let mut ident = [0u8; EHDR_LEN];
-    file.read_exact(&mut ident)
+    file.read_exact_at(&mut ident, 0)
         .map_err(|_| InspectError::NotAppImage("file is too small".into()))?;
     let kind = appimage_kind(&ident)?;
     let hdr = Elf::parse_header(&ident).map_err(|e| InspectError::NotAppImage(e.to_string()))?;
@@ -41,8 +46,7 @@ pub(super) fn read(file: &mut File, size: u64) -> Result<Runtime, InspectError> 
         ));
     }
     let mut prefix = vec![0u8; usize::try_from(runtime_len).unwrap_or(0)];
-    file.seek(SeekFrom::Start(0))?;
-    file.read_exact(&mut prefix)?;
+    file.read_exact_at(&mut prefix, 0)?;
     let elf = Elf::parse(&prefix).map_err(|e| InspectError::NotAppImage(e.to_string()))?;
     let section = |name: &str| section_bytes(&elf, &prefix, name);
 
@@ -51,22 +55,21 @@ pub(super) fn read(file: &mut File, size: u64) -> Result<Runtime, InspectError> 
         has_key: section(".sig_key").is_some_and(has_content),
     };
     let mut update_info = section(".upd_info").and_then(c_string);
-    let payload_offset = match kind {
+    let filesystem = match kind {
         AppImageKind::Type2 => {
             let offset = runtime_len.max(data_end(&elf));
-            check_magic(file, offset)?;
-            offset
+            filesystem_at(file, offset)?
         }
         AppImageKind::Type1 => {
             update_info = update_info.or_else(|| type1_update_info(file));
-            0
+            Filesystem::Iso9660
         }
     };
 
     Ok(Runtime {
         kind,
         arch: Arch::from_elf_machine(hdr.e_machine),
-        payload_offset,
+        filesystem,
         update_info,
         signature,
     })
@@ -119,28 +122,28 @@ fn section_bytes<'a>(elf: &Elf, prefix: &'a [u8], name: &str) -> Option<&'a [u8]
     prefix.get(sh.file_range()?)
 }
 
-fn type1_update_info(file: &mut File) -> Option<String> {
+fn type1_update_info(file: &File) -> Option<String> {
     read_at(file, TYPE1_UPDATE_INFO.0, TYPE1_UPDATE_INFO.1)
         .ok()
         .as_deref()
         .and_then(c_string)
 }
 
-fn check_magic(file: &mut File, offset: u64) -> Result<(), InspectError> {
-    let magic = read_at(file, offset, 4)
-        .map_err(|_| InspectError::Payload("no squashfs payload after the runtime".into()))?;
-    if magic != SQUASHFS_MAGIC {
-        return Err(InspectError::Payload(format!(
-            "expected squashfs at offset {offset}"
-        )));
+fn filesystem_at(file: &File, offset: u64) -> Result<Filesystem, InspectError> {
+    let magic = read_at(file, offset, 6)
+        .map_err(|_| InspectError::Payload(format!("missing filesystem at offset {offset}")))?;
+    match magic.as_slice() {
+        b"DWARFS" => Ok(Filesystem::Dwarfs(offset)),
+        [b'h', b's', b'q', b's', ..] => Ok(Filesystem::Squashfs(offset)),
+        _ => Err(InspectError::Payload(format!(
+            "unknown filesystem at offset {offset}"
+        ))),
     }
-    Ok(())
 }
 
-fn read_at(file: &mut File, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
+fn read_at(file: &File, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
     let mut buf = vec![0u8; len];
-    file.seek(SeekFrom::Start(offset))?;
-    file.read_exact(&mut buf)?;
+    file.read_exact_at(&mut buf, offset)?;
     Ok(buf)
 }
 

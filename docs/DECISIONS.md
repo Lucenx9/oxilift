@@ -13,7 +13,13 @@ GObject subclassing is used only where GTK requires it (list item model objects)
 ## D2 — AppImage parsing never executes the file
 `appimage::inspect` reads the ELF header with goblin, finds the payload at the end
 of the furthest ELF structure (section table, sections, segments) and checks the
-`hsqs` magic there, then reads the squashfs with backhand.
+filesystem magic there. It reads SquashFS with backhand. For DwarFS, the upstream
+readers receive the same open file descriptor and the exact ELF offset. Oxilift
+reads a size-limited directory index and selected files through memory-backed
+descriptors. Each inspection has a shared deadline and a maximum number of reads.
+Each helper has memory, CPU and output limits. Both installation layouts include
+the readers. The Rust `dwarfs` 0.2.1 crate depends on an affected `lru` 0.14
+release ([RustSec](https://rustsec.org/advisories/RUSTSEC-2026-0002.html)).
 Type 1 (ISO 9660) images are obsolete: we report header facts (type, arch, size,
 hash, update info at the fixed ISO offset) and do not read their payload.
 
