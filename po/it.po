@@ -18,7 +18,7 @@ msgid "Legal"
 msgstr "Note legali"
 
 #: crates/oxilift-gtk/src/settings_page/sections.rs:471
-#: crates/oxilift-gtk/src/settings_page/sections.rs:503
+#: crates/oxilift-gtk/src/settings_page/sections.rs:480
 msgid "Oxilift license"
 msgstr "Licenza di Oxilift"
 

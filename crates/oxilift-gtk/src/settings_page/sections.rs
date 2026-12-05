@@ -477,6 +477,7 @@ pub(super) fn legal() -> Section {
 }
 
 fn show_license(button: &gtk::Button) {
+    let title = gettext("Oxilift license");
     let text = gtk::TextView::builder()
         .editable(false)
         .cursor_visible(false)
@@ -489,6 +490,7 @@ fn show_license(button: &gtk::Button) {
         .pixels_inside_wrap(4)
         .build();
     text.add_css_class("ox-license-text");
+    text.update_property(&[gtk::accessible::Property::Label(&title)]);
     format_license(&text.buffer());
 
     let scroll = gtk::ScrolledWindow::builder()
@@ -500,7 +502,7 @@ fn show_license(button: &gtk::Button) {
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&scroll));
     adw::Dialog::builder()
-        .title(gettext("Oxilift license"))
+        .title(title)
         .content_width(576)
         .content_height(560)
         .child(&view)
