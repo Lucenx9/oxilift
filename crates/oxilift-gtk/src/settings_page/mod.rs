@@ -10,7 +10,7 @@ use adw::prelude::*;
 use gtk::{glib, graphene};
 
 use crate::backend::Backend;
-use crate::i18n::{fill, gettext};
+use crate::i18n::{fill, gettext, normalize_search};
 use crate::widgets::{self, hbox, label, vbox};
 
 mod controls;
@@ -65,7 +65,7 @@ impl Section {
     /// its description ("For rollback").
     fn push(&mut self, search: &str, row: gtk::Box) {
         self.group.append(&row);
-        self.rows.push((search.to_lowercase(), row.upcast()));
+        self.rows.push((normalize_search(search), row.upcast()));
     }
 
     fn add(&mut self, (search, row): (String, gtk::Box)) {
@@ -75,7 +75,7 @@ impl Section {
     /// Shows the rows matching `query` (all when the title matches);
     /// returns whether any are shown.
     fn filter(&self, query: &str) -> bool {
-        let all = query.is_empty() || self.title.to_lowercase().contains(query);
+        let all = query.is_empty() || normalize_search(&self.title).contains(query);
         let mut any = false;
         for (search, row) in &self.rows {
             let shown = all || search.contains(query) || labels_match(row, query);
@@ -89,13 +89,13 @@ impl Section {
 fn labels_match(row: &gtk::Widget, query: &str) -> bool {
     let mut text = String::new();
     label_texts(row, &mut text);
-    text.contains(query)
+    normalize_search(&text).contains(query)
 }
 
 fn label_texts(widget: &gtk::Widget, out: &mut String) {
     if let Some(l) = widget.downcast_ref::<gtk::Label>() {
         out.push('\n');
-        out.push_str(&l.text().to_lowercase());
+        out.push_str(&l.text());
     }
     let mut child = widget.first_child();
     while let Some(c) = child {
@@ -301,7 +301,7 @@ impl SettingsPage {
 
     fn filter(&self, query: &str) {
         let query = query.trim();
-        let normalized = query.to_lowercase();
+        let normalized = normalize_search(query);
         let mut any = false;
         for s in &self.sections {
             let shown = s.filter(&normalized);

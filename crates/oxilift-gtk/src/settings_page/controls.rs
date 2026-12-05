@@ -52,10 +52,14 @@ impl Row<'_> {
         });
         row.append(&text);
         control.set_valign(gtk::Align::Center);
-        // The control is named by the row's title for screen readers.
-        control
-            .as_ref()
-            .update_relation(&[gtk::accessible::Relation::LabelledBy(&[title.upcast_ref()])]);
+        let title = [title.upcast_ref()];
+        // A button's own caption names its action. The row supplies context.
+        let relation = if control.as_ref().is::<gtk::Button>() {
+            gtk::accessible::Relation::DescribedBy(&title)
+        } else {
+            gtk::accessible::Relation::LabelledBy(&title)
+        };
+        control.as_ref().update_relation(&[relation]);
         row.append(control);
         (row, description)
     }
