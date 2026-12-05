@@ -4,7 +4,7 @@ use std::path::Path;
 
 use gtk::prelude::*;
 
-use crate::backend::{Entry, SourceKind, Status};
+use crate::backend::SourceKind;
 use crate::i18n::{fill, gettext, plural};
 
 /// Icon-only button: always has a tooltip and an accessible name.
@@ -206,51 +206,6 @@ fn tint_index(name: &str) -> usize {
     name.bytes().fold(0usize, |acc, b| {
         acc.wrapping_mul(31).wrapping_add(b as usize)
     }) % 8
-}
-
-/// Status chip; never color-only (always text, plus a dot or an arrow).
-pub fn status_chip(entry: &Entry) -> gtk::Widget {
-    if entry.missing {
-        let chip = label(&gettext("File missing"), &["ox-chip", "failed"]);
-        chip.set_tooltip_text(Some(&fill(
-            "Not found at {}",
-            &[&entry.path.display().to_string()],
-        )));
-        return valign_center(chip.upcast());
-    }
-    if let Some(next) = &entry.update {
-        let chip = ellipsized(
-            &format!("↑ {next}"),
-            &["ox-chip", "update", "ox-mono-small"],
-        );
-        chip.set_max_width_chars(14);
-        chip.set_tooltip_text(Some(&fill("Update to {} available", &[next])));
-        return valign_center(chip.upcast());
-    }
-    match entry.status {
-        Status::Integrated => {
-            let b = hbox(6);
-            b.add_css_class("ox-integrated");
-            let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            dot.add_css_class("ox-dot");
-            dot.set_valign(gtk::Align::Center);
-            b.append(&dot);
-            b.append(&gtk::Label::new(Some(&gettext("Integrated"))));
-            valign_center(b.upcast())
-        }
-        Status::NotIntegrated => {
-            valign_center(label(&gettext("Not integrated"), &["ox-chip", "neutral"]).upcast())
-        }
-        Status::Unmanaged => {
-            valign_center(label(&gettext("Unmanaged"), &["ox-chip", "unmanaged"]).upcast())
-        }
-    }
-}
-
-fn valign_center(w: gtk::Widget) -> gtk::Widget {
-    w.set_valign(gtk::Align::Center);
-    w.set_halign(gtk::Align::Start);
-    w
 }
 
 pub fn source_label(kind: SourceKind) -> String {

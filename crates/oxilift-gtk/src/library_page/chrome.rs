@@ -1,6 +1,6 @@
-//! Library page chrome: header bar, filter/sort/view toolbar, unmanaged
-//! banner and status bar.
+//! Library header, search controls, and collection summary.
 
+use std::cell::Cell;
 use std::rc::Weak;
 
 use gtk::prelude::*;
@@ -8,139 +8,131 @@ use gtk::{gio, glib};
 use oxilift_core::config::LibraryView;
 
 use super::{Action, BuildArgs, Emit, Filter, LibraryPage, Sort};
-use crate::i18n::{fill, gettext, pgettext};
-use crate::widgets::{hbox, icon_button, label};
+use crate::i18n::{fill, gettext, plural};
+use crate::widgets::{ellipsized, hbox, label, vbox};
 
 pub(super) struct Header {
     pub bar: adw::HeaderBar,
-    pub count_label: gtk::Label,
-    pub add_label: gtk::Label,
-    pub search: gtk::SearchEntry,
-    pub search_box: gtk::Box,
-    pub search_toggle: gtk::Button,
-    /// Compact mode: search drops down under the header.
-    pub search_bar: gtk::SearchBar,
-    pub compact_search: gtk::SearchEntry,
-    /// Compact mode: sort as an icon button ("Filter and sort").
-    pub sort_icon: gtk::MenuButton,
+    pub check_label: gtk::Label,
 }
 
 pub(super) fn header(emit: &Emit) -> Header {
     let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
-    let count_label = label("", &["ox-subtle", "ox-label"]);
-    // "N apps in <folder>": a deep folder must not push the header's
-    // buttons off screen.
-    count_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    count_label.set_max_width_chars(36);
-    let title_box = hbox(10);
-    title_box.set_margin_start(8);
-    title_box.set_margin_end(8);
-    title_box.append(&label(&gettext("Library"), &["ox-title"]));
-    title_box.append(&count_label);
-    bar.pack_start(&title_box);
+    let title = ellipsized(&gettext("Library"), &["ox-title"]);
+    title.set_margin_start(8);
+    bar.pack_start(&title);
 
-    // The label hides in compact mode (see `add_compact_setters`).
-    let add_icon = gtk::Image::from_icon_name("list-add-symbolic");
-    let add_label = gtk::Label::new(Some(&gettext("Add AppImage")));
-    add_label.set_margin_end(4);
-    let add_content = hbox(6);
-    add_content.set_halign(gtk::Align::Center);
-    add_content.append(&add_icon);
-    add_content.append(&add_label);
-    let add_button = gtk::Button::new();
-    add_button.set_child(Some(&add_content));
-    add_button.add_css_class("suggested-action");
-    add_button.add_css_class("ox-add-app");
-    add_button.set_tooltip_text(Some(&gettext("Add AppImage (Ctrl+O)")));
-    add_button.update_property(&[gtk::accessible::Property::Label(&gettext("Add AppImage"))]);
-    add_button.set_valign(gtk::Align::Center);
-    connect_emit(&add_button, emit, Action::Add);
-    let check = icon_button(
+    let (add, _) = header_action(
+        "list-add-symbolic",
+        &gettext("Add AppImage"),
+        &gettext("Add AppImage (Ctrl+O)"),
+    );
+    add.add_css_class("suggested-action");
+    add.add_css_class("ox-add-app");
+    connect_emit(&add, emit, Action::Add);
+    let (check, check_label) = header_action(
         "view-refresh-symbolic",
+        &gettext("Check for updates"),
         &gettext("Check for updates (Ctrl+U)"),
     );
+    check.add_css_class("ox-library-check");
     connect_emit(&check, emit, Action::CheckUpdates);
-
-    let (search, search_box) = header_search();
-    let search_toggle = icon_button("system-search-symbolic", &gettext("Search (Ctrl+K)"));
-    search_toggle.set_visible(false);
-    let (search_bar, compact_search) = compact_search_bar(&search);
-    let sort_icon = compact_sort_button();
-
-    bar.pack_end(&add_button);
+    bar.pack_end(&add);
     bar.pack_end(&check);
-    bar.pack_end(&search_box);
-    bar.pack_end(&sort_icon);
-    bar.pack_end(&search_toggle);
-    Header {
-        bar,
-        count_label,
-        add_label,
-        search,
-        search_box,
-        search_toggle,
-        search_bar,
-        compact_search,
-        sort_icon,
-    }
+    Header { bar, check_label }
 }
 
-fn header_search() -> (gtk::SearchEntry, gtk::Box) {
+fn header_action(icon: &str, title: &str, tooltip: &str) -> (gtk::Button, gtk::Label) {
+    let content = hbox(6);
+    content.append(&gtk::Image::from_icon_name(icon));
+    let label = ellipsized(title, &[]);
+    content.append(&label);
+    let button = gtk::Button::new();
+    button.set_child(Some(&content));
+    button.set_tooltip_text(Some(tooltip));
+    button.update_property(&[gtk::accessible::Property::Label(title)]);
+    button.set_valign(gtk::Align::Center);
+    (button, label)
+}
+
+fn search_field() -> (gtk::SearchEntry, gtk::Box) {
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some(&gettext("Search apps")));
+    search.update_property(&[
+        gtk::accessible::Property::Label(&gettext("Search apps")),
+        gtk::accessible::Property::KeyShortcuts("Control+k Control+f"),
+    ]);
     search.connect_stop_search(|search| search.set_text(""));
-    search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
+    search.set_hexpand(true);
     search.add_css_class("ox-search");
     search.set_width_chars(10);
-    search.set_max_width_chars(18);
     search.set_valign(gtk::Align::Center);
-    let kbd = label("Ctrl K", &["ox-kbd"]);
-    kbd.set_accessible_role(gtk::AccessibleRole::Presentation);
-    kbd.set_valign(gtk::Align::Center);
+    keep_search_focus(&search);
+
+    let shortcut = label("Ctrl K", &["ox-kbd"]);
+    shortcut.set_accessible_role(gtk::AccessibleRole::Presentation);
+    shortcut.set_valign(gtk::Align::Center);
+    let show_shortcut = |search: &gtk::SearchEntry, shortcut: &gtk::Label| {
+        let focused = search.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN);
+        shortcut.set_visible(!focused && search.text().is_empty());
+    };
+    let badge = shortcut.clone();
+    search.connect_state_flags_changed(move |search, _| show_shortcut(search, &badge));
+    let badge = shortcut.clone();
+    search.connect_changed(move |search| show_shortcut(search, &badge));
+
     let search_box = hbox(0);
     search_box.add_css_class("ox-search-box");
-    search_box.set_valign(gtk::Align::Center);
+    search_box.set_hexpand(true);
     search_box.append(&search);
-    search_box.append(&kbd);
+    search_box.append(&shortcut);
     (search, search_box)
 }
 
-/// Compact mode's search: a bar under the header whose field mirrors the
-/// header's (one query, two places to type it).
-fn compact_search_bar(search: &gtk::SearchEntry) -> (gtk::SearchBar, gtk::SearchEntry) {
-    let compact_search = gtk::SearchEntry::new();
-    compact_search.set_placeholder_text(Some(&gettext("Search apps")));
-    compact_search.update_property(&[gtk::accessible::Property::Label(&gettext("Search apps"))]);
-    compact_search.set_hexpand(true);
-    compact_search
-        .bind_property("text", search, "text")
-        .bidirectional()
-        .build();
-    let search_bar = gtk::SearchBar::new();
-    search_bar.set_child(Some(&compact_search));
-    search_bar.connect_entry(&compact_search);
-    search_bar.set_show_close_button(true);
-    search_bar.set_visible(false);
-    (search_bar, compact_search)
+fn keep_search_focus(search: &gtk::SearchEntry) {
+    search.connect_state_flags_changed(|search, previous| {
+        let focused = gtk::StateFlags::FOCUS_WITHIN;
+        if !previous.contains(focused) || search.state_flags().contains(focused) {
+            return;
+        }
+        // Libadwaita hides its content for one frame when a breakpoint changes.
+        // Track that focus loss separately from Tab or clicking away.
+        let hidden_by_breakpoint = std::iter::successors(search.parent(), |widget| widget.parent())
+            .any(|widget| {
+                !widget.is_child_visible()
+                    && widget
+                        .parent()
+                        .is_some_and(|parent| parent.is::<adw::BreakpointBin>())
+            });
+        if hidden_by_breakpoint {
+            restore_on_next_layout(search);
+        }
+    });
 }
 
-/// Compact mode's "Sort" icon button (same menu as the toolbar).
-fn compact_sort_button() -> gtk::MenuButton {
-    let sort_icon = gtk::MenuButton::new();
-    sort_icon.set_icon_name("view-sort-descending-symbolic");
-    // Muted like the search and refresh icons beside it.
-    sort_icon.add_css_class("ox-icon");
-    sort_icon.set_menu_model(Some(&sort_menu()));
-    sort_icon.set_valign(gtk::Align::Center);
-    sort_icon.set_tooltip_text(Some(&gettext("Sort")));
-    sort_icon.update_property(&[gtk::accessible::Property::Label(&gettext("Sort"))]);
-    sort_icon.set_visible(false);
-    sort_icon
+fn restore_on_next_layout(search: &gtk::SearchEntry) {
+    let Some(window) = search.root().and_downcast::<gtk::Window>() else {
+        return;
+    };
+    let weak = search.downgrade();
+    let retry = Cell::new(true);
+    window.add_tick_callback(move |_, _| {
+        let Some(search) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        if search.is_mapped() {
+            if let Some(text) = search.delegate().and_downcast::<gtk::Text>() {
+                text.grab_focus_without_selecting();
+            }
+        } else if retry.replace(false) {
+            return glib::ControlFlow::Continue;
+        }
+        glib::ControlFlow::Break
+    });
 }
 
-/// Emits a fixed action when `button` is clicked.
 pub(super) fn connect_emit(button: &gtk::Button, emit: &Emit, action: Action) {
     let emit = emit.clone();
     button.connect_clicked(move |_| emit(action.clone()));
@@ -148,53 +140,59 @@ pub(super) fn connect_emit(button: &gtk::Button, emit: &Emit, action: Action) {
 
 pub(super) struct Toolbar {
     pub bar: gtk::Box,
+    pub search: gtk::SearchEntry,
+    chip_strip: gtk::ScrolledWindow,
     pub chips: Vec<(Filter, gtk::ToggleButton, gtk::Label)>,
-    pub sort_button: gtk::MenuButton,
+    pub sort_label: gtk::Label,
+    sort: gtk::MenuButton,
+    views: gtk::Box,
     pub list_toggle: gtk::ToggleButton,
     pub grid_toggle: gtk::ToggleButton,
+    summary: Summary,
+}
+
+impl Toolbar {
+    pub fn set_has_apps(&self, has_apps: bool) {
+        self.chip_strip.set_visible(has_apps);
+        self.summary.bar.set_visible(has_apps);
+        self.sort.set_sensitive(has_apps);
+        self.views.set_sensitive(has_apps);
+    }
+
+    pub fn set_summary(&self, text: &str, found: usize) {
+        if self.summary.count.text() != text {
+            self.summary.count.set_text(text);
+            if self.summary.count.is_mapped() {
+                self.summary
+                    .count
+                    .announce(text, gtk::AccessibleAnnouncementPriority::Low);
+            }
+        }
+        let text = plural(
+            "{n} file found in watched folders",
+            "{n} files found in watched folders",
+            found,
+        );
+        self.summary.found_label.set_text(&text);
+        self.summary.found.set_tooltip_text(Some(&text));
+        self.summary
+            .found
+            .update_property(&[gtk::accessible::Property::Label(&text)]);
+        self.summary.found.set_visible(found > 0);
+    }
 }
 
 pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
-    let bar = hbox(10);
-    bar.set_margin_start(20);
-    bar.set_margin_end(20);
-    bar.set_size_request(-1, 46);
+    let bar = vbox(5);
+    bar.add_css_class("ox-library-toolbar");
 
-    let segmented = segmented_group(&gettext("Filter"));
-    segmented.add_css_class("ox-library-filters");
-    let chips: Vec<_> = [
-        (Filter::All, gettext("All")),
-        // TRANSLATORS: a filter over apps; plural where the language agrees.
-        (Filter::Integrated, pgettext("filter", "Integrated")),
-        (Filter::Updates, gettext("Updates")),
-        (Filter::Unmanaged, pgettext("filter", "Unmanaged")),
-    ]
-    .into_iter()
-    .map(|(f, text)| filter_chip(f, &text, a))
-    .collect();
-    let first = chips.first().map(|(_, b, _)| b.clone());
-    for (i, (_, b, _)) in chips.iter().enumerate() {
-        if i > 0 {
-            b.set_group(first.as_ref());
-        }
-        segmented.append(b);
-    }
-    if let Some(first) = &first {
-        first.set_active(true);
-    }
-    segmented.set_halign(gtk::Align::Start);
-    let filters = crate::widgets::horizontal_strip(&segmented);
-    filters.set_hexpand(true);
-    filters.set_valign(gtk::Align::Center);
-    bar.append(&filters);
-    let sort_button = sort_button();
-    bar.append(&sort_button);
-
-    let views = segmented_group(&gettext("View"));
+    let (search, search_box) = search_field();
+    let (sort, sort_label) = sort_button();
     let list_toggle = view_toggle("view-list-symbolic", &gettext("List view"));
     let grid_toggle = view_toggle("view-grid-symbolic", &gettext("Grid view"));
     grid_toggle.set_group(Some(&list_toggle));
     list_toggle.set_active(true);
+    let views = segmented_group(&gettext("View"));
     for (button, view) in [
         (&list_toggle, LibraryView::List),
         (&grid_toggle, LibraryView::Grid),
@@ -202,13 +200,81 @@ pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
         connect_view_toggle(button, view, a.weak.clone(), emit.clone());
         views.append(button);
     }
-    bar.append(&views);
-    Toolbar {
+    let browse = hbox(8);
+    browse.append(&search_box);
+    browse.append(&sort);
+    browse.append(&views);
+
+    let (chip_strip, chips) = filter_strip(a);
+    let summary = Summary::new(a.weak.clone());
+    bar.append(&browse);
+    bar.append(&chip_strip);
+    bar.append(&summary.bar);
+
+    let toolbar = Toolbar {
         bar,
+        search,
+        chip_strip,
         chips,
-        sort_button,
+        sort_label,
+        sort,
+        views,
         list_toggle,
         grid_toggle,
+        summary,
+    };
+    toolbar.set_has_apps(false);
+    toolbar
+}
+
+type FilterChip = (Filter, gtk::ToggleButton, gtk::Label);
+
+fn filter_strip(a: &BuildArgs) -> (gtk::ScrolledWindow, Vec<FilterChip>) {
+    let group = segmented_group(&gettext("Filter"));
+    group.add_css_class("ox-library-filters");
+    let chips: Vec<_> = [
+        (Filter::All, gettext("All")),
+        (Filter::Integrated, gettext("In app menu")),
+        (Filter::Updates, gettext("With updates")),
+        (Filter::Unmanaged, gettext("Ready to import")),
+    ]
+    .into_iter()
+    .map(|(filter, title)| filter_chip(filter, &title, a))
+    .collect();
+    let first = &chips[0].1;
+    first.set_active(true);
+    for (_, button, _) in &chips {
+        if button != first {
+            button.set_group(Some(first));
+        }
+        group.append(button);
+    }
+    group.set_halign(gtk::Align::Start);
+    (crate::widgets::horizontal_strip(&group), chips)
+}
+
+fn sort_button() -> (gtk::MenuButton, gtk::Label) {
+    let button = gtk::MenuButton::new();
+    button.add_css_class("ox-sort");
+    button.set_valign(gtk::Align::Center);
+    button.set_menu_model(Some(&sort_menu()));
+    // Keep the title readable until the search field needs the space.
+    let title = ellipsized("", &[]);
+    title.set_max_width_chars(18);
+    button.set_child(Some(&title));
+    button.set_always_show_arrow(true);
+    button.update_property(&[gtk::accessible::Property::Label(&gettext("Sort"))]);
+    set_sort_title(&title, Sort::RecentlyUsed);
+    (button, title)
+}
+
+fn set_sort_title(label: &gtk::Label, sort: Sort) {
+    let title = sort.title();
+    label.set_text(&title);
+    if let Some(button) = label.ancestor(gtk::MenuButton::static_type()) {
+        let description = fill("Sort: {}", &[&title]);
+        button.set_tooltip_text(Some(&description));
+        button.update_property(&[gtk::accessible::Property::Description(&title)]);
     }
 }
 
@@ -224,7 +290,7 @@ fn filter_chip(f: Filter, text: &str, a: &BuildArgs) -> (Filter, gtk::ToggleButt
     let b = gtk::ToggleButton::new();
     // The caption and count are child labels; name the button itself.
     b.update_property(&[gtk::accessible::Property::Label(text)]);
-    let inner = hbox(6);
+    let inner = hbox(5);
     inner.append(&label(text, &[]));
     let count = label("0", &["ox-count"]);
     inner.append(&count);
@@ -236,22 +302,13 @@ fn filter_chip(f: Filter, text: &str, a: &BuildArgs) -> (Filter, gtk::ToggleButt
         if !b.is_active() {
             return;
         }
-        q.filter.set(Some(f));
+        q.filter.set(f);
         filter.changed(gtk::FilterChange::Different);
         if let Some(p) = weak.upgrade() {
             p.refresh_visible_state();
         }
     });
     (f, b, count)
-}
-
-fn sort_button() -> gtk::MenuButton {
-    let button = gtk::MenuButton::new();
-    button.add_css_class("ox-sort");
-    button.set_valign(gtk::Align::Center);
-    button.set_label(&fill("Sort: {}", &[&Sort::RecentlyUsed.title()]));
-    button.set_menu_model(Some(&sort_menu()));
-    button
 }
 
 fn sort_menu() -> gio::Menu {
@@ -288,65 +345,65 @@ fn connect_view_toggle(
     });
 }
 
-pub(super) struct Banner {
-    pub bar: gtk::Box,
-    pub text: gtk::Label,
+struct Summary {
+    bar: gtk::Box,
+    count: gtk::Label,
+    found: gtk::Button,
+    found_label: gtk::Label,
 }
 
-pub(super) fn banner(weak: Weak<LibraryPage>) -> Banner {
-    let bar = hbox(10);
-    bar.add_css_class("ox-banner");
-    bar.set_margin_start(20);
-    bar.set_margin_end(20);
-    bar.set_margin_bottom(10);
-    bar.append(&gtk::Image::from_icon_name("help-about-symbolic"));
-    let text = label("", &[]);
-    text.set_wrap(true);
-    text.set_hexpand(true);
-    bar.append(&text);
-    let review = gtk::Button::with_label(&gettext("Review"));
-    review.connect_clicked(move |_| {
-        if let Some(p) = weak.upgrade() {
-            p.set_filter(Filter::Unmanaged);
+impl Summary {
+    fn new(weak: Weak<LibraryPage>) -> Self {
+        let bar = hbox(8);
+        bar.add_css_class("ox-library-summary");
+        let count = ellipsized("", &["ox-muted"]);
+        count.set_hexpand(true);
+        bar.append(&count);
+
+        let found = gtk::Button::new();
+        found.add_css_class("flat");
+        found.add_css_class("ox-library-found");
+        let found_label = ellipsized("", &[]);
+        found_label.set_max_width_chars(32);
+        let content = hbox(5);
+        content.append(&gtk::Image::from_icon_name("text-x-generic-symbolic"));
+        content.append(&found_label);
+        content.append(&gtk::Image::from_icon_name("go-next-symbolic"));
+        found.set_child(Some(&content));
+        found.connect_clicked(move |_| {
+            if let Some(page) = weak.upgrade() {
+                page.focus_filter(Filter::Unmanaged);
+            }
+        });
+        bar.append(&found);
+        Self {
+            bar,
+            count,
+            found,
+            found_label,
         }
-    });
-    bar.append(&review);
-    bar.set_visible(false);
-    Banner { bar, text }
+    }
 }
 
 pub(super) struct Footer {
     pub bar: gtk::Box,
     pub check: gtk::Label,
-    pub updates: gtk::Label,
     pub dir: gtk::Label,
 }
 
 pub(super) fn footer() -> Footer {
     let bar = hbox(14);
     bar.add_css_class("ox-statusbar");
-    let check = crate::widgets::ellipsized("", &[]);
-    let updates = crate::widgets::ellipsized("", &[]);
-    let dir = crate::widgets::ellipsized("", &["ox-mono-small"]);
+    let check = ellipsized("", &[]);
+    let dir = ellipsized("", &["ox-mono-small"]);
     dir.set_hexpand(true);
     dir.set_xalign(1.0);
     bar.append(&check);
-    bar.append(&updates);
     bar.append(&dir);
-    Footer {
-        bar,
-        check,
-        updates,
-        dir,
-    }
+    Footer { bar, check, dir }
 }
 
-/// `lib.sort` action backing the sort menu.
-pub(super) fn install_sort_action(
-    root: &adw::ToolbarView,
-    a: &BuildArgs,
-    button: &gtk::MenuButton,
-) {
+pub(super) fn install_sort_action(root: &adw::ToolbarView, a: &BuildArgs, title: &gtk::Label) {
     let group = gio::SimpleActionGroup::new();
     let action = gio::SimpleAction::new_stateful(
         "sort",
@@ -355,36 +412,30 @@ pub(super) fn install_sort_action(
     );
     let sort = a.sort.clone();
     let sorter = a.sorter.clone();
-    let button = button.clone();
+    let title = title.clone();
     action.connect_activate(move |action, param| {
         let Some(id) = param.and_then(|p| p.get::<String>()) else {
             return;
         };
         action.set_state(&id.to_variant());
-        let s = Sort::from_id(&id);
-        sort.set(s);
-        button.set_label(&fill("Sort: {}", &[&s.title()]));
+        let next = Sort::from_id(&id);
+        sort.set(next);
+        set_sort_title(&title, next);
         sorter.changed(gtk::SorterChange::Different);
     });
     group.add_action(&action);
     root.insert_action_group("lib", Some(&group));
 }
 
-pub(super) fn connect_search(header: &Header, a: &BuildArgs) {
-    let q = a.query.clone();
+pub(super) fn connect_search(search: &gtk::SearchEntry, a: &BuildArgs) {
+    let query = a.query.clone();
     let filter = a.filter.clone();
     let weak = a.weak.clone();
-    header.search.connect_search_changed(move |s| {
-        q.set_text(&s.text());
+    search.connect_search_changed(move |search| {
+        query.set_text(&search.text());
         filter.changed(gtk::FilterChange::Different);
-        if let Some(p) = weak.upgrade() {
-            p.refresh_visible_state();
-        }
-    });
-    let weak = a.weak.clone();
-    header.search_toggle.connect_clicked(move |_| {
-        if let Some(p) = weak.upgrade() {
-            p.focus_search();
+        if let Some(page) = weak.upgrade() {
+            page.refresh_visible_state();
         }
     });
 }

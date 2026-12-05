@@ -1,4 +1,4 @@
-//! Library screen (`Main.dc.html`, `LibraryLight.dc.html`, `States.dc.html`).
+//! Library models, selection, and view state.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -14,16 +14,38 @@ use crate::i18n::{fill, gettext, n_, normalize_search, plural};
 use crate::widgets::vbox;
 
 mod chrome;
+mod rows;
 mod views;
 
 type Emit = Rc<dyn Fn(Action)>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Filter {
+    #[default]
     All,
     Integrated,
     Updates,
     Unmanaged,
+}
+
+impl Filter {
+    fn includes(self, entry: &Entry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Integrated => entry.status == Status::Integrated,
+            Self::Updates => entry.update.is_some(),
+            Self::Unmanaged => entry.status == Status::Unmanaged,
+        }
+    }
+
+    fn empty_message(self) -> &'static str {
+        match self {
+            Self::All => n_("No AppImages in this folder."),
+            Self::Integrated => n_("No matching AppImages in the app menu."),
+            Self::Updates => n_("No known updates for these AppImages."),
+            Self::Unmanaged => n_("No matching AppImages to import."),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,16 +109,15 @@ pub enum Action {
     Adopt(Vec<PathBuf>),
     Reload,
     ViewChanged(LibraryView),
-    /// Search, chips and folder were cleared from the no-results screen.
-    FiltersReset,
+    ClearLocation,
 }
 
 #[derive(Default)]
 struct Query {
-    filter: Cell<Option<Filter>>,
+    filter: Cell<Filter>,
     text: RefCell<SearchText>,
     location: RefCell<Option<PathBuf>>,
-    /// How the location reads in the header (`~/Downloads`).
+    /// How the location reads in the results summary (`~/Downloads`).
     location_name: RefCell<String>,
 }
 
@@ -109,27 +130,21 @@ impl Query {
     }
 
     fn matches(&self, e: &Entry) -> bool {
-        let filter_ok = match self.filter.get().unwrap_or(Filter::All) {
-            Filter::All => true,
-            Filter::Integrated => e.status == Status::Integrated,
-            Filter::Updates => e.update.is_some(),
-            Filter::Unmanaged => e.status == Status::Unmanaged,
-        };
-        filter_ok && self.in_scope(e)
+        self.filter.get().includes(e) && self.in_location(e) && self.matches_search(e)
     }
 
-    /// Search text and location, ignoring the status filter.
-    fn in_scope(&self, e: &Entry) -> bool {
+    fn matches_search(&self, e: &Entry) -> bool {
         let text = self.text.borrow();
-        let text_ok = text.matches(&e.name)
+        text.matches(&e.name)
             || text.matches(&e.path.to_string_lossy())
-            || e.id().is_some_and(|id| text.matches(id));
-        let location_ok = self
-            .location
+            || e.id().is_some_and(|id| text.matches(id))
+    }
+
+    fn in_location(&self, e: &Entry) -> bool {
+        self.location
             .borrow()
             .as_ref()
-            .is_none_or(|l| e.path.parent() == Some(l.as_path()));
-        text_ok && location_ok
+            .is_none_or(|location| e.path.parent() == Some(location.as_path()))
     }
 }
 
@@ -178,9 +193,8 @@ pub struct LibraryPage {
     selection: gtk::SingleSelection,
     query: Rc<Query>,
     view: Cell<LibraryView>,
-    header: chrome::Header,
+    check_label: gtk::Label,
     toolbar: chrome::Toolbar,
-    banner: chrome::Banner,
     footer: chrome::Footer,
     states: views::States,
     adoptable: RefCell<Vec<PathBuf>>,
@@ -229,15 +243,13 @@ impl LibraryPage {
         self.root.clone().upcast()
     }
 
-    /// Focuses search: the header field, or in compact mode the bar that
-    /// drops down under the header.
     pub fn focus_search(&self) {
-        if self.header.search_box.is_visible() {
-            self.header.search.grab_focus();
-        } else {
-            self.header.search_bar.set_search_mode(true);
-            self.header.compact_search.grab_focus();
-        }
+        self.toolbar.search.grab_focus();
+    }
+
+    fn clear_search(&self) {
+        self.toolbar.search.set_text("");
+        self.focus_search();
     }
 
     pub fn set_view(&self, view: LibraryView) {
@@ -248,16 +260,13 @@ impl LibraryPage {
         self.toolbar
             .grid_toggle
             .set_active(view == LibraryView::Grid);
-        // Before the first snapshot an empty store means "still loading",
-        // not "no apps": leave the loading (or error) screen up.
-        if self.store.n_items() > 0 {
-            self.refresh_visible_state();
-        }
+        self.refresh_visible_state();
     }
 
-    pub fn set_filter(&self, filter: Filter) {
+    fn focus_filter(&self, filter: Filter) {
         if let Some((_, button, _)) = self.toolbar.chips.iter().find(|(f, _, _)| *f == filter) {
             button.set_active(true);
+            button.grab_focus();
         }
     }
 
@@ -267,42 +276,12 @@ impl LibraryPage {
     }
 
     /// Shows only apps in `location` (a sidebar folder); `name` is how it
-    /// reads in the header.
+    /// reads above the results.
     pub fn set_location(&self, location: Option<PathBuf>, name: String) {
         *self.query.location.borrow_mut() = location;
         *self.query.location_name.borrow_mut() = name;
         self.filter.changed(gtk::FilterChange::Different);
-        self.refresh_title();
         self.refresh_visible_state();
-    }
-
-    /// `10 apps`, or `3 apps in ~/Downloads` while a folder filters the list.
-    fn refresh_title(&self) {
-        let location = self.query.location.borrow().clone();
-        let n = (0..self.store.n_items())
-            .filter_map(|i| self.store.item(i))
-            .filter_map(|o| entry_of(&o))
-            .filter(|e| {
-                location
-                    .as_ref()
-                    .is_none_or(|l| e.path.parent() == Some(l.as_path()))
-            })
-            .count();
-        let count = plural("{n} app", "{n} apps", n);
-        let text = match location {
-            Some(_) => fill("{} in {}", &[&count, &self.query.location_name.borrow()]),
-            None => count,
-        };
-        self.header.count_label.set_tooltip_text(Some(&text));
-        self.header.count_label.set_text(&text);
-    }
-
-    fn reset_filters(&self) {
-        self.header.search.set_text("");
-        self.query.set_text("");
-        self.set_filter(Filter::All);
-        self.set_location(None, String::new());
-        self.focus_search();
     }
 
     /// Newer versions found by the update checker, by app id.
@@ -316,17 +295,16 @@ impl LibraryPage {
             .filter_map(|o| entry_of(&o))
             .collect();
         self.replace_entries(entries);
+        self.refresh_visible_state();
     }
 
     pub fn set_checked(&self, checked: &str) {
         self.footer.check.set_text(checked);
     }
 
-    pub fn set_footer(&self, checked: &str, updates: &str, apps_dir: &str) {
+    pub fn set_footer(&self, checked: &str, apps_dir: &str) {
         self.footer.dir.set_tooltip_text(Some(apps_dir));
         self.footer.check.set_text(checked);
-        self.footer.updates.set_text(updates);
-        self.footer.updates.set_visible(!updates.is_empty());
         self.footer.dir.set_text(apps_dir);
     }
 
@@ -365,50 +343,27 @@ impl LibraryPage {
             gettext("Drop an .AppImage anywhere in this window, or choose one.")
         };
         self.states.empty_body.set_text(&body);
+        self.refresh_collection();
     }
 
-    /// Hides secondary columns and swaps header controls below 900 px.
+    /// Keep the primary data and actions visible beside the sidebar rail.
     pub fn add_compact_setters(&self, bp: &adw::Breakpoint) {
-        let hidden = self
-            .states
-            .compact_columns
-            .iter()
-            .map(|c| c.clone().upcast::<glib::Object>())
-            .chain([
-                self.header.search_box.clone().upcast(),
-                self.toolbar.sort_button.clone().upcast(),
-                self.header.add_label.clone().upcast(),
-            ]);
-        for obj in hidden {
-            bp.add_setter(&obj, "visible", Some(&false.to_value()));
+        for column in &self.states.compact_columns {
+            bp.add_setter(column, "visible", Some(&false.to_value()));
         }
-        for obj in [
-            self.header.search_toggle.clone().upcast::<glib::Object>(),
-            self.header.search_bar.clone().upcast(),
-            self.header.sort_icon.clone().upcast(),
-        ] {
-            bp.add_setter(&obj, "visible", Some(&true.to_value()));
-        }
-        // An active search stays on screen when the header field goes away.
-        let (search, bar) = (
-            self.header.search.downgrade(),
-            self.header.search_bar.downgrade(),
-        );
-        bp.connect_apply(move |_| {
-            if let (Some(search), Some(bar)) = (search.upgrade(), bar.upgrade()) {
-                if !search.text().is_empty() {
-                    bar.set_search_mode(true);
-                }
-            }
-        });
     }
 
     pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
+        bp.add_setter(&self.states.grid, "max-columns", Some(&2u32.to_value()));
         bp.add_setter(
             &self.states.version_column,
             "visible",
             Some(&false.to_value()),
         );
+    }
+
+    pub fn add_tight_setters(&self, bp: &adw::Breakpoint) {
+        bp.add_setter(&self.check_label, "visible", Some(&false.to_value()));
     }
 
     fn replace_entries(&self, mut entries: Vec<Entry>) {
@@ -449,8 +404,6 @@ impl LibraryPage {
         if focused.is_some_and(|w| !position.is_some_and(|pos| self.states.focus_item(pos, &w))) {
             self.focus_search();
         }
-        self.refresh_title();
-        self.refresh_visible_state();
     }
 
     fn focused_in_views(&self) -> Option<gtk::Widget> {
@@ -461,85 +414,74 @@ impl LibraryPage {
             .filter(|f| f.is_ancestor(&self.states.column_view) || f.is_ancestor(&self.states.grid))
     }
 
-    /// Counts per filter, within the current search and location, so a
-    /// filter never promises rows it can't show.
-    fn refresh_chip_counts(&self) {
-        let entries: Vec<Entry> = (0..self.store.n_items())
-            .filter_map(|i| self.store.item(i))
-            .filter_map(|o| entry_of(&o))
-            .filter(|e| self.query.in_scope(e))
+    fn refresh_visible_state(&self) {
+        // Search and filters can change while a read is pending or has failed.
+        // Only a new snapshot replaces those states with collection results.
+        if !matches!(
+            self.states.stack.visible_child_name().as_deref(),
+            Some("loading" | "error")
+        ) {
+            self.refresh_collection();
+        }
+    }
+
+    fn refresh_collection(&self) {
+        let total = self.store.n_items();
+        self.toolbar.set_has_apps(total > 0);
+        if total > 0 {
+            self.refresh_summary();
+        }
+
+        if total == 0 {
+            self.show_state("empty");
+        } else if self.selection.n_items() == 0 {
+            self.states.no_results.show(&self.query);
+            self.show_state("noresults");
+        } else {
+            self.show_results();
+        }
+    }
+
+    fn refresh_summary(&self) {
+        let entries: Vec<_> = (0..self.store.n_items())
+            .filter_map(|i| self.store.item(i).and_then(|item| entry_of(&item)))
+            .filter(|entry| self.query.in_location(entry))
             .collect();
-        let unmanaged = entries
+        let scoped: Vec<_> = entries
             .iter()
-            .filter(|e| e.status == Status::Unmanaged)
-            .count();
+            .filter(|entry| self.query.matches_search(entry))
+            .collect();
+        let mut found = 0;
         for (filter, button, count) in &self.toolbar.chips {
-            let n = match filter {
-                Filter::All => entries.len(),
-                Filter::Integrated => entries
-                    .iter()
-                    .filter(|e| e.status == Status::Integrated)
-                    .count(),
-                Filter::Updates => entries.iter().filter(|e| e.update.is_some()).count(),
-                Filter::Unmanaged => unmanaged,
-            };
+            let n = scoped.iter().filter(|entry| filter.includes(entry)).count();
             count.set_text(&n.to_string());
             button.update_property(&[gtk::accessible::Property::Description(&plural(
                 "{n} app", "{n} apps", n,
             ))]);
+            if *filter == Filter::Unmanaged {
+                found = n;
+            }
+        }
+        let shown = self.selection.n_items() as usize;
+        let text = result_count(shown, entries.len(), &self.query.location_name.borrow());
+        if self.query.filter.get() == Filter::Unmanaged {
+            found = 0;
+        }
+        self.toolbar.set_summary(&text, found);
+    }
+
+    fn show_results(&self) {
+        if self.selection.n_items() > 0 {
+            let page = match self.view.get() {
+                LibraryView::List => "list",
+                LibraryView::Grid => "grid",
+            };
+            self.show_state(page);
         }
     }
 
-    /// The unmanaged-apps banner, counting only what Review would reveal:
-    /// the current search and location.
-    fn refresh_banner(&self, total: u32) {
-        let unmanaged = (0..total)
-            .filter_map(|i| self.store.item(i))
-            .filter_map(|o| entry_of(&o))
-            .filter(|e| e.status == Status::Unmanaged && self.query.in_scope(e))
-            .count();
-        self.banner.text.set_markup(&format!(
-            "<b>{}</b> {}",
-            glib::markup_escape_text(&plural(
-                "{n} AppImage isn’t managed.",
-                "{n} AppImages aren’t managed.",
-                unmanaged
-            )),
-            glib::markup_escape_text(&plural(
-                "It runs, but has no menu entry, icon or update source.",
-                "They run, but have no menu entry, icon or update source.",
-                unmanaged
-            ))
-        ));
-        self.banner.bar.set_visible(
-            unmanaged > 0 && self.query.filter.get() != Some(Filter::Unmanaged) && total > 0,
-        );
-    }
-
-    fn refresh_visible_state(&self) {
-        let total = self.store.n_items();
-        let shown = self.selection.n_items();
-        self.refresh_banner(total);
-        self.refresh_chip_counts();
-        let page = if total == 0 {
-            "empty"
-        } else if shown == 0 {
-            let text = &self.query.text.borrow().entered;
-            self.states.no_results.set_text(&if text.is_empty() {
-                gettext("Nothing here.")
-            } else {
-                fill("No apps match “{}”.", &[text])
-            });
-            "noresults"
-        } else if self.view.get() == LibraryView::Grid {
-            "grid"
-        } else {
-            "list"
-        };
-        self.toolbar.bar.set_visible(total > 0);
-        // Compact mode keeps these in the header; nothing to sort or search.
-        self.header.sort_icon.set_sensitive(total > 0);
-        self.header.search_toggle.set_sensitive(total > 0);
+    fn show_state(&self, page: &str) {
+        // Only the transition from loading uses motion; filtering feels immediate.
         self.states.stack.set_transition_type(
             if self.states.stack.visible_child_name().as_deref() == Some("loading") {
                 gtk::StackTransitionType::Crossfade
@@ -582,24 +524,21 @@ impl LibraryPage {
         let emit = a.on_action.clone();
         let header = chrome::header(&emit);
         let toolbar = chrome::toolbar(&a, &emit);
-        let banner = chrome::banner(a.weak.clone());
         let states = views::states(&a.selection, &emit, a.weak.clone());
         let footer = chrome::footer();
 
         let body = vbox(0);
         body.append(&toolbar.bar);
-        body.append(&banner.bar);
         body.append(&states.stack);
         let root = adw::ToolbarView::new();
         root.add_css_class("ox-content");
         root.add_top_bar(&header.bar);
-        root.add_top_bar(&header.search_bar);
         root.set_content(Some(&body));
         root.add_bottom_bar(&footer.bar);
 
-        chrome::install_sort_action(&root, &a, &toolbar.sort_button);
-        chrome::connect_search(&header, &a);
-        install_delete_key(&root, &a.selection, emit, &header);
+        chrome::install_sort_action(&root, &a, &toolbar.sort_label);
+        chrome::connect_search(&toolbar.search, &a);
+        install_delete_key(&root, &a.selection, emit, &toolbar.search);
 
         Self {
             root,
@@ -608,9 +547,8 @@ impl LibraryPage {
             selection: a.selection,
             query: a.query,
             view: Cell::new(LibraryView::List),
-            header,
+            check_label: header.check_label,
             toolbar,
-            banner,
             footer,
             states,
             adoptable: RefCell::new(Vec::new()),
@@ -619,23 +557,35 @@ impl LibraryPage {
     }
 }
 
+fn result_count(shown: usize, total: usize, location: &str) -> String {
+    let count = if shown == total {
+        plural("{n} AppImage", "{n} AppImages", shown)
+    } else {
+        fill(
+            "{} of {} AppImages",
+            &[&shown.to_string(), &total.to_string()],
+        )
+    };
+    if location.is_empty() {
+        count
+    } else {
+        fill("{} in {}", &[&count, location])
+    }
+}
+
 /// Delete on a selected row asks to remove it (unless typing in search).
 fn install_delete_key(
     root: &adw::ToolbarView,
     selection: &gtk::SingleSelection,
     emit: Emit,
-    header: &chrome::Header,
+    search: &gtk::SearchEntry,
 ) {
     let keys = gtk::EventControllerKey::new();
     let sel = selection.clone();
-    let search = header.search.clone();
-    let compact = header.compact_search.clone();
+    let search = search.clone();
     keys.connect_key_pressed(move |_, key, _, _| {
         // The entry's inner text widget holds focus, so check focus-within.
-        let typing = search.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN)
-            || compact
-                .state_flags()
-                .contains(gtk::StateFlags::FOCUS_WITHIN);
+        let typing = search.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN);
         let selected = (key == gtk::gdk::Key::Delete && !typing)
             .then(|| sel.selected_item().and_then(|o| entry_of(&o)))
             .flatten();

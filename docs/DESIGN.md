@@ -18,21 +18,23 @@ Tokens: [`design/tokens/tokens.json`](../design/tokens/tokens.json) is the sourc
 | Width | Layout |
 |---|---|
 | ≥ 900 px | 216 px sidebar + content. Default window 1100 × 750. |
-| < 900 px | Sidebar collapses to a 52 px icon rail; header actions become icon buttons; library drops Size, Source and Last used columns. |
-| Minimum | 640 × 480. Details switches from two columns to one below 820 px. |
+| < 980 px | Library hides Source and size and Last used columns. |
+| < 900 px | Sidebar collapses to a 52 px icon rail. |
+| < 820 px | Library moves version information under the app name. Details uses one column. |
+| Minimum | 640 × 480. |
 
-Headerbar: 52 px. Sidebar header holds the app mark, name and version.
+Headerbar: 52 px. The sidebar header holds the app mark, name and version. At the tightest text-scaled breakpoint, the Library’s update check appears as an icon with its accessible name.
 Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources*, storage meter, Settings.
 
 ## Screens
 
 ### 1. Library (`Main.dc.html`, `LibraryLight.dc.html`)
-- Header: title + count, search (`Ctrl+K`), check for updates, **Add AppImage** (primary).
-- Toolbar: segmented filter **All / Integrated / Updates / Unmanaged** with counts, sort menu, list/grid toggle.
-- Banner when unmanaged AppImages exist (found in watched folders), with **Review** → filters to Unmanaged.
-- List row (44 px): app tile 28 px · name + path (mono, ellipsized) · version · size · source · status · last used · Launch / More.
-- Grid card: tile 40 px · name · version · size · status.
-- Status: `Integrated` (verdigris dot) · `↑ <version>` (copper chip) · `Unmanaged` (dashed outline).
+- Header: **Check for updates** starts a check in Updates. **Add AppImage** opens the file chooser.
+- Search (`Ctrl+K` or `Ctrl+F`), sorting, and the list/grid switch share a toolbar across window sizes. Filter counts respect the current search and location. The result count shows how many apps are visible within the selected location.
+- **Files found in watched folders** applies **Ready to import** while preserving search and location. Empty results show the controls needed to clear each active constraint.
+- The list shows name, version, source and size, status, last use, and actions. The grid shares the same version, status and actions and uses two columns in the narrow layout. The full path is available on the name tooltip.
+- A release available to install appears alongside the current version. **In app menu**, **Outside app menu**, and **Ready to import** describe management and integration. **File missing** appears beside the relevant integration state.
+- Both views label **Launch** and **Details** explicitly. Files outside Oxilift’s management offer **Import** and can still be launched.
 - Drag & drop anywhere in the window → full-content drop zone overlay (dashed copper border) showing file name and size.
 
 ### 2. Application details (`Details.dc.html`)

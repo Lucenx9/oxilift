@@ -386,24 +386,32 @@ impl Ui {
         });
     }
 
-    /// Below 900 sp: icon rail and compact library. Below 820 sp: also a
-    /// single details column. Larger fonts need more room. Only one breakpoint
-    /// applies at a time (the last matching one), so the narrow one repeats
-    /// the compact setters.
+    /// The Library drops secondary columns below 980 sp. The icon rail
+    /// starts below 900 sp, and details use one column below 820 sp.
+    /// Only the last matching breakpoint applies, so narrower ones repeat
+    /// the Library column and sidebar setters they still need.
     fn add_breakpoints(&self) {
         let settings = self.window.settings();
+        let fewer_columns = widgets::width_breakpoint(980.0, &settings);
+        self.library.add_compact_setters(&fewer_columns);
+        self.window.add_breakpoint(fewer_columns);
         let compact = widgets::width_breakpoint(900.0, &settings);
         let narrow = widgets::width_breakpoint(820.0, &settings);
-        for bp in [&compact, &narrow] {
+        let tight = widgets::width_breakpoint(575.0, &settings);
+        for bp in [&compact, &narrow, &tight] {
             bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
             self.settings.add_compact_setters(bp);
             bp.add_setter(&self.sidebar.rail, "visible", Some(&true.to_value()));
             self.library.add_compact_setters(bp);
         }
-        self.details.add_narrow_setters(&narrow);
-        self.library.add_narrow_setters(&narrow);
+        for bp in [&narrow, &tight] {
+            self.details.add_narrow_setters(bp);
+            self.library.add_narrow_setters(bp);
+        }
+        self.library.add_tight_setters(&tight);
         self.window.add_breakpoint(compact);
         self.window.add_breakpoint(narrow);
+        self.window.add_breakpoint(tight);
     }
 
     fn on_settings(self: &Rc<Self>, action: SettingsAction) {
@@ -568,7 +576,11 @@ impl Ui {
             Action::Add => self.choose_files(false),
             Action::Adopt(paths) => self.import(paths),
             Action::Reload => self.reload(),
-            Action::FiltersReset => self.select_page(Page::Library),
+            Action::ClearLocation => {
+                self.library.set_location(None, String::new());
+                self.select_page(Page::Library);
+                self.library.focus_search();
+            }
             Action::ViewChanged(view) => {
                 self.backend.config.borrow_mut().appearance.view = view;
                 self.backend.save_config();
@@ -846,7 +858,6 @@ impl Ui {
     fn refresh_update_summary(&self) {
         let checked = self.checked_text();
         let versions = self.center.state().versions();
-        let n = versions.len();
         if let Some(id) = self.details.app_id() {
             self.details.set_update(versions.get(&id).cloned());
         }
@@ -854,16 +865,8 @@ impl Ui {
             .set_updates(self.center.state().actionable().count());
         self.sidebar.set_queue(self.center.queue());
         self.library.set_updates(versions);
-        let updates = if n > 0 {
-            plural("{n} update available", "{n} updates available", n)
-        } else {
-            String::new()
-        };
-        self.library.set_footer(
-            &checked,
-            &updates,
-            &self.backend.display(&self.backend.apps_dir()),
-        );
+        self.library
+            .set_footer(&checked, &self.backend.display(&self.backend.apps_dir()));
     }
 
     fn on_import(self: &Rc<Self>, action: ImportAction) {
