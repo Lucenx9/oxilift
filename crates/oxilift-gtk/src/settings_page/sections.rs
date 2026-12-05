@@ -258,6 +258,7 @@ struct SwitchGuard {
 fn watch_folders(ctx: &C) -> (String, gtk::Box) {
     let title = gettext("Watch folders");
     let chips = gtk::FlowBox::new();
+    chips.add_css_class("ox-watch-folders");
     chips.set_selection_mode(gtk::SelectionMode::None);
     chips.set_halign(gtk::Align::Start);
     chips.set_column_spacing(6);
