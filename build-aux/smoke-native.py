@@ -15,10 +15,11 @@ APPIMAGE_MIME = "application/vnd.appimage"
 
 def wait_for(predicate, description):
     deadline = time.monotonic() + 15
-    while not predicate():
+    while not (result := predicate()):
         if time.monotonic() >= deadline:
             raise RuntimeError(f"Timed out waiting for {description}")
         time.sleep(0.1)
+    return result
 
 
 def isolate_desktop(root, prefix):
@@ -55,48 +56,92 @@ def accessible_names(node, role=None):
     return (item.get_name() for item in items)
 
 
-def check_settings_search(desktop):
+def click_accessible(window, item, atspi):
+    def allocated_bounds():
+        bounds = item.get_extents(atspi.CoordType.WINDOW)
+        if bounds.width > 0 and bounds.height > 0:
+            return bounds
+
+    bounds = wait_for(allocated_bounds, f"the layout of {item.get_name()!r}")
+    subprocess.run(
+        ["xdotool", "mousemove", "--window", window, str(bounds.x + bounds.width // 2),
+         str(bounds.y + bounds.height // 2), "click", "1"],
+        check=True,
+    )
+
+
+def has_focus(item, atspi):
+    return item.get_state_set().contains(atspi.StateType.FOCUSED)
+
+
+def search_text(search, atspi):
+    return atspi.Text.get_text(search, 0, atspi.Text.get_character_count(search))
+
+
+def check_library_search(window, desktop, atspi, query):
+    subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
+    wait_for(lambda: "Search apps" in accessible_names(desktop), "the Library search field")
+    search = next(item for item in accessibles(desktop) if item.get_name() == "Search apps")
+    status = next(item for item in accessibles(desktop) if item.get_name() == "Not checked yet")
+    wait_for(lambda: has_focus(search, atspi), "Ctrl+K to focus the Library search")
+    subprocess.run(["xdotool", "key", "ctrl+a", "type", query], check=True)
+    wait_for(lambda: search_text(search, atspi) == query, "the typed Library search query")
+    click_accessible(window, status, atspi)
+    wait_for(lambda: not has_focus(search, atspi), "the Library search to lose focus on click")
+    if search_text(search, atspi) != query:
+        raise RuntimeError("The Library search lost its query")
+    subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
+    wait_for(lambda: has_focus(search, atspi), "Ctrl+K to refocus the Library search")
+    subprocess.run(["xdotool", "key", "Tab"], check=True)
+    wait_for(lambda: not has_focus(search, atspi), "Tab to leave the Library search")
+
+
+def check_settings_search(window, desktop, atspi):
     search = next(item for item in accessibles(desktop) if item.get_name() == "Search settings")
+    subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
+    wait_for(lambda: has_focus(search, atspi), "Ctrl+K to focus the Settings search")
     search.get_editable_text_iface().set_text_contents("CAFE\u0301")
     wait_for(
         lambda: "Export report…" not in accessible_names(desktop),
         "the Settings search to hide unrelated rows",
     )
-    if "Default folder" not in accessible_names(desktop):
+    folder = next((item for item in accessibles(desktop) if item.get_name() == "Default folder"), None)
+    if folder is None:
         raise RuntimeError("The Settings search missed the folder with a canonically equivalent name")
+    click_accessible(window, folder, atspi)
+    wait_for(lambda: not has_focus(search, atspi), "the Settings search to lose focus on click")
+    if search_text(search, atspi) != "CAFE\u0301" or "Export report…" in accessible_names(desktop):
+        raise RuntimeError("The Settings search lost its query or filter")
 
 
-def check_settings_navigation(window):
-    import gi
+def resize_window(window, width, height):
+    subprocess.run(["xdotool", "windowsize", "--sync", window, str(width), str(height)], check=True)
 
-    gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi
 
-    def resize(height):
-        subprocess.run(["xdotool", "windowsize", "--sync", window, "1920", str(height)], check=True)
-
-    desktop = Atspi.get_desktop(0)
-
+def check_settings_navigation(window, desktop, atspi):
     def navigation_visible():
         return "Settings sections" in accessible_names(desktop)
 
-    resize(1034)
-    subprocess.run(["xdotool", "windowfocus", window, "key", "ctrl+comma"], check=True)
+    resize_window(window, 1920, 1034)
+    subprocess.run(["xdotool", "key", "ctrl+comma"], check=True)
     wait_for(
-        lambda: "Export report…" in accessible_names(desktop, Atspi.Role.PUSH_BUTTON),
+        lambda: "Export report…" in accessible_names(desktop, atspi.Role.PUSH_BUTTON),
         "the Settings export button's accessible name",
     )
     if navigation_visible():
         raise RuntimeError("Settings sections list is visible at 1920×1034")
-    resize(560)
+    resize_window(window, 1920, 560)
     wait_for(navigation_visible, "the list when Settings scrolls")
-    resize(1034)
+    resize_window(window, 1920, 1034)
     wait_for(lambda: not navigation_visible(), "the list to disappear")
-    check_settings_search(desktop)
+    check_settings_search(window, desktop, atspi)
 
 
 def launch_native(handler):
-    from gi.repository import Gio, GLib
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi, Gio, GLib
 
     if not handler.launch([], None):
         raise RuntimeError("GIO could not launch the native installation")
@@ -105,7 +150,16 @@ def launch_native(handler):
         text=True,
         timeout=15,
     ).splitlines()[0]
-    check_settings_navigation(window)
+    desktop = Atspi.get_desktop(0)
+    # Start narrow so Ctrl+K opens the closed compact search bar.
+    resize_window(window, 800, 700)
+    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+    wait_for(lambda: "Search (Ctrl+K)" in accessible_names(desktop), "the compact search button")
+    check_library_search(window, desktop, Atspi, "compact")
+    resize_window(window, 1920, 1034)
+    wait_for(lambda: "Search apps" in accessible_names(desktop), "the Library header")
+    check_library_search(window, desktop, Atspi, "oxilift")
+    check_settings_navigation(window, desktop, Atspi)
     subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
     bus = Gio.DBusProxy.new_for_bus_sync(
         Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
@@ -161,4 +215,4 @@ def exercise_install(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="oxilift-native-") as temporary:
         exercise_install(Path(temporary))
-    print("Native desktop launch, Settings navigation, AppImage handler and file forwarding passed.")
+    print("Native launch, search focus, Settings navigation, AppImage handler and file forwarding passed.")

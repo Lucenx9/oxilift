@@ -1013,7 +1013,37 @@ fn build_window(app: &adw::Application) -> adw::ApplicationWindow {
     window.set_default_size(1100, 750);
     window.set_size_request(640, 480);
     window.set_help_overlay(Some(&crate::shortcuts::window()));
+    dismiss_search_focus_on_click(&window);
     window
+}
+
+fn dismiss_search_focus_on_click(window: &adw::ApplicationWindow) {
+    let click = gtk::GestureClick::new();
+    // See clicks even when a child handles them, without claiming the gesture.
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = window.downgrade();
+    click.connect_pressed(move |_, _, x, y| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let Some(search) = GtkWindowExt::focus(&window)
+            .and_then(|focus| focus.ancestor(gtk::SearchEntry::static_type()))
+        else {
+            return;
+        };
+        // The Library shortcut badge sits inside the visible search box.
+        let search_area = search
+            .parent()
+            .filter(|parent| parent.has_css_class("ox-search-box"))
+            .unwrap_or(search);
+        let clicked_inside = window
+            .pick(x, y, gtk::PickFlags::DEFAULT)
+            .is_some_and(|target| target == search_area || target.is_ancestor(&search_area));
+        if !clicked_inside {
+            GtkWindowExt::set_focus(&window, None::<&gtk::Widget>);
+        }
+    });
+    window.add_controller(click);
 }
 
 /// A screen's action callback that reaches the window without keeping it
