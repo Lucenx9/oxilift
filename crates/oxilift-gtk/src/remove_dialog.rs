@@ -23,6 +23,9 @@ pub async fn choose(
 ) -> Option<RemovalPlan> {
     let dialog = adw::AlertDialog::new(Some(&fill("Remove {}?", &[name])), None);
     dialog.add_css_class("ox-dialog");
+    dialog.set_follows_content_size(false);
+    let width = 360.0 * widgets::text_scale(&parent.settings());
+    dialog.set_content_width(width.min(540.0) as i32);
     dialog.add_response("cancel", &gettext("Cancel"));
     dialog.add_response(REMOVE, "");
     dialog.set_response_appearance(REMOVE, adw::ResponseAppearance::Destructive);
@@ -46,20 +49,23 @@ pub async fn choose(
     for group in groups(&plan.borrow()) {
         body.append(&group_row(&group, &plan, update_label.clone()));
     }
-    let note = wrapped(
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_overlay_scrolling(false);
+    scroll.set_max_content_height(300);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_child(Some(&body));
+
+    let content = vbox(12);
+    content.append(&scroll);
+    content.append(&wrapped(
         &fill(
             "Files you made with {} elsewhere are never touched.",
             &[name],
         ),
         &["ox-muted"],
-    );
-    body.append(&note);
-    let scroll = gtk::ScrolledWindow::new();
-    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
-    scroll.set_max_content_height(300);
-    scroll.set_propagate_natural_height(true);
-    scroll.set_child(Some(&body));
-    dialog.set_extra_child(Some(&scroll));
+    ));
+    dialog.set_extra_child(Some(&content));
 
     let response = dialog.choose_future(Some(parent)).await;
     (response == REMOVE).then(|| plan.borrow().clone())
