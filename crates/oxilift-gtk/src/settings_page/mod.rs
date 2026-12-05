@@ -143,8 +143,8 @@ impl SettingsPage {
         let sidebar = sidebar(&nav, &exit);
         let (scroller, results_title, no_match) = preferences(&sections);
         let split = adw::NavigationSplitView::new();
-        split.set_min_sidebar_width(216.0);
-        split.set_max_sidebar_width(216.0);
+        split.set_min_sidebar_width(240.0);
+        split.set_max_sidebar_width(240.0);
         split.set_sidebar(Some(&adw::NavigationPage::new(
             &sidebar,
             &gettext("Settings sections"),
@@ -484,7 +484,9 @@ fn section_navigation(sections: &[Section]) -> gtk::ListBox {
         icon.set_pixel_size(16);
         icon.set_accessible_role(gtk::AccessibleRole::Presentation);
         content.append(&icon);
-        content.append(&widgets::wrapped(&section.title, &[]));
+        let title = widgets::wrapped(&section.title, &[]);
+        title.set_hexpand(true);
+        content.append(&title);
         row.set_child(Some(&content));
         nav.append(&row);
     }

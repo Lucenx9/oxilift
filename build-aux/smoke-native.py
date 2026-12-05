@@ -56,13 +56,17 @@ def accessible_names(node, role=None):
     return (item.get_name() for item in items)
 
 
-def click_accessible(window, item, atspi):
+def wait_for_bounds(item, atspi):
     def allocated_bounds():
         bounds = item.get_extents(atspi.CoordType.WINDOW)
         if bounds.width > 0 and bounds.height > 0:
             return bounds
 
-    bounds = wait_for(allocated_bounds, f"the layout of {item.get_name()!r}")
+    return wait_for(allocated_bounds, f"the layout of {item.get_name()!r}")
+
+
+def click_accessible(window, item, atspi):
+    bounds = wait_for_bounds(item, atspi)
     subprocess.run(
         ["xdotool", "mousemove", "--window", window, str(bounds.x + bounds.width // 2),
          str(bounds.y + bounds.height // 2), "click", "1"],
@@ -135,6 +139,30 @@ def click_named(window, desktop, atspi, name):
     click_accessible(window, item, atspi)
 
 
+def check_sidebar_label(desktop, atspi, name):
+    label = wait_for(
+        lambda: next(
+            (item for item in accessibles(desktop)
+             if item.get_name() == name and item.get_role() == atspi.Role.LABEL),
+            None,
+        ),
+        f"the sidebar label {name}",
+    )
+    row = wait_for_bounds(label.get_parent(), atspi)
+    bounds = wait_for_bounds(label, atspi)
+    leading = bounds.x - row.x
+    trailing = row.x + row.width - bounds.x - bounds.width
+    first_line = atspi.Text.get_string_at_offset(label, 0, atspi.TextGranularity.LINE)
+    if first_line.end_offset < len(name) or trailing >= leading:
+        raise RuntimeError(
+            f"The sidebar label {name!r} wraps or leaves row width unused. "
+            f"Label bounds: {(bounds.x, bounds.y, bounds.width, bounds.height)}. "
+            f"Row bounds: {(row.x, row.y, row.width, row.height)}. "
+            f"Leading space: {leading}px. Trailing space: {trailing}px. "
+            f"First line: {first_line.end_offset} of {len(name)} characters."
+        )
+
+
 def check_settings_license(window, desktop, atspi):
     click_named(window, desktop, atspi, "Legal")
     button = wait_for(
@@ -167,6 +195,7 @@ def check_settings_navigation(window, desktop, atspi):
     resize_window(window, 1920, 1034)
     subprocess.run(["xdotool", "key", "ctrl+comma"], check=True)
     wait_for(lambda: "Default folder" in accessible_names(desktop), "the Storage category")
+    check_sidebar_label(desktop, atspi, "Appearance")
     click_named(window, desktop, atspi, "Updates")
     wait_for(lambda: "Check automatically" in accessible_names(desktop), "the Updates category")
     if "Default folder" in accessible_names(desktop):
@@ -230,6 +259,8 @@ def launch_native(handler):
     check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
     check_return_to_library(desktop, Atspi)
+    click_named(window, desktop, Atspi, "Import")
+    check_sidebar_label(desktop, Atspi, "Install")
     subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
     bus = Gio.DBusProxy.new_for_bus_sync(
         Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
