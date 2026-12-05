@@ -55,9 +55,13 @@ pub fn window() -> gtk::ShortcutsWindow {
         .property("modal", true)
         .build();
     window.add_section(&section);
-    // It isn't one of the app's windows, so app shortcuts don't reach it.
-    let quit = gtk::ShortcutController::new();
-    quit.add_shortcut(gtk::Shortcut::new(
+    // The help overlay handles these shortcuts locally.
+    let shortcuts = gtk::ShortcutController::new();
+    shortcuts.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("<Control>w"),
+        Some(gtk::NamedAction::new("window.close")),
+    ));
+    shortcuts.add_shortcut(gtk::Shortcut::new(
         gtk::ShortcutTrigger::parse_string("<Control>q"),
         Some(gtk::CallbackAction::new(|_, _| {
             if let Some(app) = gtk::gio::Application::default() {
@@ -66,6 +70,6 @@ pub fn window() -> gtk::ShortcutsWindow {
             gtk::glib::Propagation::Stop
         })),
     ));
-    window.add_controller(quit);
+    window.add_controller(shortcuts);
     window
 }
