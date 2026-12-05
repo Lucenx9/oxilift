@@ -187,9 +187,7 @@ fn build_column_view(
     view.add_css_class("ox-library");
     view.set_show_row_separators(false);
     view.set_reorderable(false);
-    view.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Installed AppImages",
-    ))]);
+    view.update_property(&[gtk::accessible::Property::Label(&gettext("AppImages"))]);
 
     let version = column(&gettext("Version"), Some(scaled(100)), |e| {
         ellipsized(e.version.as_deref().unwrap_or("—"), &["ox-mono"]).upcast()
@@ -349,9 +347,7 @@ fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
     grid.add_css_class("ox-grid");
     grid.set_max_columns(4);
     grid.set_min_columns(2);
-    grid.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Installed AppImages",
-    ))]);
+    grid.update_property(&[gtk::accessible::Property::Label(&gettext("AppImages"))]);
     grid
 }
 
