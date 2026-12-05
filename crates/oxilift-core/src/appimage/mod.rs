@@ -199,10 +199,6 @@ pub(crate) fn inspect_file(path: &Path, file: File) -> Result<AppImageInfo, Insp
 }
 
 /// Reads the root desktop entry for a direct launch using the reviewed descriptor.
-#[allow(
-    dead_code,
-    reason = "used by the direct launcher on the integration branch"
-)]
 pub(crate) fn requires_terminal(file: File) -> bool {
     let read = || -> Result<_, InspectError> {
         let rt = runtime::read(&file, file.metadata()?.len())?;

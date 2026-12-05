@@ -51,29 +51,33 @@ fn spawn(mut command: Command) -> io::Result<u32> {
 /// Starts a supported, unmanaged AppImage in place. A file without
 /// execute bits needs the owner's bit before it can be launched.
 pub fn launch_unmanaged(path: &Path) -> io::Result<bool> {
-    if !prepare_unmanaged(path)? {
+    let Some(file) = prepare_unmanaged(path)? else {
         return Ok(false);
+    };
+    if crate::appimage::requires_terminal(file) {
+        terminal::launch(&[std::path::absolute(path)?.into_os_string()])?;
+    } else {
+        launch(path, &LaunchOptions::default(), &[])?;
     }
-    launch(path, &LaunchOptions::default(), &[])?;
     Ok(true)
 }
 
-fn prepare_unmanaged(path: &Path) -> io::Result<bool> {
+fn prepare_unmanaged(path: &Path) -> io::Result<Option<std::fs::File>> {
     let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let Ok(fd) = open(path, flags, Mode::empty()) else {
-        return Ok(false);
+        return Ok(None);
     };
     let file = std::fs::File::from(fd);
     let metadata = file.metadata()?;
     if !metadata.is_file() || !crate::appimage::has_appimage_magic(&file) {
-        return Ok(false);
+        return Ok(None);
     }
     let mut permissions = metadata.permissions();
     if permissions.mode() & 0o111 == 0 {
         permissions.set_mode(permissions.mode() | 0o100);
         file.set_permissions(permissions)?;
     }
-    Ok(true)
+    Ok(Some(file))
 }
 
 /// Keep host paths while omitting the launcher's temporary AppImage mount.
@@ -198,8 +202,23 @@ mod tests {
         std::fs::write(&path, b"\x7fELF\0\0\0\0AI\x02").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
 
-        assert!(prepare_unmanaged(&path).unwrap());
+        assert!(prepare_unmanaged(&path).unwrap().is_some());
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o744);
+    }
+
+    #[test]
+    fn unmanaged_terminal_detection_reads_the_packaged_desktop_entry() {
+        let temp = tempfile::tempdir().unwrap();
+        let image = temp.path().join("Console.AppImage");
+        for terminal in ["true", "false"] {
+            let desktop = format!("[Desktop Entry]\nType=Application\nName=Console\nExec=AppRun\nTerminal={terminal}\n");
+            crate::testing::Fixture::default()
+                .file("console.desktop", desktop.as_bytes())
+                .write_to(&image)
+                .unwrap();
+            let file = prepare_unmanaged(&image).unwrap().unwrap();
+            assert_eq!(crate::appimage::requires_terminal(file), terminal == "true");
+        }
     }
 
     fn wait_until(mut f: impl FnMut() -> bool) -> bool {
