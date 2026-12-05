@@ -31,12 +31,46 @@ def isolate_desktop(root, prefix):
     os.environ["XDG_RUNTIME_DIR"] = str(runtime)
     os.environ["XDG_DATA_DIRS"] = f"{prefix / 'share'}:/usr/share"
     os.environ["GDK_BACKEND"] = "x11"
+    os.environ["GTK_A11Y"] = "atspi"
+    os.environ["LC_ALL"] = "C.UTF-8"
     config = root / "config" / "oxilift"
     config.mkdir()
     (config / "config.toml").write_text(
         f"[storage]\napps_dir = {json.dumps(str(root / 'Applications'))}\n",
         encoding="utf-8",
     )
+
+
+def accessible_names(node):
+    if node is not None:
+        yield node.get_name()
+        for index in range(node.get_child_count()):
+            yield from accessible_names(node.get_child_at_index(index))
+
+
+def check_settings_navigation(window):
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    def resize(height):
+        subprocess.run(["xdotool", "windowsize", "--sync", window, "1920", str(height)], check=True)
+
+    desktop = Atspi.get_desktop(0)
+
+    def navigation_visible():
+        return "Settings sections" in accessible_names(desktop)
+
+    resize(1034)
+    subprocess.run(["xdotool", "windowfocus", window, "key", "ctrl+comma"], check=True)
+    wait_for(lambda: "Export report…" in accessible_names(desktop), "the last Settings row")
+    if navigation_visible():
+        raise RuntimeError("Settings sections list is visible at 1920×1034")
+    resize(560)
+    wait_for(navigation_visible, "the list when Settings scrolls")
+    resize(1034)
+    wait_for(lambda: not navigation_visible(), "the list to disappear")
 
 
 def launch_native(handler):
@@ -49,7 +83,8 @@ def launch_native(handler):
         text=True,
         timeout=15,
     ).splitlines()[0]
-    subprocess.run(["xdotool", "windowfocus", window, "key", "ctrl+q"], check=True)
+    check_settings_navigation(window)
+    subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
     bus = Gio.DBusProxy.new_for_bus_sync(
         Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
         "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", None,
@@ -104,4 +139,4 @@ def exercise_install(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="oxilift-native-") as temporary:
         exercise_install(Path(temporary))
-    print("Native desktop launch, AppImage handler and file forwarding passed.")
+    print("Native desktop launch, Settings navigation, AppImage handler and file forwarding passed.")

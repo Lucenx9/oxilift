@@ -26,7 +26,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-dev libadwaita-1-dev gettext desktop-file-utils appstream \
-            dbus-daemon python3-gi xauth xdotool xvfb
+            at-spi2-core dbus-daemon gir1.2-atspi-2.0 python3-gi xauth xdotool xvfb
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: rustfmt, clippy
@@ -40,7 +40,7 @@ jobs:
       - name: Validate AppStream metadata
         run: appstreamcli validate --no-net crates/oxilift-gtk/data/io.github.lucenx9.Oxilift.metainfo.xml
       - name: Build and smoke-test the native installation
-        run: xvfb-run -a dbus-run-session -- /usr/bin/python3 build-aux/smoke-native.py
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' dbus-run-session -- /usr/bin/python3 build-aux/smoke-native.py
       - name: Minimum supported Rust
         run: |
           rustup toolchain install 1.92.0 --profile minimal
