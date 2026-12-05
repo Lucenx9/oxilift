@@ -9,6 +9,10 @@ use crate::backend::{Entry, Status};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
+const LAUNCH: &str = "library-launch";
+const DETAILS: &str = "library-details";
+const ADOPT: &str = "library-adopt";
+
 /// The page's stack of content views and the widgets it updates later.
 pub(super) struct States {
     pub stack: gtk::Stack,
@@ -16,6 +20,7 @@ pub(super) struct States {
     pub grid: gtk::GridView,
     pub compact_columns: Vec<gtk::ColumnViewColumn>,
     pub version_column: gtk::ColumnViewColumn,
+    action_columns: [gtk::ColumnViewColumn; 2],
     pub empty_body: gtk::Label,
     pub adopt_button: gtk::Button,
     pub loading_label: gtk::Label,
@@ -28,7 +33,8 @@ pub(super) fn states(
     emit: &Emit,
     weak: Weak<LibraryPage>,
 ) -> States {
-    let (column_view, compact_columns, version_column) = build_column_view(selection, emit.clone());
+    let (column_view, compact_columns, version_column, action_columns) =
+        build_column_view(selection, emit.clone());
     let grid = build_grid(selection, emit.clone());
     let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak.clone());
     let (loading, loading_label) = build_loading();
@@ -52,12 +58,59 @@ pub(super) fn states(
         grid,
         compact_columns,
         version_column,
+        action_columns,
         empty_body,
         adopt_button,
         loading_label,
         error_label,
         no_results,
     }
+}
+
+impl States {
+    pub fn focus_item(&self, position: u32, previous: &gtk::Widget) -> bool {
+        let flags = gtk::ListScrollFlags::FOCUS;
+        let name = previous.widget_name();
+        let action = match name.as_str() {
+            LAUNCH => Some(0),
+            DETAILS | ADOPT => Some(1),
+            _ => None,
+        };
+        if self.stack.visible_child_name().as_deref() == Some("grid") {
+            self.grid.scroll_to(position, flags, None);
+            return action.is_none()
+                || self
+                    .grid
+                    .focus_child()
+                    .is_some_and(|item| focus_button(&item, &name));
+        }
+        self.column_view.scroll_to(
+            position,
+            action.map(|i| &self.action_columns[i]),
+            flags,
+            None,
+        );
+        action.is_none()
+            || self
+                .column_view
+                .root()
+                .and_then(|root| root.focus())
+                .is_some_and(|focus| focus.widget_name() == name)
+    }
+}
+
+fn focus_button(widget: &gtk::Widget, name: &str) -> bool {
+    if widget.widget_name() == name {
+        return widget.grab_focus();
+    }
+    let mut child = widget.first_child();
+    while let Some(w) = child {
+        if focus_button(&w, name) {
+            return true;
+        }
+        child = w.next_sibling();
+    }
+    false
 }
 
 fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
@@ -128,6 +181,7 @@ fn build_column_view(
     gtk::ColumnView,
     Vec<gtk::ColumnViewColumn>,
     gtk::ColumnViewColumn,
+    [gtk::ColumnViewColumn; 2],
 ) {
     let view = gtk::ColumnView::new(Some(selection.clone()));
     view.add_css_class("ox-library");
@@ -163,9 +217,17 @@ fn build_column_view(
         };
         ellipsized(&text, &["ox-subtle", "ox-label"]).upcast()
     });
-    let row_emit = emit.clone();
-    let actions = column("", Some(68), move |e| row_actions(e, row_emit.clone()));
-    for c in [&name, &version, &size, &source, &status, &last, &actions] {
+    let launch_emit = emit.clone();
+    let launch = column("", Some(34), move |e| {
+        launch_button(e, &launch_emit).upcast()
+    });
+    let inspect_emit = emit.clone();
+    let inspect = column("", Some(34), move |e| {
+        inspect_button(e, &inspect_emit).upcast()
+    });
+    for c in [
+        &name, &version, &size, &source, &status, &last, &launch, &inspect,
+    ] {
         view.append_column(c);
     }
     let sel = selection.clone();
@@ -174,7 +236,7 @@ fn build_column_view(
             emit(Action::Launch(e));
         }
     });
-    (view, vec![size, source, last], version)
+    (view, vec![size, source, last], version, [launch, inspect])
 }
 
 fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> gtk::Widget {
@@ -204,9 +266,7 @@ fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> g
     row.upcast()
 }
 
-fn row_actions(e: &Entry, emit: Emit) -> gtk::Widget {
-    let b = hbox(2);
-    b.set_halign(gtk::Align::End);
+fn launch_button(e: &Entry, emit: &Emit) -> gtk::Button {
     let launch = icon_button(
         "media-playback-start-symbolic",
         &fill("Launch {}", &[&e.name]),
@@ -215,19 +275,25 @@ fn row_actions(e: &Entry, emit: Emit) -> gtk::Widget {
     let em = emit.clone();
     launch.connect_clicked(move |_| em(Action::Launch(entry.clone())));
     launch.set_sensitive(!e.missing);
-    b.append(&launch);
+    launch.set_widget_name(LAUNCH);
+    launch
+}
+
+fn inspect_button(e: &Entry, emit: &Emit) -> gtk::Button {
+    let emit = emit.clone();
     if e.record.is_some() {
         let details = icon_button("go-next-symbolic", &fill("Details for {}", &[&e.name]));
         let entry = e.clone();
         details.connect_clicked(move |_| emit(Action::Details(entry.clone())));
-        b.append(&details);
+        details.set_widget_name(DETAILS);
+        details
     } else {
         let adopt = icon_button("list-add-symbolic", &fill("Adopt {}", &[&e.name]));
         let path = e.path.clone();
         adopt.connect_clicked(move |_| emit(Action::Adopt(vec![path.clone()])));
-        b.append(&adopt);
+        adopt.set_widget_name(ADOPT);
+        adopt
     }
-    b.upcast()
 }
 
 /// Tabbing to a row's buttons selects the row, so Delete and a reload act
@@ -295,9 +361,12 @@ fn grid_card(e: &Entry, emit: Emit) -> gtk::Widget {
     let top = hbox(0);
     let tile = widgets::app_tile(&e.name, e.icon.as_deref(), 40);
     top.append(&tile);
-    let actions = row_actions(e, emit);
+    let actions = hbox(2);
+    actions.set_halign(gtk::Align::End);
     actions.set_valign(gtk::Align::Start);
     actions.set_hexpand(true);
+    actions.append(&launch_button(e, &emit));
+    actions.append(&inspect_button(e, &emit));
     top.append(&actions);
     card.append(&top);
     let text = vbox(2);

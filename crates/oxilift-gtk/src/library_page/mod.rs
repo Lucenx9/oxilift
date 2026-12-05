@@ -381,15 +381,15 @@ impl LibraryPage {
         // A refresh replaces every item; keep the selected app selected so
         // keyboard actions (Enter, Delete) still have a target.
         let key = |e: &Entry| (e.id().map(str::to_owned), e.path.clone());
-        let focused = self.views_have_focus();
+        let focused = self.focused_in_views();
         let selected = self
             .selection
             .selected_item()
             .and_then(|o| entry_of(&o))
             .map(|e| key(&e));
         self.store.splice(0, self.store.n_items(), &objects);
-        if let Some(selected) = selected {
-            let position = (0..self.selection.n_items()).find(|&i| {
+        let position = selected.and_then(|selected| {
+            (0..self.selection.n_items()).find(|&i| {
                 self.selection
                     .item(i)
                     .and_then(|o| entry_of(&o))
@@ -397,35 +397,25 @@ impl LibraryPage {
                         let k = key(&e);
                         (k.0.is_some() && k.0 == selected.0) || k.1 == selected.1
                     })
-            });
-            if let Some(position) = position {
-                self.selection.set_selected(position);
-                // Replacing the items moves focus to the first row; Enter
-                // would then launch a different app than the one selected.
-                if focused {
-                    let flags = gtk::ListScrollFlags::FOCUS;
-                    if self.view.get() == LibraryView::Grid {
-                        self.states.grid.scroll_to(position, flags, None);
-                    } else {
-                        self.states.column_view.scroll_to(
-                            position,
-                            None::<&gtk::ColumnViewColumn>,
-                            flags,
-                            None,
-                        );
-                    }
-                }
-            }
+            })
+        });
+        if let Some(position) = position {
+            self.selection.set_selected(position);
+        }
+        // If the original action disappeared, leave focus somewhere Enter is safe.
+        if focused.is_some_and(|w| !position.is_some_and(|pos| self.states.focus_item(pos, &w))) {
+            self.focus_search();
         }
         self.refresh_title();
         self.refresh_visible_state();
     }
 
-    fn views_have_focus(&self) -> bool {
-        let focus = self.states.stack.root().and_then(|r| r.focus());
-        focus.is_some_and(|f| {
-            f.is_ancestor(&self.states.column_view) || f.is_ancestor(&self.states.grid)
-        })
+    fn focused_in_views(&self) -> Option<gtk::Widget> {
+        self.states
+            .stack
+            .root()
+            .and_then(|r| r.focus())
+            .filter(|f| f.is_ancestor(&self.states.column_view) || f.is_ancestor(&self.states.grid))
     }
 
     /// Counts per filter, within the current search and location, so a
