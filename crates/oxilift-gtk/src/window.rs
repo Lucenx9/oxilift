@@ -850,7 +850,8 @@ impl Ui {
         if let Some(id) = self.details.app_id() {
             self.details.set_update(versions.get(&id).cloned());
         }
-        self.sidebar.set_updates(n);
+        self.sidebar
+            .set_updates(self.center.state().actionable().count());
         self.sidebar.set_queue(self.center.queue());
         self.library.set_updates(versions);
         let updates = if n > 0 {

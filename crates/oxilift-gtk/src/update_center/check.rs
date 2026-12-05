@@ -46,6 +46,10 @@ impl CheckFailure {
         self.message.text()
     }
 
+    pub(crate) fn can_change_source(&self) -> bool {
+        self.message.can_change_source()
+    }
+
     #[cfg(test)]
     pub(super) fn fixture(app: &AppRecord, message: &str) -> Self {
         Self::new(app, CheckMessage::Text(message.into()))
