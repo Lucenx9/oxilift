@@ -1,4 +1,12 @@
 use super::*;
+mod permanent;
+mod trash;
+
+fn install(env: &Env, lib: &mut Library, name: &str) -> AppRecord {
+    lib.install(&fixture(env, name, "1"), &InstallOptions::default())
+        .unwrap()
+        .clone()
+}
 
 #[test]
 fn removal_plan_lists_everything_and_keeps_user_data_by_default() {
@@ -36,7 +44,7 @@ fn removal_plan_lists_everything_and_keeps_user_data_by_default() {
     let expected: u64 = plan
         .items
         .iter()
-        .filter(|i| i.kind != RemovalKind::UserData)
+        .filter(|i| matches!(i.kind, RemovalKind::Integration | RemovalKind::OldVersion))
         .map(|i| i.size)
         .sum();
     assert_eq!(plan.total_selected(), expected);

@@ -1,18 +1,19 @@
-//! Reads metadata out of the squashfs payload with `backhand`.
+//! Shared metadata selection over an in-image file and symlink index.
+
+pub(super) mod dwarfs;
+pub(super) mod squashfs;
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 
-use backhand::{FilesystemReader, InnerNode, SquashfsFileReader};
-
-use super::{Icon, InspectError};
+use super::Icon;
 use crate::desktop_entry::DesktopFile;
 
 const MAX_METADATA_FILE: usize = 4 * 1024 * 1024;
 const MAX_SCANNED_BINARY: usize = 256 * 1024 * 1024;
 const MAX_SYMLINK_HOPS: usize = 8;
+// Bound ancestor lookups even for paths supplied as arbitrary desktop entry text.
+const MAX_LOOKUP_PATH: usize = 4096;
 
 /// Everything Oxilift needs from inside the payload.
 #[derive(Debug, Default)]
@@ -34,80 +35,85 @@ pub(super) struct AppStream {
     pub version: Option<String>,
 }
 
-pub(super) fn read(file: File, offset: u64) -> Result<Payload, InspectError> {
-    let fs = FilesystemReader::from_reader_with_offset(BufReader::new(file), offset)
-        .map_err(|e| InspectError::Payload(e.to_string()))?;
-    let tree = Tree::new(&fs);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
+    Desktop,
+    Full,
+}
 
-    let (desktop_name, desktop) = match tree.root_desktop_file() {
-        Some(path) => {
-            let text = tree.read_text(&path);
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-            (name, text.map(|t| DesktopFile::parse(&t)))
+trait FileReader {
+    type File;
+    fn read_file(&self, path: &Path, file: &Self::File, limit: usize) -> Option<Vec<u8>>;
+}
+
+enum Node<F> {
+    File(F),
+    Link(PathBuf),
+}
+
+struct Tree<R: FileReader> {
+    reader: R,
+    nodes: HashMap<PathBuf, Node<R::File>>,
+}
+
+impl<R: FileReader> Tree<R> {
+    fn payload(&self, compression: Option<String>, scope: Scope) -> Payload {
+        let (desktop_name, desktop) = match self.root_desktop_file() {
+            Some(path) => {
+                let text = self.read_text(&path);
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                (name, text.map(|t| DesktopFile::parse(&t)))
+            }
+            None => (None, None),
+        };
+        let basic = Payload {
+            desktop_name,
+            desktop,
+            compression,
+            ..Payload::default()
+        };
+        if scope == Scope::Desktop {
+            return basic;
         }
-        None => (None, None),
-    };
-    let appstream = tree.appstream();
-    let icon_name = desktop
-        .as_ref()
-        .and_then(|d| d.main("Icon").map(str::to_owned));
-    let exec = desktop
-        .as_ref()
-        .and_then(|d| d.main("Exec"))
-        .and_then(|e| e.split_whitespace().next())
-        .map(str::to_owned);
+        let desktop = basic.desktop.as_ref();
+        let appstream = self.appstream();
+        let icon_name = desktop.and_then(|d| d.main("Icon").map(str::to_owned));
+        let exec = desktop
+            .and_then(|d| d.main("Exec"))
+            .and_then(|e| e.split_whitespace().next())
+            .map(str::to_owned);
 
-    Ok(Payload {
-        compression: fs.compressor.map(|c| format!("{c:?}").to_lowercase()),
-        icon: tree.icon(icon_name.as_deref()),
-        glibc: tree.glibc_requirement(exec.as_deref()),
-        self_updating: tree.has_suffix("resources/app-update.yml"),
-        desktop_name,
-        desktop,
-        appstream,
-    })
-}
-
-/// Path index over the squashfs nodes, with symlink resolution.
-struct Tree<'a, 'b> {
-    fs: &'a FilesystemReader<'b>,
-    nodes: HashMap<PathBuf, &'a InnerNode<SquashfsFileReader>>,
-}
-
-impl<'a, 'b> Tree<'a, 'b> {
-    fn new(fs: &'a FilesystemReader<'b>) -> Self {
-        let nodes = fs.files().map(|n| (n.fullpath.clone(), &n.inner)).collect();
-        Self { fs, nodes }
+        Payload {
+            icon: self.icon(icon_name.as_deref()),
+            glibc: self.glibc_requirement(exec.as_deref()),
+            self_updating: self.has_suffix("resources/app-update.yml"),
+            appstream,
+            ..basic
+        }
     }
 
-    fn resolve(&self, path: &Path) -> Option<(PathBuf, &'a SquashfsFileReader)> {
+    fn read(&self, path: &Path, limit: usize) -> Option<Vec<u8>> {
         let mut current = path.to_path_buf();
         for _ in 0..MAX_SYMLINK_HOPS {
-            match self.nodes.get(&current)? {
-                InnerNode::File(f) => return Some((current, f)),
-                InnerNode::Symlink(link) => {
-                    let base = current.parent().unwrap_or(Path::new("/"));
-                    current = normalize(&base.join(&link.link));
-                }
-                _ => return None,
+            if current.as_os_str().len() > MAX_LOOKUP_PATH {
+                return None;
             }
+            if let Some(Node::File(file)) = self.nodes.get(&current) {
+                return self.reader.read_file(&current, file, limit);
+            }
+            current = self.follow_link(&current)?;
         }
         None
     }
 
-    fn read(&self, path: &Path, limit: usize) -> Option<Vec<u8>> {
-        let (_, file) = self.resolve(path)?;
-        if file.file_len() > limit {
-            return None;
-        }
-        let mut buf = Vec::with_capacity(file.file_len());
-        self.fs
-            .file(file)
-            .reader_checked()
-            .ok()?
-            .read_to_end(&mut buf)
-            .ok()?;
-        Some(buf)
+    fn follow_link(&self, path: &Path) -> Option<PathBuf> {
+        path.ancestors().find_map(|prefix| {
+            let Node::Link(target) = self.nodes.get(prefix)? else {
+                return None;
+            };
+            let rest = path.strip_prefix(prefix).ok()?;
+            Some(normalize(&prefix.parent()?.join(target).join(rest)))
+        })
     }
 
     fn read_text(&self, path: &Path) -> Option<String> {
@@ -116,29 +122,21 @@ impl<'a, 'b> Tree<'a, 'b> {
     }
 
     fn root_desktop_file(&self) -> Option<PathBuf> {
-        let mut candidates: Vec<&PathBuf> = self
-            .nodes
+        self.nodes
             .keys()
             .filter(|p| p.parent() == Some(Path::new("/")))
             .filter(|p| p.extension().is_some_and(|e| e == "desktop"))
-            .collect();
-        candidates.sort();
-        candidates.first().map(|p| (*p).clone())
+            .min()
+            .cloned()
     }
 
     fn appstream(&self) -> Option<AppStream> {
-        let mut paths: Vec<&PathBuf> = self
+        let path = self
             .nodes
             .keys()
-            .filter(|p| {
-                let s = p.to_string_lossy();
-                (s.starts_with("/usr/share/metainfo/") || s.starts_with("/usr/share/appdata/"))
-                    && (s.ends_with(".appdata.xml") || s.ends_with(".metainfo.xml"))
-            })
-            .collect();
-        paths.sort();
-        let text = self.read_text(paths.first()?)?;
-        parse_appstream(&text)
+            .filter(|p| is_appstream(p))
+            .min_by_key(|p| (!p.starts_with("/usr/share"), *p))?;
+        parse_appstream(&self.read_text(path)?)
     }
 
     fn icon(&self, icon_name: Option<&str>) -> Option<Icon> {
@@ -153,6 +151,7 @@ impl<'a, 'b> Tree<'a, 'b> {
         bundled
             .or_else(|| self.themed_icon(name))
             .or_else(|| self.icon_in(Path::new("/usr/share/pixmaps"), name))
+            .or_else(|| self.icon_in(Path::new("/share/pixmaps"), name))
     }
 
     fn icon_in(&self, dir: &Path, name: &str) -> Option<Icon> {
@@ -170,7 +169,7 @@ impl<'a, 'b> Tree<'a, 'b> {
         let mut themed: Vec<(u32, &PathBuf)> = self
             .nodes
             .keys()
-            .filter(|p| p.starts_with("/usr/share/icons/hicolor"))
+            .filter(|p| share_path(p).is_some_and(|p| p.starts_with("icons/hicolor")))
             .filter(|p| {
                 p.file_name().is_some_and(|f| f == name) || p.file_stem().is_some_and(|s| s == name)
             })
@@ -202,6 +201,21 @@ impl<'a, 'b> Tree<'a, 'b> {
     fn has_suffix(&self, suffix: &str) -> bool {
         self.nodes.keys().any(|p| p.ends_with(suffix))
     }
+}
+
+fn is_appstream(path: &Path) -> bool {
+    let Some(relative) = share_path(path) else {
+        return false;
+    };
+    let name = relative.to_string_lossy();
+    (relative.starts_with("metainfo") || relative.starts_with("appdata"))
+        && (name.ends_with(".appdata.xml") || name.ends_with(".metainfo.xml"))
+}
+
+fn share_path(path: &Path) -> Option<&Path> {
+    path.strip_prefix("/usr/share")
+        .or_else(|_| path.strip_prefix("/share"))
+        .ok()
 }
 
 fn normalize(path: &Path) -> PathBuf {

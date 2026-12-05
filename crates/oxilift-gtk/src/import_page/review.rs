@@ -209,6 +209,7 @@ fn file_card(
     let size = hbox(6);
     size.append(&mono(&widgets::human_size(info.size)));
     let format = match &info.compression {
+        Some(c) if c == "DwarFS" => "(DwarFS)".to_owned(),
         Some(c) => format!("(squashfs, {c})"),
         None => format!("({})", info.kind),
     };

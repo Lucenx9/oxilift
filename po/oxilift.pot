@@ -428,10 +428,8 @@ msgstr ""
 msgid "Remove {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:403
-msgid ""
-"Deletes the AppImage, menu entry and icon. You choose what else goes in the "
-"next step."
+#: crates/oxilift-gtk/src/details/overview.rs:307
+msgid "Moves the current AppImage to Trash. You choose which other files to delete."
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/parts.rs:31
@@ -989,26 +987,69 @@ msgstr ""
 msgid "Remove {}?"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:39
-msgid "Remove · {}"
+#: crates/oxilift-gtk/src/remove_dialog.rs:36
+msgid ""
+"Trash is unavailable for {} ({}). You can cancel and enable Trash on this "
+"volume, or permanently delete the AppImage and continue the selected "
+"cleanup. Permanent deletion cannot be undone."
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:43
+msgid "{} deleted permanently"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:50
+msgid "Delete {} permanently?"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:52
+msgid "Delete permanently"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:61
+msgid "{} moved to Trash"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:63
+msgid "{} removed from the library"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:69
+msgid "{} · {} freed by cleanup"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:77
+msgid "Move to Trash"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:79
+msgid "Remove from library"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:83
+msgid "{} · free {}"
 msgstr ""
 
 #: crates/oxilift-gtk/src/remove_dialog.rs:51
 msgid "Files you made with {} elsewhere are never touched."
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:86
-msgid "AppImage, menu entry and icon"
+#: crates/oxilift-gtk/src/remove_dialog.rs:89
+msgid "Move AppImage to Trash"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:90
-msgid "Previous version ({n})"
-msgid_plural "Previous versions ({n})"
+#: crates/oxilift-gtk/src/remove_dialog.rs:92
+msgid "Remove desktop integration"
+msgstr ""
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:97
+msgid "Delete previous version ({n})"
+msgid_plural "Delete previous versions ({n})"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:94
-msgid "App data, settings and cache"
+#: crates/oxilift-gtk/src/remove_dialog.rs:104
+msgid "Delete app data, settings and cache"
 msgstr ""
 
 #: crates/oxilift-gtk/src/remove_dialog.rs:136
@@ -1859,10 +1900,6 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/window.rs:390
 msgid "{} isn’t managed by Oxilift. Delete its file in your file manager."
-msgstr ""
-
-#: crates/oxilift-gtk/src/window.rs:407
-msgid "{} removed · {} freed"
 msgstr ""
 
 #: crates/oxilift-gtk/src/window.rs:411

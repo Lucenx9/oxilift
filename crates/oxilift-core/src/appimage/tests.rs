@@ -139,3 +139,101 @@ fn sanitizes_ids_and_parses_filenames() {
         ("tool".into(), None)
     );
 }
+
+mod dwarfs {
+    use super::*;
+    use crate::library::{InstallOptions, Library};
+    use crate::paths::Paths;
+    use std::io::{Seek, SeekFrom};
+
+    const SOURCE: &str = "zsync|https://example.org/tool.zsync";
+    const ARCHIVE: &[u8] = include_bytes!("fixtures/desktop.dwarfs");
+
+    fn image(dir: &tempfile::TempDir, archive: &[u8]) -> PathBuf {
+        let mut bytes = Fixture::default().signed().update_info(SOURCE).runtime();
+        bytes.extend_from_slice(archive);
+        let path = dir.path().join("unrelated-name.AppImage");
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn imports_root_symlinks_appstream_and_runtime_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = image(&dir, ARCHIVE);
+        let info = inspect(&image).unwrap();
+        let identity = (
+            info.app_id.as_str(),
+            info.declared_id.as_deref(),
+            info.name.as_str(),
+            info.version.as_deref(),
+        );
+        assert_eq!(
+            identity,
+            (
+                "org.example.Tool",
+                Some("org.example.Tool"),
+                "Example Tool",
+                Some("1.4.0")
+            )
+        );
+        let runtime = (
+            info.update_info.as_deref(),
+            info.signature.signed,
+            info.signature.has_key,
+        );
+        assert_eq!(runtime, (Some(SOURCE), true, true));
+        let desktop = info.desktop_entry.as_ref().unwrap();
+        assert_eq!(desktop.main("Exec"), Some("tool --open %U"));
+        assert_eq!(info.categories, ["Utility"]);
+        assert_eq!(info.mime_types, ["text/plain"]);
+        let icon = info.icon.as_ref().unwrap();
+        assert_eq!(icon.format, IconFormat::Svg);
+        assert!(info.self_updating);
+        assert_eq!(info.glibc_required, Some((2, 31)));
+
+        let paths = Paths::under(dir.path());
+        let mut lib = Library::open(paths.clone()).unwrap();
+        let record = lib.install(&info, &InstallOptions::default()).unwrap();
+        assert_eq!(record.compression.as_deref(), Some("DwarFS"));
+        assert_eq!(sha256_file(&record.path).unwrap(), info.sha256);
+        assert!(paths.desktop_file(&record.id).exists());
+        assert!(crate::integration::icon_path(&paths, &record.id).is_some());
+    }
+
+    #[test]
+    fn reads_terminal_flag_from_an_open_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = image(&dir, ARCHIVE);
+        let mut file = File::open(&path).unwrap();
+        file.seek(SeekFrom::End(0)).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(requires_terminal(file));
+    }
+
+    #[test]
+    fn uses_filename_fallbacks_without_reading_unrelated_blocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut archive = include_bytes!("fixtures/fallback.dwarfs").to_vec();
+        // DwarFS v2's first 64-byte section header precedes the unrelated data block.
+        assert_eq!(&archive[52..54], &[0, 0]);
+        archive[64] ^= 0xff;
+        let path = dir.path().join("Fallback-1.2.AppImage");
+        std::fs::rename(image(&dir, &archive), &path).unwrap();
+        let info = inspect(&path).unwrap();
+        assert_eq!(
+            (info.name.as_str(), info.version.as_deref()),
+            ("Fallback", Some("1.2"))
+        );
+        assert!(info.icon.is_none() && info.desktop_entry.is_none());
+        assert!(!requires_terminal(File::open(path).unwrap()));
+    }
+
+    #[test]
+    fn rejects_a_truncated_dwarfs_and_defaults_terminal_to_false() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = image(&dir, &ARCHIVE[..10]);
+        assert!(matches!(inspect(&path), Err(InspectError::Payload(_))));
+        assert!(!requires_terminal(File::open(path).unwrap()));
+    }
+}

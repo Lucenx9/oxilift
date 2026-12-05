@@ -533,19 +533,11 @@ impl Ui {
         };
         let ui = self.clone();
         glib::spawn_future_local(async move {
-            let plan = match ui.backend.removal_plan(&record.id).await {
-                Ok(plan) => plan,
-                Err(e) => return ui.toast(&crate::widgets::error_text(&e)),
-            };
-            let Some(plan) = crate::remove_dialog::choose(&ui.window, &record.name, plan).await
-            else {
-                return;
-            };
-            match ui.backend.remove(plan).await {
-                Ok(freed) => ui.toast(&fill(
-                    "{} removed · {} freed",
-                    &[&record.name, &widgets::human_size(freed)],
-                )),
+            match crate::remove_dialog::remove(&ui.window, &ui.backend, &record.id, &record.name)
+                .await
+            {
+                Ok(Some(message)) => ui.toast(&message),
+                Ok(None) => return,
                 Err(e) => ui.toast(&fill(
                     "Couldn’t remove {}: {}",
                     &[&record.name, &crate::widgets::error_text(&e)],
