@@ -1,4 +1,4 @@
-//! The six settings sections. Each change is written to the config at
+//! Settings sections. Each change is written to the config at
 //! once and reported to the window, which applies it.
 
 use std::path::PathBuf;
@@ -464,4 +464,101 @@ pub(super) fn advanced(ctx: &C) -> Section {
     s.push(&title, Row::plain(&title).build(&log).0);
     s.add(super::system::check_row(ctx));
     s
+}
+
+pub(super) fn legal() -> Section {
+    let mut section = Section::new("legal", &gettext("Legal"));
+    let title = gettext("Oxilift license");
+    let license = gettext("GNU GPL version 3 or later");
+    let open = button(&gettext("View license"));
+    open.connect_clicked(show_license);
+    section.push(&title, Row::described(&title, &license).build(&open).0);
+    section
+}
+
+fn show_license(button: &gtk::Button) {
+    let title = gettext("Oxilift license");
+    let text = gtk::TextView::builder()
+        .editable(false)
+        .cursor_visible(false)
+        .accepts_tab(false)
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .left_margin(28)
+        .right_margin(28)
+        .top_margin(24)
+        .bottom_margin(24)
+        .pixels_inside_wrap(4)
+        .build();
+    text.add_css_class("ox-license-text");
+    text.update_property(&[gtk::accessible::Property::Label(&title)]);
+    format_license(&text.buffer());
+
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .overlay_scrolling(false)
+        .child(&text)
+        .build();
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&scroll));
+    adw::Dialog::builder()
+        .title(title)
+        .content_width(576)
+        .content_height(560)
+        .child(&view)
+        .build()
+        .present(Some(button));
+    text.grab_focus();
+}
+
+fn format_license(buffer: &gtk::TextBuffer) {
+    let license = include_str!("../../../../LICENSE");
+    let (title, body) = license.split_once('\n').unwrap_or((license, ""));
+    let title_style = gtk::TextTag::builder().weight(700).scale(1.38).build();
+    let heading_style = gtk::TextTag::builder()
+        .weight(700)
+        .pixels_above_lines(8)
+        .build();
+    let indented = gtk::TextTag::builder()
+        .accumulative_margin(true)
+        .left_margin(16)
+        .build();
+    for tag in [&title_style, &heading_style, &indented] {
+        buffer.tag_table().add(tag);
+    }
+
+    let end = &mut buffer.end_iter();
+    buffer.insert_with_tags(end, title.trim(), &[&title_style]);
+    buffer.insert(end, "\n");
+    // Keep headings, clauses, and sample notices distinct while letting GTK wrap prose.
+    for paragraph in body.trim_matches('\n').trim_end().split("\n\n") {
+        let trimmed = paragraph.trim();
+        let is_heading = paragraph.starts_with("        ") || is_numbered_heading(trimmed);
+        let has_indent = paragraph.starts_with("    ");
+        let tags: &[&gtk::TextTag] = match (is_heading, has_indent) {
+            (true, _) => &[&heading_style],
+            (false, true) => &[&indented],
+            (false, false) => &[],
+        };
+        let is_sample = has_indent && !is_heading && trimmed.as_bytes().get(1) != Some(&b')');
+        let content = if is_sample {
+            trimmed
+                .lines()
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            trimmed.split_whitespace().collect::<Vec<_>>().join(" ")
+        };
+        buffer.insert_with_tags(end, &content, tags);
+        buffer.insert(end, "\n\n");
+    }
+    buffer.place_cursor(&buffer.start_iter());
+}
+
+fn is_numbered_heading(paragraph: &str) -> bool {
+    !paragraph.contains('\n')
+        && paragraph
+            .split_once(". ")
+            .is_some_and(|(number, _)| number.parse::<u8>().is_ok())
 }

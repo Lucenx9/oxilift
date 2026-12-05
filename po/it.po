@@ -13,6 +13,23 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: crates/oxilift-gtk/src/settings_page/sections.rs:470
+msgid "Legal"
+msgstr "Note legali"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:471
+#: crates/oxilift-gtk/src/settings_page/sections.rs:480
+msgid "Oxilift license"
+msgstr "Licenza di Oxilift"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:472
+msgid "GNU GPL version 3 or later"
+msgstr "GNU GPL versione 3 o successive"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:473
+msgid "View license"
+msgstr "Mostra licenza"
+
 #: crates/oxilift-gtk/src/app.rs:84
 msgid "Oxilift can’t start"
 msgstr "Impossibile avviare Oxilift"
