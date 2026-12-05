@@ -522,7 +522,9 @@ fn build_steps() -> (gtk::Box, Vec<gtk::Box>) {
                 Some("check"),
             );
             row.append(&badge);
-            row.append(&widgets::wrapped(&gettext(*name), &[]));
+            let title = widgets::wrapped(&gettext(*name), &[]);
+            title.set_hexpand(true);
+            row.append(&title);
             list.append(&row);
             row
         })
