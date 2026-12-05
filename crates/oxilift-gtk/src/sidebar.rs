@@ -291,7 +291,7 @@ fn caption(text: &str) -> gtk::Label {
     l
 }
 
-fn mark_active(widget: &impl IsA<gtk::Widget>, active: bool) {
+pub(crate) fn mark_active(widget: &impl IsA<gtk::Widget>, active: bool) {
     let widget = widget.as_ref();
     if active {
         widget.add_css_class("active");

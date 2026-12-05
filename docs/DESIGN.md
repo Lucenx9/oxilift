@@ -54,8 +54,10 @@ Steps: Choose file → Inspect → Review & integrate → Install.
 - Integration options (checkboxes), menu name, install location + **Change…**, move vs copy.
 - Footer: disk usage and free space, **Cancel**, primary action label reflects the case (*Install* / *Install update*).
 
-### 5. Settings (`Settings.dc.html`)
-Sections: Storage · Updates · Desktop integration · Notifications · Appearance · Advanced & diagnostics. Preference rows: title + optional description on the left, control on the right (switch, dropdown, stepper, button).
+### 5. Settings
+Settings opens in the main window. The sidebar lists Storage, Updates, Desktop integration, Appearance, Notifications, Advanced & diagnostics, and Legal with symbolic icons. The selected category fills a single column. Each preference row has its label and optional description on the left and its control on the right.
+
+Search spans every category and groups matching rows by category. In a narrow window, **All categories** returns from the selected category to the category list.
 
 ### 6. States (`States.dc.html`)
 - **Empty / first run**: outline mark, short explanation, *Choose file…* and *Adopt n from Downloads*.

@@ -101,17 +101,19 @@ def check_settings_search(window, desktop, atspi):
     subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
     wait_for(lambda: has_focus(search, atspi), "Ctrl+K to focus the Settings search")
     search.get_editable_text_iface().set_text_contents("CAFE\u0301")
-    wait_for(
-        lambda: "Export report…" not in accessible_names(desktop),
-        "the Settings search to hide unrelated rows",
+    folder = wait_for(
+        lambda: next((item for item in accessibles(desktop) if item.get_name() == "Default folder"), None),
+        "the Settings search to find the folder in another category by a canonically equivalent name",
     )
-    folder = next((item for item in accessibles(desktop) if item.get_name() == "Default folder"), None)
-    if folder is None:
-        raise RuntimeError("The Settings search missed the folder with a canonically equivalent name")
     click_accessible(window, folder, atspi)
     wait_for(lambda: not has_focus(search, atspi), "the Settings search to lose focus on click")
     if search_text(search, atspi) != "CAFE\u0301" or "Export report…" in accessible_names(desktop):
         raise RuntimeError("The Settings search lost its query or filter")
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(
+        lambda: "Export report…" in accessible_names(desktop),
+        "Escape to clear the search and restore the active category",
+    )
 
 
 def resize_window(window, width, height):
@@ -119,22 +121,40 @@ def resize_window(window, width, height):
 
 
 def check_settings_navigation(window, desktop, atspi):
-    def navigation_visible():
-        return "Settings sections" in accessible_names(desktop)
+    def select_section(name):
+        row = wait_for(
+            lambda: next((item for item in accessibles(desktop) if item.get_name() == name), None),
+            f"the Settings category {name}",
+        )
+        click_accessible(window, row, atspi)
 
     resize_window(window, 1920, 1034)
     subprocess.run(["xdotool", "key", "ctrl+comma"], check=True)
+    wait_for(lambda: "Default folder" in accessible_names(desktop), "the Storage category")
+    select_section("Updates")
+    wait_for(lambda: "Check automatically" in accessible_names(desktop), "the Updates category")
+    if "Default folder" in accessible_names(desktop):
+        raise RuntimeError("The inactive Settings category is still accessible")
+    select_section("Advanced & diagnostics")
     wait_for(
         lambda: "Export report…" in accessible_names(desktop, atspi.Role.PUSH_BUTTON),
         "the Settings export button's accessible name",
     )
-    if navigation_visible():
-        raise RuntimeError("Settings sections list is visible at 1920×1034")
-    resize_window(window, 1920, 560)
-    wait_for(navigation_visible, "the list when Settings scrolls")
-    resize_window(window, 1920, 1034)
-    wait_for(lambda: not navigation_visible(), "the list to disappear")
     check_settings_search(window, desktop, atspi)
+
+    resize_window(window, 640, 480)
+    back = wait_for(
+        lambda: next((item for item in accessibles(desktop) if item.get_name() == "All categories"), None),
+        "the compact All categories button",
+    )
+    click_accessible(window, back, atspi)
+    wait_for(lambda: "Export report…" not in accessible_names(desktop), "the compact category list")
+    select_section("Appearance")
+    wait_for(lambda: "Density" in accessible_names(desktop), "the compact Appearance category")
+    resize_window(window, 1920, 1034)
+    wait_for(lambda: "All categories" not in accessible_names(desktop), "the wide Settings layout")
+    if "Density" not in accessible_names(desktop):
+        raise RuntimeError("Resizing lost the active Settings category")
 
 
 def launch_native(handler):

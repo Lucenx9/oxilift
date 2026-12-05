@@ -111,8 +111,9 @@ impl Ui {
             let import = ImportPage::new(backend.clone(), forward(weak, |ui, a| ui.on_import(a)));
             let updates = UpdatesPage::new(center.clone(), forward(weak, |ui, a| ui.on_updates(a)));
             center.set_listener(forward(weak, |ui, c| ui.on_update_change(c)));
-            let settings =
-                SettingsPage::new(backend.clone(), forward(weak, |ui, a| ui.on_settings(a)));
+            let window = build_window(app);
+            let on_settings = forward(weak, |ui, a| ui.on_settings(a));
+            let settings = SettingsPage::new(&window, backend.clone(), on_settings);
             let stack = gtk::Stack::new();
             stack.set_hhomogeneous(false);
             stack.set_vhomogeneous(false);
@@ -121,8 +122,6 @@ impl Ui {
             stack.add_named(&details.widget(), Some("details"));
             stack.add_named(&import.widget(), Some("import"));
             stack.add_named(&updates.widget(), Some("updates"));
-
-            let window = build_window(app);
 
             let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             split.append(&sidebar.root);
@@ -403,7 +402,6 @@ impl Ui {
         }
         self.details.add_narrow_setters(&narrow);
         self.library.add_narrow_setters(&narrow);
-        self.settings.add_narrow_setters(&narrow);
         self.window.add_breakpoint(compact);
         self.window.add_breakpoint(narrow);
     }
