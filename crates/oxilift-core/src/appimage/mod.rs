@@ -213,8 +213,8 @@ fn assemble(
 ) -> AppImageInfo {
     let desktop = p.desktop.as_ref();
     let stream = p.appstream.as_ref();
-    let file_stem = path
-        .file_stem()
+    let file_name = path
+        .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
 
@@ -222,12 +222,12 @@ fn assemble(
         .and_then(|d| d.main("Name"))
         .map(str::to_owned)
         .or_else(|| stream.and_then(|s| s.name.clone()))
-        .unwrap_or_else(|| name_from_filename(&file_stem));
+        .unwrap_or_else(|| name_from_filename(&file_name));
     let version = desktop
         .and_then(|d| d.main("X-AppImage-Version"))
         .map(str::to_owned)
         .or_else(|| stream.and_then(|s| s.version.clone()))
-        .or_else(|| version_from_filename(&file_stem));
+        .or_else(|| version_from_filename(&file_name));
     let app_id = p
         .desktop_name
         .as_deref()
@@ -334,8 +334,20 @@ pub fn sanitize_id(raw: &str) -> String {
     }
 }
 
-/// Best-effort `(name, version)` from a file stem like `Obsidian-1.7.4`.
-pub fn name_and_version_from_filename(stem: &str) -> (String, Option<String>) {
+/// Best-effort `(name, version)` from a file name like
+/// `Obsidian-1.7.4.AppImage`. Only that extension is dropped: `Tool-1.2.3`
+/// has none.
+pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
+    let stem = name
+        .len()
+        .checked_sub(".AppImage".len())
+        .filter(|&i| {
+            i > 0
+                && name
+                    .get(i..)
+                    .is_some_and(|e| e.eq_ignore_ascii_case(".AppImage"))
+        })
+        .map_or(name, |i| &name[..i]);
     let parts: Vec<&str> = stem.split(['-', '_']).collect();
     match parts.iter().position(|p| looks_like_version(p)) {
         Some(0) | None => (stem.to_owned(), None),
@@ -351,12 +363,12 @@ fn looks_like_version(s: &str) -> bool {
     s.contains('.') && s.chars().next().is_some_and(|c| c.is_ascii_digit())
 }
 
-fn name_from_filename(stem: &str) -> String {
-    name_and_version_from_filename(stem).0
+fn name_from_filename(name: &str) -> String {
+    name_and_version_from_filename(name).0
 }
 
-pub(crate) fn version_from_filename(stem: &str) -> Option<String> {
-    name_and_version_from_filename(stem).1
+pub(crate) fn version_from_filename(name: &str) -> Option<String> {
+    name_and_version_from_filename(name).1
 }
 
 #[cfg(test)]

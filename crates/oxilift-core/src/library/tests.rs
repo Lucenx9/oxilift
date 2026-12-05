@@ -84,6 +84,26 @@ fn install_moves_integrates_and_persists() {
 }
 
 #[test]
+fn menu_entry_launches_through_exec_not_dbus() {
+    let env = env();
+    let path = env.downloads.join("Foo.AppImage");
+    Fixture::default()
+        .file(
+            "org.example.Foo.desktop",
+            b"[Desktop Entry]\nType=Application\nName=Foo\nExec=AppRun\nDBusActivatable=true\n",
+        )
+        .file("AppRun", b"\x7fELF")
+        .write_to(&path)
+        .unwrap();
+    let info = appimage::inspect(&path).unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let rec = lib.install(&info, &InstallOptions::default()).unwrap();
+
+    let desktop = std::fs::read_to_string(env.paths.desktop_file(&rec.id)).unwrap();
+    assert_eq!(DesktopFile::parse(&desktop).main("DBusActivatable"), None);
+}
+
+#[test]
 fn copy_mode_keeps_source() {
     let env = env();
     let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");

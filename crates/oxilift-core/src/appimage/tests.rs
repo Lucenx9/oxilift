@@ -70,6 +70,10 @@ fn falls_back_to_filename_and_themed_icon() {
     assert_eq!(info.app_id, "tool");
     assert_eq!(info.version.as_deref(), Some("3.1.0"));
     assert_eq!(info.icon.unwrap().format, IconFormat::Svg);
+
+    // Without the extension, the last part of the version is not one.
+    let info = inspect(&write(&dir, "Tool-3.1.0", &fx)).unwrap();
+    assert_eq!(info.version.as_deref(), Some("3.1.0"));
 }
 
 #[test]
@@ -121,6 +125,14 @@ fn sanitizes_ids_and_parses_filenames() {
     assert_eq!(
         name_and_version_from_filename("balena_etcher-v2.1.0-x64"),
         ("balena etcher".into(), Some("2.1.0".into()))
+    );
+    assert_eq!(
+        name_and_version_from_filename(".AppImage"),
+        (".AppImage".into(), None)
+    );
+    assert_eq!(
+        name_and_version_from_filename("Ä-1.0.appimage"),
+        ("Ä".into(), Some("1.0".into()))
     );
     assert_eq!(
         name_and_version_from_filename("tool"),
