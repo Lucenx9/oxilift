@@ -73,7 +73,7 @@ impl Sidebar {
         let locations = locations::Locations::new(&on_action);
         browse.append(&locations.list);
         browse.append(&caption(&gettext("Update sources")));
-        let sources = vbox(9);
+        let sources = vbox(6);
         sources.set_margin_start(18);
         sources.set_margin_end(18);
         browse.append(&sources);
@@ -191,42 +191,46 @@ impl Sidebar {
     pub fn set_snapshot(&self, snap: &Snapshot, display: impl Fn(&std::path::Path) -> String) {
         self.library_count.set_text(&snap.entries.len().to_string());
         self.locations.set(&snap.locations, &display);
+        self.set_sources(snap);
+    }
 
+    fn set_sources(&self, snap: &Snapshot) {
         while let Some(child) = self.sources.first_child() {
             self.sources.remove(&child);
         }
-        let count = |k: SourceKind| {
-            snap.entries
-                .iter()
-                .filter(|e| e.record.is_some() && e.source == k)
-                .count()
-        };
-        let unknown = snap
-            .entries
-            .iter()
-            .filter(|e| e.source == SourceKind::Unknown)
-            .count();
-        for (dot, text, n) in [
-            (
-                "ok",
-                "GitHub Releases".to_owned(),
-                count(SourceKind::GitHub),
-            ),
-            ("ok", "zsync".to_owned(), count(SourceKind::Zsync)),
-            ("warn", gettext("Other / in-app"), count(SourceKind::InApp)),
-            ("unknown", gettext("Unknown"), unknown),
+        for (kind, text) in [
+            (SourceKind::GitHub, "GitHub Releases".to_owned()),
+            (SourceKind::Zsync, "zsync".to_owned()),
+            (SourceKind::InApp, gettext("In-app update")),
+            (SourceKind::Unknown, gettext("Unknown source")),
         ] {
+            let unknown = kind == SourceKind::Unknown;
+            let count = snap
+                .entries
+                .iter()
+                .filter(|e| e.source == kind && (unknown || e.record.is_some()))
+                .count();
+            if count == 0 {
+                continue;
+            }
+
             let row = hbox(8);
-            let d = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            d.add_css_class("ox-dot");
-            d.add_css_class(dot);
-            d.set_valign(gtk::Align::Center);
-            row.append(&d);
-            let l = widgets::wrapped(&text, &["ox-label", "ox-muted"]);
-            l.set_hexpand(true);
-            row.append(&l);
-            row.append(&label(&n.to_string(), &["ox-mono-small", "ox-subtle"]));
+            if unknown {
+                row.add_css_class("ox-source-unknown");
+            }
+            let name = widgets::wrapped(&text, &["ox-label"]);
+            name.set_hexpand(true);
+            row.append(&name);
+            let count = label(&count.to_string(), &["ox-label", "ox-source-count"]);
+            count.set_valign(gtk::Align::Start);
+            row.append(&count);
             self.sources.append(&row);
+        }
+        if self.sources.first_child().is_none() {
+            self.sources.append(&widgets::wrapped(
+                &gettext("No apps in the library"),
+                &["ox-label", "ox-muted"],
+            ));
         }
     }
 

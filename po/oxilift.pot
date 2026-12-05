@@ -1103,8 +1103,8 @@ msgid "No settings match “{}”"
 msgstr ""
 
 #: crates/oxilift-gtk/src/settings_page/mod.rs:319
-#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:333
-#: crates/oxilift-gtk/src/sidebar.rs:555
+#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:337
+#: crates/oxilift-gtk/src/sidebar.rs:560
 msgid "Settings"
 msgstr ""
 
@@ -1128,7 +1128,7 @@ msgid "Search settings"
 msgstr ""
 
 #: crates/oxilift-gtk/src/settings_page/sections.rs:53
-#: crates/oxilift-gtk/src/sidebar.rs:535
+#: crates/oxilift-gtk/src/sidebar.rs:539
 msgid "Storage"
 msgstr ""
 
@@ -1490,58 +1490,65 @@ msgid_plural "Updates, {n} available"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:216
-msgid "Other / in-app"
+#: crates/oxilift-gtk/src/sidebar.rs:204
+msgid "In-app update"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:217
+#: crates/oxilift-gtk/src/sidebar.rs:205
+msgid "Unknown source"
+msgstr ""
+
+#: crates/oxilift-gtk/src/sidebar.rs:231
+msgid "No apps in the library"
+msgstr ""
+
 #: crates/oxilift-gtk/src/updates_page/rows.rs:305
 #: crates/oxilift-gtk/src/widgets.rs:247
 msgid "Unknown"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:254
+#: crates/oxilift-gtk/src/sidebar.rs:258
 msgid "{} in current versions, {} kept for rollback"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:381
+#: crates/oxilift-gtk/src/sidebar.rs:385
 msgid "Main"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:424
+#: crates/oxilift-gtk/src/sidebar.rs:429
 msgid "Download queue"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:428
+#: crates/oxilift-gtk/src/sidebar.rs:433
 msgid "Active"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:459
+#: crates/oxilift-gtk/src/sidebar.rs:464
 msgid "{} of {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:472
+#: crates/oxilift-gtk/src/sidebar.rs:477
 #: crates/oxilift-gtk/src/updates_page/rows.rs:38
 msgid "{}/s"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:479
+#: crates/oxilift-gtk/src/sidebar.rs:484
 msgid "done"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:480
+#: crates/oxilift-gtk/src/sidebar.rs:485
 msgid "current step"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:481
+#: crates/oxilift-gtk/src/sidebar.rs:486
 msgid "not started"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:501
+#: crates/oxilift-gtk/src/sidebar.rs:506
 msgid "Import steps"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:580
+#: crates/oxilift-gtk/src/sidebar.rs:585
 msgid "Disk space used by AppImages"
 msgstr ""
 
