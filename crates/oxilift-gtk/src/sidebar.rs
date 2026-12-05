@@ -214,7 +214,7 @@ impl Sidebar {
                 continue;
             }
 
-            let row = hbox(8);
+            let row = source_row(kind);
             if unknown {
                 row.add_css_class("ox-source-unknown");
             }
@@ -585,4 +585,22 @@ fn storage_meter() -> (gtk::Box, (gtk::Box, gtk::Box)) {
         "Disk space used by AppImages",
     ))]);
     (trough, (current, kept))
+}
+
+fn source_row(kind: SourceKind) -> gtk::Box {
+    let name = match kind {
+        SourceKind::GitHub => "oxilift-source-github-symbolic",
+        SourceKind::Zsync => "view-refresh-symbolic",
+        SourceKind::InApp => "oxilift-source-inapp-symbolic",
+        SourceKind::Unknown => "oxilift-source-unknown-symbolic",
+    };
+    let icon = gtk::Image::from_icon_name(name);
+    icon.set_pixel_size(14);
+    icon.set_valign(gtk::Align::Start);
+    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    icon.add_css_class("ox-source-icon");
+
+    let row = hbox(8);
+    row.append(&icon);
+    row
 }
