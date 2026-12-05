@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gio, glib, glib::Unichar};
 use oxilift_core::config::LibraryView;
 
 use crate::backend::{Entry, Snapshot, Status};
@@ -94,13 +94,20 @@ pub enum Action {
 #[derive(Default)]
 struct Query {
     filter: Cell<Option<Filter>>,
-    text: RefCell<String>,
+    text: RefCell<SearchText>,
     location: RefCell<Option<PathBuf>>,
     /// How the location reads in the header (`~/Downloads`).
     location_name: RefCell<String>,
 }
 
 impl Query {
+    fn set_text(&self, text: &str) {
+        *self.text.borrow_mut() = SearchText {
+            entered: text.to_owned(),
+            normalized: normalize_search(text),
+        };
+    }
+
     fn matches(&self, e: &Entry) -> bool {
         let filter_ok = match self.filter.get().unwrap_or(Filter::All) {
             Filter::All => true,
@@ -113,11 +120,10 @@ impl Query {
 
     /// Search text and location, ignoring the status filter.
     fn in_scope(&self, e: &Entry) -> bool {
-        let text = self.text.borrow().to_lowercase();
-        let text_ok = text.is_empty()
-            || e.name.to_lowercase().contains(&text)
-            || e.path.to_string_lossy().to_lowercase().contains(&text)
-            || e.id().is_some_and(|id| id.to_lowercase().contains(&text));
+        let text = self.text.borrow();
+        let text_ok = text.matches(&e.name)
+            || text.matches(&e.path.to_string_lossy())
+            || e.id().is_some_and(|id| text.matches(id));
         let location_ok = self
             .location
             .borrow()
@@ -125,6 +131,51 @@ impl Query {
             .is_none_or(|l| e.path.parent() == Some(l.as_path()));
         text_ok && location_ok
     }
+}
+
+#[derive(Default)]
+struct SearchText {
+    entered: String,
+    normalized: String,
+}
+
+impl SearchText {
+    fn matches(&self, value: &str) -> bool {
+        let Some(first) = self.normalized.chars().next() else {
+            return true;
+        };
+        let normalized = normalize_search(value);
+        let mut remaining = normalized.as_str();
+        while let Some(index) = remaining.find(&self.normalized) {
+            let matched = &remaining[index..];
+            // NFC can leave a letter followed by a canonical combining mark.
+            let suffix = matched[self.normalized.len()..].trim_start_matches(is_variation_selector);
+            if suffix
+                .chars()
+                .next()
+                .is_none_or(|ch| ch.combining_class() == 0)
+            {
+                return true;
+            }
+            remaining = &matched[first.len_utf8()..];
+        }
+        false
+    }
+}
+
+fn is_variation_selector(ch: char) -> bool {
+    // Variation selectors control glyph presentation, including emoji style.
+    matches!(
+        ch,
+        '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}'
+    )
+}
+
+fn normalize_search(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    glib::normalize(text.to_lowercase(), glib::NormalizeMode::DefaultCompose).into()
 }
 
 pub struct LibraryPage {
@@ -255,7 +306,7 @@ impl LibraryPage {
 
     fn reset_filters(&self) {
         self.header.search.set_text("");
-        self.query.text.borrow_mut().clear();
+        self.query.set_text("");
         self.set_filter(Filter::All);
         self.set_location(None, String::new());
         self.focus_search();
@@ -480,11 +531,11 @@ impl LibraryPage {
         let page = if total == 0 {
             "empty"
         } else if shown == 0 {
-            let text = self.query.text.borrow().clone();
+            let text = &self.query.text.borrow().entered;
             self.states.no_results.set_text(&if text.is_empty() {
                 gettext("Nothing here.")
             } else {
-                fill("No apps match “{}”.", &[&text])
+                fill("No apps match “{}”.", &[text])
             });
             "noresults"
         } else if self.view.get() == LibraryView::Grid {
@@ -604,4 +655,58 @@ fn install_delete_key(
         }
     });
     root.add_controller(keys);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::SourceKind;
+
+    #[test]
+    fn search_matches_canonically_equivalent_names_and_paths() {
+        let mut entry = Entry {
+            record: None,
+            name: "Caffè".into(),
+            version: None,
+            path: "/apps/Cafe\u{301}.AppImage".into(),
+            size: 0,
+            status: Status::Unmanaged,
+            source: SourceKind::Unknown,
+            running: false,
+            icon: None,
+            last_used: None,
+            installed_at: 0,
+            update: None,
+            missing: false,
+        };
+        let query = Query::default();
+        for text in ["CAFFÈ", "CAFFE\u{300}", "CAFÉ.APPIMAGE"] {
+            query.set_text(text);
+            assert!(query.matches(&entry), "{text:?} should find the app");
+        }
+        query.set_text("caffe");
+        assert!(!query.matches(&entry));
+
+        entry.name = "क़".into();
+        query.set_text("क़");
+        assert!(query.matches(&entry));
+        query.set_text("क");
+        assert!(!query.matches(&entry));
+
+        entry.name = "क़क़क".into();
+        query.set_text("क़क");
+        assert!(query.matches(&entry));
+
+        entry.name = "❤️ Notes".into();
+        query.set_text("❤");
+        assert!(query.matches(&entry));
+
+        entry.name = "ο\u{fe0f}\u{301} Notes".into();
+        query.set_text("ο");
+        assert!(!query.matches(&entry));
+
+        entry.name = "1️⃣ Notes".into();
+        query.set_text("1");
+        assert!(query.matches(&entry));
+    }
 }
