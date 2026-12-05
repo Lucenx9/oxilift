@@ -1,7 +1,6 @@
 //! "Remove <app>?" confirmation (`States.dc.html`, Remove & clean up).
 //!
-//! Lists every path that will be deleted, grouped as in the design, and puts
-//! the total freed in the destructive button. User data is opt-in.
+//! Lists paths going to Trash or being deleted. The button estimates bytes freed.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -39,7 +38,7 @@ pub async fn choose(
         move || {
             let total = widgets::human_size(plan.borrow().total_selected());
             if let Some(dialog) = dialog.upgrade() {
-                dialog.set_response_label(REMOVE, &fill("Remove · {}", &[&total]));
+                dialog.set_response_label(REMOVE, &fill("Remove · free {}", &[&total]));
             }
         }
     };
@@ -72,7 +71,7 @@ pub async fn choose(
 }
 
 struct Group {
-    kinds: &'static [RemovalKind],
+    kind: RemovalKind,
     title: String,
     required: bool,
     selected: bool,
@@ -86,30 +85,31 @@ fn groups(plan: &RemovalPlan) -> Vec<Group> {
         .iter()
         .filter(|i| i.kind == RemovalKind::OldVersion && !i.folder)
         .count();
-    let specs: [(&'static [RemovalKind], String); 3] = [
+    let specs = [
+        (RemovalKind::AppImage, gettext("Move AppImage to Trash")),
         (
-            &[RemovalKind::AppImage, RemovalKind::Integration],
-            gettext("AppImage, menu entry and icon"),
+            RemovalKind::Integration,
+            gettext("Remove desktop integration"),
         ),
         (
-            &[RemovalKind::OldVersion],
-            plural("Previous version ({n})", "Previous versions ({n})", kept),
+            RemovalKind::OldVersion,
+            plural(
+                "Delete previous version ({n})",
+                "Delete previous versions ({n})",
+                kept,
+            ),
         ),
         (
-            &[RemovalKind::UserData],
-            gettext("App data, settings and cache"),
+            RemovalKind::UserData,
+            gettext("Delete app data, settings and cache"),
         ),
     ];
     specs
         .into_iter()
-        .filter_map(|(kinds, title)| {
-            let items: Vec<_> = plan
-                .items
-                .iter()
-                .filter(|i| kinds.contains(&i.kind))
-                .collect();
+        .filter_map(|(kind, title)| {
+            let items: Vec<_> = plan.items.iter().filter(|i| i.kind == kind).collect();
             (!items.is_empty()).then(|| Group {
-                kinds,
+                kind,
                 title,
                 required: items.iter().all(|i| i.required),
                 selected: items.iter().all(|i| i.selected || i.required),
@@ -180,14 +180,14 @@ fn group_toggle(
     check.set_child(Some(title));
     check.set_active(group.selected);
     check.update_property(&[gtk::accessible::Property::Label(&group.title)]);
-    let kinds = group.kinds;
+    let kind = group.kind;
     let plan = plan.clone();
     check.connect_toggled(move |c| {
         let mut plan = plan.borrow_mut();
         let paths: Vec<_> = plan
             .items
             .iter()
-            .filter(|i| kinds.contains(&i.kind))
+            .filter(|i| i.kind == kind)
             .map(|i| i.path.clone())
             .collect();
         for p in paths {

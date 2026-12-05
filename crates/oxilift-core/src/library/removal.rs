@@ -1,10 +1,11 @@
-//! Removal planning: every path that removing an app would delete, with
-//! sizes, so the dialog can list them and show the total freed.
+//! Paths affected by removal and the space freed by permanent cleanup.
 
 use std::collections::BTreeMap;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
 
 use super::{reviewed::Leftover, AppRecord, LibraryError};
 use crate::appimage;
@@ -54,6 +55,7 @@ pub struct RemovalPlan {
     pub sha256: String,
     /// The AppImage file as it was: replaced on disk since means stale.
     pub(super) file: Option<FileStamp>,
+    pub(super) image_path: PathBuf,
     pub items: Vec<RemovalItem>,
 }
 
@@ -76,7 +78,10 @@ impl RemovalPlan {
             selected,
             required,
         };
-        let mut items = vec![item(RemovalKind::AppImage, app.path.clone(), true, true)];
+        let mut items = Vec::new();
+        if app.path.is_file() {
+            items.push(item(RemovalKind::AppImage, app.path.clone(), true, true));
+        }
         let versions: BTreeMap<_, _> = app
             .versions
             .iter()
@@ -114,11 +119,74 @@ impl RemovalPlan {
             id: app.id.clone(),
             sha256: app.sha256.clone(),
             file: FileStamp::of(&app.path),
+            image_path: app.path.clone(),
             items,
         }
     }
 
-    pub(super) fn overlaps_library_data(&self, paths: &Paths, apps: &[AppRecord]) -> bool {
+    pub(super) fn verify(
+        &self,
+        paths: &Paths,
+        app: &AppRecord,
+        apps: &[AppRecord],
+    ) -> super::Result<()> {
+        if app.pending_trash.is_some() {
+            return Err(LibraryError::Changed(app.name.clone()));
+        }
+        if crate::launcher::is_running(&app.path) {
+            return Err(LibraryError::Running(app.name.clone()));
+        }
+        let reviewed = (&self.sha256, &self.image_path, self.file);
+        let current = (&app.sha256, &app.path, FileStamp::of(&app.path));
+        if reviewed != current || self.overlaps_library_data(paths, apps) {
+            return Err(LibraryError::Changed(app.name.clone()));
+        }
+        Ok(())
+    }
+
+    pub(super) fn reserve_trash(
+        &self,
+        paths: &Paths,
+        app: &AppRecord,
+    ) -> super::Result<Option<super::trash::PendingTrash>> {
+        let owns_image = verify_current_image(app, Some(self))?;
+        let reviewed_image = self
+            .items
+            .iter()
+            .any(|item| item.kind == RemovalKind::AppImage);
+        if reviewed_image != owns_image {
+            return Err(LibraryError::Changed(app.name.clone()));
+        }
+        if !owns_image {
+            return Ok(None);
+        }
+        let stamp = self
+            .file
+            .ok_or_else(|| LibraryError::Changed(app.name.clone()))?;
+        super::trash::PendingTrash::reserve(paths, &app.path, stamp)
+            .map(Some)
+            .map_err(LibraryError::io(format!(
+                "preparing Trash for {}",
+                app.path.display()
+            )))
+    }
+
+    pub(super) fn move_to_trash(&self, paths: &Paths, app: &AppRecord) -> super::Result<()> {
+        if FileStamp::of(&app.path) != self.file {
+            return Err(LibraryError::Changed(app.name.clone()));
+        }
+        if let Some(trash) = &app.pending_trash {
+            trash
+                .move_in(paths, &app.path)
+                .map_err(LibraryError::io(format!(
+                    "moving {} to Trash",
+                    app.path.display()
+                )))?;
+        }
+        Ok(())
+    }
+
+    fn overlaps_library_data(&self, paths: &Paths, apps: &[AppRecord]) -> bool {
         let protected = protected_library_paths(paths, apps, &self.id);
         self.items.iter().any(|item| {
             item.kind == RemovalKind::UserData
@@ -127,7 +195,7 @@ impl RemovalPlan {
         })
     }
 
-    /// Cleans up selected paths before the library removes the active AppImage.
+    /// Permanently deletes the selected artifacts. The active image is handled separately.
     pub(super) fn remove_selected_artifacts(&self) -> Result<u64, LibraryError> {
         let keep: Vec<&Path> = self
             .items
@@ -187,7 +255,7 @@ impl RemovalPlan {
     pub fn total_selected(&self) -> u64 {
         self.items
             .iter()
-            .filter(|i| i.selected || i.required)
+            .filter(|i| i.kind != RemovalKind::AppImage && (i.selected || i.required))
             .map(|i| i.size)
             .sum()
     }
@@ -224,32 +292,38 @@ fn versions_dir_item(path: &Path, has_kept_versions: bool) -> Option<RemovalItem
 /// objects can be left in place while their library entry is removed.
 pub(super) fn verify_current_image(
     app: &AppRecord,
-    allow_self_update: bool,
+    removal: Option<&RemovalPlan>,
 ) -> super::Result<bool> {
-    use rustix::fs::{open, Mode, OFlags};
-
-    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let verify = || -> io::Result<Option<bool>> {
-        let file = std::fs::File::from(open(&app.path, flags, Mode::empty())?);
-        if !file.metadata()?.is_file() {
-            return Ok(None);
-        }
-        if appimage::sha256_at(&file)? == app.sha256 {
-            return Ok(Some(true));
-        }
-        let self_updated = allow_self_update
-            && app.self_updating
-            && appimage::inspect_file(&app.path, file)
-                .is_ok_and(|info| matches_self_update(app, &info));
-        Ok(Some(self_updated))
-    };
-    match verify() {
+    match check_open_image(app, removal) {
         Ok(Some(true)) => Ok(true),
         Ok(Some(false)) => Err(LibraryError::Changed(app.name.clone())),
         Ok(None) => Ok(false),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(LibraryError::io(format!("checking {}", app.path.display()))(error)),
     }
+}
+
+fn check_open_image(app: &AppRecord, removal: Option<&RemovalPlan>) -> io::Result<Option<bool>> {
+    use rustix::fs::{open, Mode, OFlags};
+
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = std::fs::File::from(open(&app.path, flags, Mode::empty())?);
+    if !file.metadata()?.is_file() {
+        return Ok(None);
+    }
+    if let Some(stamp) = removal.and_then(|plan| plan.file) {
+        if !stamp.matches_open_file(&file)? {
+            return Ok(Some(false));
+        }
+    }
+    if appimage::sha256_at(&file)? == app.sha256 {
+        return Ok(Some(true));
+    }
+    let self_updated = removal.is_some()
+        && app.self_updating
+        && appimage::inspect_file(&app.path, file)
+            .is_ok_and(|info| matches_self_update(app, &info));
+    Ok(Some(self_updated))
 }
 
 pub(super) fn matches_self_update(app: &AppRecord, info: &appimage::AppImageInfo) -> bool {
@@ -438,6 +512,9 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> BTreeMap<PathBuf, (u64, u64
     keys.retain(|k| !k.is_empty() && !k.contains('/') && k != "." && k != ".." && k != "oxilift");
     let bases = [&paths.config_home, &paths.data_home, &paths.cache_home];
     let protected = protected_data_paths(paths);
+    let home_trash = paths.data_home.join("Trash");
+    let home_trash = home_trash.canonicalize().unwrap_or(home_trash);
+    let private_trash = format!(".Trash-{}", rustix::process::geteuid().as_raw());
     bases
         .iter()
         .flat_map(|base| keys.iter().map(move |k| base.join(k)))
@@ -448,10 +525,21 @@ fn user_data_dirs(paths: &Paths, app: &AppRecord) -> BTreeMap<PathBuf, (u64, u64
         .filter_map(|path| {
             let id = directory_id(&path)?;
             let canonical = path.canonicalize().ok()?;
+            if is_trash_path(&canonical, &home_trash, &private_trash) {
+                return None;
+            }
             let shared = protected.iter().any(|root| root.starts_with(&canonical));
             (!shared && directory_id(&canonical) == Some(id)).then_some((canonical, id))
         })
         .collect()
+}
+
+fn is_trash_path(path: &Path, home_trash: &Path, private_trash: &str) -> bool {
+    path.starts_with(home_trash)
+        || path.components().any(|part| {
+            let name = part.as_os_str();
+            name == ".Trash" || name == std::ffi::OsStr::new(private_trash)
+        })
 }
 
 fn protected_data_paths(paths: &Paths) -> Vec<PathBuf> {
@@ -459,6 +547,7 @@ fn protected_data_paths(paths: &Paths) -> Vec<PathBuf> {
         paths.home.clone(),
         paths.config_home.clone(),
         paths.data_home.clone(),
+        paths.data_home.join("Trash"),
         paths.cache_home.clone(),
         paths.bin_dir.clone(),
         paths.apps_dir.clone(),
@@ -479,12 +568,36 @@ fn directory_id(path: &Path) -> Option<(u64, u64)> {
 }
 
 /// Identity of a file on disk: device, inode, size, modification time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct FileStamp(u64, u64, u64, i64, i64);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct FileStamp {
+    device: u64,
+    inode: u64,
+    size: u64,
+    mtime: (i64, u32),
+    symlink: bool,
+}
 
 impl FileStamp {
     pub(super) fn of(path: &Path) -> Option<Self> {
-        let m = std::fs::symlink_metadata(path).ok()?;
-        Some(Self(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
+        use rustix::fs::{statat, AtFlags, CWD};
+        statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)
+            .ok()
+            .map(Self::from_stat)
+    }
+
+    pub(super) fn from_stat(stat: rustix::fs::Stat) -> Self {
+        Self {
+            device: stat.st_dev,
+            inode: stat.st_ino,
+            size: stat.st_size as u64,
+            mtime: (stat.st_mtime, stat.st_mtime_nsec as u32),
+            symlink: rustix::fs::FileType::from_raw_mode(stat.st_mode)
+                == rustix::fs::FileType::Symlink,
+        }
+    }
+
+    fn matches_open_file(self, file: &std::fs::File) -> io::Result<bool> {
+        // For an adopted link we hash its target but move only the link itself.
+        Ok(self.symlink || self == Self::from_stat(rustix::fs::fstat(file)?))
     }
 }

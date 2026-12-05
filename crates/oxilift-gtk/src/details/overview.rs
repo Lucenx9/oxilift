@@ -304,7 +304,7 @@ pub(super) fn remove(ctx: &Ctx) -> gtk::Widget {
         &["ox-section-title"],
     ));
     let note = label(
-        &gettext("Deletes the AppImage, menu entry and icon. You choose what else goes in the next step."),
+        &gettext("Moves the current AppImage to Trash. You choose which other files to delete."),
         &["ox-muted", "ox-label"],
     );
     note.set_wrap(true);
