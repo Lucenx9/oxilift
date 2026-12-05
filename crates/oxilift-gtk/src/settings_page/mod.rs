@@ -131,6 +131,7 @@ impl SettingsPage {
             sections::appearance(&ctx),
             sections::notifications(&ctx),
             sections::advanced(&ctx),
+            sections::legal(),
         ];
         let flow = gtk::FlowBox::new();
         flow.add_css_class("ox-settings-grid");

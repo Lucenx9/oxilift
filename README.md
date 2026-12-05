@@ -90,3 +90,8 @@ association. The development AppImage build runs on manual dispatch.
 Strings are extracted with `build-aux/update-pot.sh` into `po/oxilift.pot`. To start a language, copy it to `po/<lang>.po` and add the code to `po/LINGUAS`; to refresh one, run `msgmerge -U po/<lang>.po po/oxilift.pot`. Italian is included. To try a translation from a build folder: `msgfmt -o target/locale/it/LC_MESSAGES/oxilift.mo po/it.po` and run with `LANGUAGE=it OXILIFT_LOCALEDIR=target/locale`.
 
 Rust 1.92 or newer, GTK 4 + libadwaita ≥ 1.5. `crates/oxilift-core` holds the application logic and `crates/oxilift-gtk` provides the UI. Decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+## License
+
+Oxilift is licensed under the [GNU General Public License](LICENSE), version 3
+or any later version (`GPL-3.0-or-later`).
