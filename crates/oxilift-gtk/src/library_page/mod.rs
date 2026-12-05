@@ -94,6 +94,8 @@ struct Query {
     filter: Cell<Option<Filter>>,
     text: RefCell<String>,
     location: RefCell<Option<PathBuf>>,
+    /// How the location reads in the header (`~/Downloads`).
+    location_name: RefCell<String>,
 }
 
 impl Query {
@@ -209,17 +211,40 @@ impl LibraryPage {
         }
     }
 
-    pub fn set_location(&self, location: Option<PathBuf>) {
+    /// Shows only apps in `location` (a sidebar folder); `name` is how it
+    /// reads in the header.
+    pub fn set_location(&self, location: Option<PathBuf>, name: String) {
         *self.query.location.borrow_mut() = location;
+        *self.query.location_name.borrow_mut() = name;
         self.filter.changed(gtk::FilterChange::Different);
+        self.refresh_title();
         self.refresh_visible_state();
+    }
+
+    /// `10 apps`, or `3 apps in ~/Downloads` while a folder filters the list.
+    fn refresh_title(&self) {
+        let location = self.query.location.borrow().clone();
+        let n = (0..self.store.n_items())
+            .filter_map(|i| self.store.item(i))
+            .filter_map(|o| entry_of(&o))
+            .filter(|e| {
+                location
+                    .as_ref()
+                    .is_none_or(|l| e.path.parent() == Some(l.as_path()))
+            })
+            .count();
+        let count = plural("{n} app", "{n} apps", n);
+        self.header.count_label.set_text(&match location {
+            Some(_) => fill("{} in {}", &[&count, &self.query.location_name.borrow()]),
+            None => count,
+        });
     }
 
     fn reset_filters(&self) {
         self.header.search.set_text("");
         self.query.text.borrow_mut().clear();
         self.set_filter(Filter::All);
-        self.set_location(None);
+        self.set_location(None, String::new());
         self.focus_search();
     }
 
@@ -331,6 +356,7 @@ impl LibraryPage {
         // A refresh replaces every item; keep the selected app selected so
         // keyboard actions (Enter, Delete) still have a target.
         let key = |e: &Entry| (e.id().map(str::to_owned), e.path.clone());
+        let focused = self.views_have_focus();
         let selected = self
             .selection
             .selected_item()
@@ -349,21 +375,47 @@ impl LibraryPage {
             });
             if let Some(position) = position {
                 self.selection.set_selected(position);
+                // Replacing the items moves focus to the first row; Enter
+                // would then launch a different app than the one selected.
+                if focused {
+                    let flags = gtk::ListScrollFlags::FOCUS;
+                    if self.view.get() == LibraryView::Grid {
+                        self.states.grid.scroll_to(position, flags, None);
+                    } else {
+                        self.states.column_view.scroll_to(
+                            position,
+                            None::<&gtk::ColumnViewColumn>,
+                            flags,
+                            None,
+                        );
+                    }
+                }
             }
         }
-        self.update_counts(&entries);
+        self.refresh_title();
         self.refresh_visible_state();
     }
 
-    fn update_counts(&self, entries: &[Entry]) {
+    fn views_have_focus(&self) -> bool {
+        let focus = self.states.stack.root().and_then(|r| r.focus());
+        focus.is_some_and(|f| {
+            f.is_ancestor(&self.states.column_view) || f.is_ancestor(&self.states.grid)
+        })
+    }
+
+    /// Counts per filter, within the current search and location, so a
+    /// filter never promises rows it can't show.
+    fn refresh_chip_counts(&self) {
+        let entries: Vec<Entry> = (0..self.store.n_items())
+            .filter_map(|i| self.store.item(i))
+            .filter_map(|o| entry_of(&o))
+            .filter(|e| self.query.in_scope(e))
+            .collect();
         let unmanaged = entries
             .iter()
             .filter(|e| e.status == Status::Unmanaged)
             .count();
-        self.header
-            .count_label
-            .set_text(&plural("{n} app", "{n} apps", entries.len()));
-        for (filter, _, count) in &self.toolbar.chips {
+        for (filter, button, count) in &self.toolbar.chips {
             let n = match filter {
                 Filter::All => entries.len(),
                 Filter::Integrated => entries
@@ -374,6 +426,9 @@ impl LibraryPage {
                 Filter::Unmanaged => unmanaged,
             };
             count.set_text(&n.to_string());
+            button.update_property(&[gtk::accessible::Property::Description(&plural(
+                "{n} app", "{n} apps", n,
+            ))]);
         }
     }
 
@@ -407,6 +462,7 @@ impl LibraryPage {
         let total = self.store.n_items();
         let shown = self.selection.n_items();
         self.refresh_banner(total);
+        self.refresh_chip_counts();
         let page = if total == 0 {
             "empty"
         } else if shown == 0 {

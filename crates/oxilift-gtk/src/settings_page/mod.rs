@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::graphene;
+use gtk::{glib, graphene};
 
 use crate::backend::Backend;
 use crate::i18n::{fill, gettext};
@@ -131,6 +131,15 @@ impl SettingsPage {
         }
         let (sidebar, nav) = sidebar(&sections, &emit);
         let (main, back, scroller, search, no_match) = main_area(&flow, &emit);
+        // Escape clears the search, then leaves Settings (GNOME convention).
+        let e = emit.clone();
+        search.connect_stop_search(move |s| {
+            if s.text().is_empty() {
+                e(SettingsAction::Back);
+            } else {
+                s.set_text("");
+            }
+        });
         let root = hbox(0);
         root.append(&sidebar);
         root.append(&main);
@@ -183,10 +192,7 @@ impl SettingsPage {
             let Some(page) = weak.upgrade() else {
                 return;
             };
-            let i = usize::try_from(row.index()).unwrap_or(0);
-            if let Some(s) = page.sections.get(i) {
-                page.scroll_to(s);
-            }
+            page.reveal(usize::try_from(row.index()).unwrap_or(0));
         });
         let weak = Rc::downgrade(self);
         search.connect_search_changed(move |e| {
@@ -225,11 +231,41 @@ impl SettingsPage {
 
     /// Shows the section with `id` (from elsewhere, e.g. the import
     /// screen's *Change…* goes to Storage).
-    pub fn show_section(&self, id: &str) {
-        if let Some((i, s)) = self.sections.iter().enumerate().find(|(_, s)| s.id == id) {
+    pub fn show_section(self: &Rc<Self>, id: &str) {
+        if let Some(i) = self.sections.iter().position(|s| s.id == id) {
             if let Some(row) = self.nav.row_at_index(i32::try_from(i).unwrap_or(0)) {
                 self.nav.select_row(Some(&row));
             }
+            self.reveal(i);
+        }
+    }
+
+    /// Clears a leftover search, which could hide the section, then
+    /// scrolls to it. Sections it brings back have no position until the
+    /// next layout, so the scroll waits a frame then.
+    fn reveal(self: &Rc<Self>, i: usize) {
+        if self.search.text().is_empty() {
+            self.scroll_to_index(i);
+            return;
+        }
+        self.search.set_text("");
+        self.filter("");
+        let weak = Rc::downgrade(self);
+        let laid_out = std::cell::Cell::new(false);
+        self.flow.add_tick_callback(move |_, _| {
+            // The first tick precedes the layout that places the sections.
+            if !laid_out.replace(true) {
+                return glib::ControlFlow::Continue;
+            }
+            if let Some(page) = weak.upgrade() {
+                page.scroll_to_index(i);
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
+    fn scroll_to_index(&self, i: usize) {
+        if let Some(s) = self.sections.get(i) {
             self.scroll_to(s);
         }
     }

@@ -204,6 +204,8 @@ fn segmented_group(name: &str) -> gtk::Box {
 
 fn filter_chip(f: Filter, text: &str, a: &BuildArgs) -> (Filter, gtk::ToggleButton, gtk::Label) {
     let b = gtk::ToggleButton::new();
+    // The caption and count are child labels; name the button itself.
+    b.update_property(&[gtk::accessible::Property::Label(text)]);
     let inner = hbox(0);
     inner.append(&ellipsized(text, &[]));
     let count = label("0", &["ox-count"]);

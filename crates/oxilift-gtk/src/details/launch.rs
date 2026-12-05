@@ -1,6 +1,8 @@
 //! Text forms of launch options: arguments as one shell-like line, the
 //! environment as `KEY=value` lines.
 
+use crate::i18n::{fill, gettext};
+
 /// Splits a shell-like line: whitespace separates, '…' and "…" group,
 /// backslash escapes outside single quotes. No expansion of any kind.
 pub fn parse_args(line: &str) -> Result<Vec<String>, String> {
@@ -23,7 +25,7 @@ pub fn parse_args(line: &str) -> Result<Vec<String>, String> {
                 current.get_or_insert_with(String::new),
             )?,
             '\\' => {
-                let next = chars.next().ok_or("Trailing backslash")?;
+                let next = chars.next().ok_or_else(trailing_backslash)?;
                 current.get_or_insert_with(String::new).push(next);
             }
             c => current.get_or_insert_with(String::new).push(c),
@@ -43,11 +45,15 @@ fn read_quoted(
     while let Some(c) = chars.next() {
         match c {
             c if c == close => return Ok(()),
-            '\\' if escapes => out.push(chars.next().ok_or("Trailing backslash")?),
+            '\\' if escapes => out.push(chars.next().ok_or_else(trailing_backslash)?),
             c => out.push(c),
         }
     }
-    Err(format!("Missing closing {close} quote"))
+    Err(fill("A {} quote isn’t closed.", &[&close.to_string()]))
+}
+
+fn trailing_backslash() -> String {
+    gettext("The line ends with a backslash; add the character it escapes.")
 }
 
 /// The inverse of [`parse_args`]: quotes only what needs quoting.

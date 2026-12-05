@@ -22,6 +22,8 @@ mod overview;
 mod parts;
 mod versions;
 
+pub(crate) use overview::source_dialog;
+
 #[derive(Debug, Clone)]
 pub enum DetailsAction {
     Back,
@@ -143,11 +145,17 @@ impl DetailsPage {
         let Some(record) = entry.record.clone() else {
             return;
         };
-        let same_record = self
+        let (same_record, same_settings) = self
             .shown
             .borrow()
             .as_ref()
-            .is_some_and(|old| old.record.as_ref() == Some(&record));
+            .and_then(|old| old.record.as_ref())
+            .map_or((false, false), |old| {
+                (
+                    *old == record,
+                    old.id == record.id && old.settings == record.settings,
+                )
+            });
         let unchanged = same_record
             && self
                 .shown
@@ -161,8 +169,9 @@ impl DetailsPage {
         *self.shown.borrow_mut() = Some(entry.clone());
         self.crumb.set_text(&record.name);
         let ctx = self.ctx(entry, record);
-        // Running or update state alone keeps the launch-options draft.
-        self.render(&ctx, !same_record);
+        // Launching (last used), running or update state keep the
+        // launch-options draft; only new settings rebuild the editor.
+        self.render(&ctx, !same_settings);
         if first {
             self.select_tab("overview");
         }
@@ -187,6 +196,19 @@ impl DetailsPage {
             };
             e.record = Some(record.clone());
             self.ctx(e.clone(), record)
+        };
+        self.render(&ctx, false);
+    }
+
+    /// Redraws the app on screen after a Settings change (e.g. how many
+    /// versions are kept), keeping any launch-options draft.
+    pub fn refresh(&self) {
+        let ctx = {
+            let shown = self.shown.borrow();
+            let Some((e, r)) = shown.as_ref().and_then(|e| Some((e, e.record.clone()?))) else {
+                return;
+            };
+            self.ctx(e.clone(), r)
         };
         self.render(&ctx, false);
     }
@@ -267,7 +289,11 @@ impl DetailsPage {
 /// Left-packed text tabs (`Details.dc.html`); a plain StackSwitcher would
 /// stretch them across the width.
 fn tab_strip(stack: &gtk::Stack) -> (gtk::Box, Vec<(&'static str, gtk::ToggleButton)>) {
-    let strip = hbox(0);
+    // Tab roles, so screen readers announce "tab 2 of 4, selected".
+    let strip = glib::Object::builder::<gtk::Box>()
+        .property("orientation", gtk::Orientation::Horizontal)
+        .property("accessible-role", gtk::AccessibleRole::TabList)
+        .build();
     strip.add_css_class("ox-tabs");
     strip.update_property(&[gtk::accessible::Property::Label(&gettext("Sections"))]);
     let mut buttons: Vec<(&'static str, gtk::ToggleButton)> = Vec::new();
@@ -277,12 +303,18 @@ fn tab_strip(stack: &gtk::Stack) -> (gtk::Box, Vec<(&'static str, gtk::ToggleBut
         ("launch", gettext("Launch options")),
         ("files", gettext("Files & data")),
     ] {
-        let b = gtk::ToggleButton::with_label(&title);
+        let b = glib::Object::builder::<gtk::ToggleButton>()
+            .property("label", &title)
+            .property("accessible-role", gtk::AccessibleRole::Tab)
+            .build();
+        b.update_relation(&[gtk::accessible::Relation::Controls(&[stack.upcast_ref()])]);
+        b.update_state(&[gtk::accessible::State::Selected(Some(false))]);
         if let Some((_, first)) = buttons.first() {
             b.set_group(Some(first));
         }
         let stack = stack.clone();
         b.connect_toggled(move |b| {
+            b.update_state(&[gtk::accessible::State::Selected(Some(b.is_active()))]);
             if b.is_active() {
                 stack.set_visible_child_name(name);
             }

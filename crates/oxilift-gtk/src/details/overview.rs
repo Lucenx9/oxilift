@@ -51,9 +51,14 @@ pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
 
     let (handler_title, handles) = handler_title(&r.mime_types);
     let handler = setting_switch(ctx, &handler_title, s.mime_handlers && handles, |s, on| {
-        s.integration.mime_handlers = on;
+        s.integration.mime_handlers = on
     });
-    handler.set_sensitive(handles);
+    // The menu entry's .desktop file is what registers the handlers.
+    handler.set_sensitive(handles && s.menu_entry);
+    {
+        let handler = handler.clone();
+        menu.connect_active_notify(move |m| handler.set_sensitive(handles && m.is_active()));
+    }
     body.append(&pref_row(&plain(&handler_title), None, &handler));
 
     let cmd = r.command_name();
@@ -185,7 +190,16 @@ pub(super) fn update_source(ctx: &Ctx) -> gtk::Widget {
     });
     set.set_halign(gtk::Align::Start);
     let c = ctx.clone();
-    set.connect_clicked(move |b| source_dialog(&c, b));
+    set.connect_clicked(move |b| {
+        let r = &c.record;
+        let ctx = c.clone();
+        source_dialog(
+            b,
+            r.settings.update_source.as_deref(),
+            r.update_info.as_deref(),
+            move |value| ctx.save(move |s| s.update_source = value, false, |_| {}),
+        );
+    });
     body.append(&set);
     card.upcast()
 }
@@ -273,14 +287,21 @@ fn verification(ctx: &Ctx) -> gtk::Widget {
     b.upcast()
 }
 
-/// Lets the user override the update string (empty = use the embedded one).
-fn source_dialog(ctx: &Ctx, parent: &gtk::Button) {
-    let dialog = adw::AlertDialog::new(
-        Some(&gettext("Update source")),
-        Some(&gettext(
-            "Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the AppImage.",
-        )),
-    );
+/// Asks for an update string. `on_save` gets `None` for "use the one
+/// inside the AppImage". Also opened from the Updates page.
+pub(crate) fn source_dialog(
+    parent: &impl IsA<gtk::Widget>,
+    current: Option<&str>,
+    embedded: Option<&str>,
+    on_save: impl Fn(Option<String>) + 'static,
+) {
+    // Empty means "the one inside the AppImage", which only some have.
+    let body = if embedded.is_some() {
+        gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the AppImage.")
+    } else {
+        gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync.")
+    };
+    let dialog = adw::AlertDialog::new(Some(&gettext("Update source")), Some(&body));
     dialog.add_css_class("ox-dialog");
     dialog.add_response("cancel", &gettext("Cancel"));
     dialog.add_response("save", &gettext("Save"));
@@ -288,8 +309,8 @@ fn source_dialog(ctx: &Ctx, parent: &gtk::Button) {
     dialog.set_default_response(Some("save"));
     let entry = gtk::Entry::new();
     entry.add_css_class("ox-mono");
-    entry.set_text(ctx.record.settings.update_source.as_deref().unwrap_or(""));
-    entry.set_placeholder_text(ctx.record.update_info.as_deref());
+    entry.set_text(current.unwrap_or(""));
+    entry.set_placeholder_text(embedded);
     entry.set_activates_default(true);
     entry.update_property(&[gtk::accessible::Property::Label(&gettext("Update string"))]);
     let error = label("", &["ox-error-text"]);
@@ -297,18 +318,46 @@ fn source_dialog(ctx: &Ctx, parent: &gtk::Button) {
     error.set_xalign(0.0);
     error.set_visible(false);
     error.set_accessible_role(gtk::AccessibleRole::Alert);
-    let d = dialog.downgrade();
-    let err = error.downgrade();
-    entry.connect_changed(move |e| {
-        let text = e.text();
+    validate_source(&dialog, &entry, &error, embedded.is_some());
+    let body = vbox(6);
+    body.append(&entry);
+    body.append(&error);
+    dialog.set_extra_child(Some(&body));
+    let entry = entry.downgrade();
+    dialog.connect_response(Some("save"), move |_, _| {
+        let Some(entry) = entry.upgrade() else {
+            return;
+        };
+        let text = entry.text().trim().to_owned();
+        on_save((!text.is_empty()).then_some(text));
+    });
+    dialog.present(Some(parent));
+}
+
+/// Save stays off while the text isn't a known source, or is empty when
+/// there is no embedded source to fall back on.
+fn validate_source(
+    dialog: &adw::AlertDialog,
+    entry: &gtk::Entry,
+    error: &gtk::Label,
+    empty_ok: bool,
+) {
+    let check = move |text: &str| -> (bool, Option<String>) {
         let problem = match text.trim() {
             "" => None,
             t => Source::parse(t).err().map(|_| {
                 gettext("Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or zsync|https://…")
             }),
         };
+        let savable = problem.is_none() && (empty_ok || !text.trim().is_empty());
+        (savable, problem)
+    };
+    dialog.set_response_enabled("save", check(&entry.text()).0);
+    let (d, err) = (dialog.downgrade(), error.downgrade());
+    entry.connect_changed(move |e| {
+        let (savable, problem) = check(&e.text());
         if let Some(d) = d.upgrade() {
-            d.set_response_enabled("save", problem.is_none());
+            d.set_response_enabled("save", savable);
         }
         if let Some(err) = err.upgrade() {
             err.set_text(problem.as_deref().unwrap_or(""));
@@ -320,21 +369,6 @@ fn source_dialog(ctx: &Ctx, parent: &gtk::Button) {
             e.remove_css_class("error");
         }
     });
-    let body = vbox(6);
-    body.append(&entry);
-    body.append(&error);
-    dialog.set_extra_child(Some(&body));
-    let ctx = ctx.clone();
-    let entry = entry.downgrade();
-    dialog.connect_response(Some("save"), move |_, _| {
-        let Some(entry) = entry.upgrade() else {
-            return;
-        };
-        let text = entry.text().trim().to_owned();
-        let value = (!text.is_empty()).then_some(text);
-        ctx.save(move |s| s.update_source = value, false, |_| {});
-    });
-    dialog.present(Some(parent));
 }
 
 pub(super) fn remove(ctx: &Ctx) -> gtk::Widget {
@@ -348,7 +382,7 @@ pub(super) fn remove(ctx: &Ctx) -> gtk::Widget {
         &["ox-section-title"],
     ));
     let note = label(
-        &gettext("Deletes the AppImage, menu entry and icon. Your files and settings stay unless you tick them."),
+        &gettext("Deletes the AppImage, menu entry and icon. You see and choose everything else before it goes."),
         &["ox-muted", "ox-label"],
     );
     note.set_wrap(true);

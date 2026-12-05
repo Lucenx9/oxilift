@@ -12,6 +12,8 @@ use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 /// The page's stack of content views and the widgets it updates later.
 pub(super) struct States {
     pub stack: gtk::Stack,
+    pub column_view: gtk::ColumnView,
+    pub grid: gtk::GridView,
     pub compact_columns: Vec<gtk::ColumnViewColumn>,
     pub empty_body: gtk::Label,
     pub adopt_button: gtk::Button,
@@ -45,6 +47,8 @@ pub(super) fn states(
     stack.set_visible_child_name("loading");
     States {
         stack,
+        column_view,
+        grid,
         compact_columns,
         empty_body,
         adopt_button,

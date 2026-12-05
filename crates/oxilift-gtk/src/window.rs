@@ -105,6 +105,7 @@ impl Ui {
                 reload_generation: std::cell::Cell::new(0),
             };
             ui.add_breakpoints();
+            ui.report_save_failures(weak.clone());
             ui.install_drop(&overlay, weak.clone());
             ui.install_actions(weak.clone());
             let view = ui.backend.config.borrow().appearance.view;
@@ -114,6 +115,21 @@ impl Ui {
             ui.apply_appearance();
             ui
         })
+    }
+
+    /// Toasts the first failed settings save. Once per session is enough:
+    /// every later change fails the same way.
+    fn report_save_failures(&self, weak: std::rc::Weak<Ui>) {
+        let told = std::cell::Cell::new(false);
+        let file = self.backend.display(&self.backend.paths.config_file());
+        *self.backend.on_save_failed.borrow_mut() = Some(Rc::new(move |_| {
+            if let Some(ui) = weak.upgrade().filter(|_| !told.replace(true)) {
+                ui.toast(&fill(
+                    "Couldn’t save settings to {}. Changes last until you quit.",
+                    &[&file],
+                ));
+            }
+        }));
     }
 
     pub fn present(self: &Rc<Self>) {
@@ -260,6 +276,7 @@ impl Ui {
                     focus.grab_focus();
                 }
                 self.settings_return_focus.set(None);
+                self.details.refresh();
             }
             SettingsAction::Saved => {}
             SettingsAction::Reload => {
@@ -345,6 +362,10 @@ impl Ui {
     /// Remove dialog → delete the ticked items → report what was freed.
     fn confirm_remove(self: &Rc<Self>, entry: Entry) {
         let Some(record) = entry.record else {
+            self.toast(&fill(
+                "{} isn’t managed by Oxilift. Delete its file in your file manager.",
+                &[&entry.name],
+            ));
             return;
         };
         let ui = self.clone();
@@ -375,12 +396,13 @@ impl Ui {
         match action {
             SidebarAction::Navigate(page) => {
                 if page == Page::Library {
-                    self.library.set_location(None);
+                    self.library.set_location(None, String::new());
                 }
                 self.navigate(page);
             }
             SidebarAction::Location(dir) => {
-                self.library.set_location(Some(dir));
+                let name = self.backend.display(&dir);
+                self.library.set_location(Some(dir), name);
                 self.navigate(Page::Library);
             }
         }
@@ -506,7 +528,6 @@ impl Ui {
 
     fn on_updates(self: &Rc<Self>, action: UpdatesAction) {
         match action {
-            UpdatesAction::Details(entry) => self.show_details(*entry),
             UpdatesAction::UseSource { id, source } => {
                 let ui = self.clone();
                 glib::spawn_future_local(async move {
@@ -655,6 +676,10 @@ impl Ui {
             self.window.add_action(&action);
         };
         add("search", |ui| {
+            if ui.shell.visible_child_name().as_deref() == Some("settings") {
+                ui.settings.focus();
+                return;
+            }
             ui.navigate(Page::Library);
             ui.library.focus_search();
         });

@@ -306,6 +306,7 @@ impl Form {
             }
         });
         let i = &base.integration;
+        let menu_on = i.menu_entry;
         let (handler_text, handles) = handler_title(&info.mime_types);
         let check = |active: bool, sensitive: bool| {
             let c = gtk::CheckButton::new();
@@ -322,6 +323,11 @@ impl Form {
             app_name: info.name.clone(),
             base,
         };
+        // Handlers are registered by the menu entry's .desktop file.
+        form.handlers.set_sensitive(handles && menu_on);
+        let handlers = form.handlers.clone();
+        form.menu
+            .connect_toggled(move |m| handlers.set_sensitive(handles && m.is_active()));
         form.name
             .set_text(form.base.menu_name.as_deref().unwrap_or(info.name.as_str()));
         set_check_label(

@@ -56,8 +56,16 @@ impl Sidebar {
         root.set_size_request(216, -1);
         root.set_hexpand(false);
         root.append(&brand_header());
+        // The middle scrolls, so Storage and Settings stay on screen at the
+        // 480 px minimum height or with large text.
+        let middle = vbox(0);
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+        scroller.set_vexpand(true);
+        scroller.set_child(Some(&middle));
+        root.append(&scroller);
         let nav = build_nav(&on_action);
-        root.append(&nav.list);
+        middle.append(&nav.list);
         let browse = vbox(0);
         browse.append(&caption(&gettext("Locations")));
         let locations = build_locations(&on_action);
@@ -67,11 +75,11 @@ impl Sidebar {
         sources.set_margin_start(18);
         sources.set_margin_end(18);
         browse.append(&sources);
-        root.append(&browse);
+        middle.append(&browse);
         let steps = build_steps();
-        root.append(&steps.0);
+        middle.append(&steps.0);
         let queue = QueueCard::new();
-        root.append(&queue.root);
+        middle.append(&queue.root);
         let (footer, storage_label, storage_bar) = build_footer(&on_action);
         root.append(&footer);
 
@@ -543,7 +551,6 @@ fn build_locations(on_action: &OnAction) -> gtk::ListBox {
 fn build_footer(on_action: &OnAction) -> (gtk::Box, gtk::Label, (gtk::Box, gtk::Box)) {
     let footer = vbox(10);
     footer.add_css_class("ox-sidebar-footer");
-    footer.set_vexpand(true);
     footer.set_valign(gtk::Align::End);
     let storage_row = hbox(0);
     let storage_title = label(&gettext("Storage"), &["ox-label", "ox-muted"]);

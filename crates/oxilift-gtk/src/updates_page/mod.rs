@@ -18,8 +18,6 @@ mod rows;
 
 #[derive(Debug, Clone)]
 pub enum UpdatesAction {
-    /// Open an app's details (to set its update source).
-    Details(Box<Entry>),
     /// Use a found GitHub repo as an app's update source.
     UseSource { id: String, source: String },
 }
@@ -50,7 +48,7 @@ struct Section {
 
 impl UpdatesPage {
     pub fn new(center: Rc<UpdateCenter>, emit: Emit) -> Rc<Self> {
-        let (bar, checked, check_button, update_all) = header();
+        let (bar, checked, check_button, update_all, check_text) = header();
         let available = section(&gettext("Available"));
         let failed = section(&gettext("Couldn’t check"));
         let manual = section(&gettext("Not checked automatically"));
@@ -71,6 +69,9 @@ impl UpdatesPage {
         let adaptive = adw::BreakpointBin::new();
         adaptive.set_size_request(460, 120);
         let narrow = widgets::width_breakpoint(800.0, &body.settings());
+        // Large text or a narrow window: the header keeps its buttons on screen.
+        narrow.add_setter(&check_text, "visible", Some(&false.to_value()));
+        narrow.add_setter(&checked, "visible", Some(&false.to_value()));
         narrow.add_setter(
             &body,
             "orientation",
@@ -277,7 +278,13 @@ impl UpdatesPage {
     }
 }
 
-fn header() -> (adw::HeaderBar, gtk::Label, gtk::Button, gtk::Button) {
+fn header() -> (
+    adw::HeaderBar,
+    gtk::Label,
+    gtk::Button,
+    gtk::Button,
+    gtk::Label,
+) {
     let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
@@ -292,8 +299,11 @@ fn header() -> (adw::HeaderBar, gtk::Label, gtk::Button, gtk::Button) {
     let check = gtk::Button::new();
     let content = hbox(6);
     content.append(&gtk::Image::from_icon_name("view-refresh-symbolic"));
-    content.append(&gtk::Label::new(Some(&gettext("Check now"))));
+    let check_text = gtk::Label::new(Some(&gettext("Check now")));
+    content.append(&check_text);
     check.set_child(Some(&content));
+    // Still named when compact layouts hide the text.
+    check.update_property(&[gtk::accessible::Property::Label(&gettext("Check now"))]);
     check.add_css_class("ox-outline");
     check.set_valign(gtk::Align::Center);
     check.set_tooltip_text(Some(&gettext("Check for updates (Ctrl+U)")));
@@ -308,7 +318,7 @@ fn header() -> (adw::HeaderBar, gtk::Label, gtk::Button, gtk::Button) {
     all.set_visible(false);
     bar.pack_end(&all);
     bar.pack_end(&check);
-    (bar, checked, check, all)
+    (bar, checked, check, all, check_text)
 }
 
 fn section(title: &str) -> Section {

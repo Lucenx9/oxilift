@@ -135,10 +135,11 @@ fn more_menu(ctx: &Ctx) -> gtk::Widget {
         }
     });
     let path = ctx.record.path.display().to_string();
-    let w = button.downgrade();
+    let (w, emit) = (button.downgrade(), ctx.emit.clone());
     add_action(&group, "copy-path", move || {
         if let Some(w) = w.upgrade() {
             copy(&w, &path);
+            emit(DetailsAction::Toast(gettext("Path copied")));
         }
     });
     let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());

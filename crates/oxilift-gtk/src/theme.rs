@@ -31,6 +31,15 @@ const ADW_MAP: &[(&str, &str)] = &[
     ("view_fg_color", "ox_text"),
 ];
 
+/// High contrast: outlines strong enough to see every panel, row and chip.
+const HIGH_CONTRAST: &str = "
+@define-color ox_border @ox_text_muted;
+@define-color ox_border_strong @ox_text;
+@define-color ox_text_subtle @ox_text_muted;
+.ox-chip, .ox-meta, .ox-badge { box-shadow: inset 0 0 0 1px currentColor; }
+.ox-danger-panel, button.ox-danger-outline { border-color: @ox_danger; }
+";
+
 pub struct Styler {
     provider: gtk::CssProvider,
     system_accent: Cell<bool>,
@@ -56,6 +65,12 @@ impl Styler {
                 s.reload();
             }
         });
+        let weak = Rc::downgrade(&styler);
+        manager.connect_high_contrast_notify(move |_| {
+            if let Some(s) = weak.upgrade() {
+                s.reload();
+            }
+        });
         styler.reload();
         styler
     }
@@ -72,15 +87,19 @@ impl Styler {
     }
 
     fn reload(&self) {
-        let dark = adw::StyleManager::default().is_dark();
+        let manager = adw::StyleManager::default();
+        let dark = manager.is_dark();
         // Dev aid: OXILIFT_STYLE=path/to/style.css overrides the built-in sheet.
         let style = std::env::var_os("OXILIFT_STYLE")
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_else(|| STYLE.to_owned());
-        let css = format!(
+        let mut css = format!(
             "{}\n{style}",
             palette_css(dark, self.system_accent.get(), adw::minor_version() >= 6)
         );
+        if manager.is_high_contrast() {
+            css.push_str(HIGH_CONTRAST);
+        }
         if let Some(path) = std::env::var_os("OXILIFT_DUMP_CSS") {
             let _ = std::fs::write(path, &css);
         }

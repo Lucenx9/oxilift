@@ -6,7 +6,7 @@ use oxilift_core::integration;
 use oxilift_core::library::RemovalKind;
 
 use super::parts::{kv_grid, mono, panel, Ctx};
-use super::{copy, reveal};
+use super::{copy, reveal, DetailsAction};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
@@ -15,7 +15,11 @@ pub(super) fn file(ctx: &Ctx) -> gtk::Widget {
     let tools = hbox(2);
     let copy_button = icon_button("edit-copy-symbolic", &gettext("Copy path"));
     let path = r.path.display().to_string();
-    copy_button.connect_clicked(move |b| copy(b, &path));
+    let emit = ctx.emit.clone();
+    copy_button.connect_clicked(move |b| {
+        copy(b, &path);
+        emit(DetailsAction::Toast(gettext("Path copied")));
+    });
     let reveal_button = icon_button("folder-open-symbolic", &gettext("Show in file manager"));
     let path = r.path.clone();
     reveal_button.connect_clicked(move |b| reveal(b, &path));

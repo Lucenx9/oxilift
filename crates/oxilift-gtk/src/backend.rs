@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use anyhow::{anyhow, Context, Result};
@@ -119,8 +120,13 @@ pub struct Backend {
     config_requested: Cell<u64>,
     /// False when an unreadable config couldn't be set aside.
     config_writable: bool,
+    /// Told when a change can't be saved, so the user learns it won't last.
+    pub on_save_failed: RefCell<Option<SaveFailed>>,
     pub downloads: Option<PathBuf>,
 }
+
+/// Called with the error when a settings change can't be written.
+pub type SaveFailed = Rc<dyn Fn(&str)>;
 
 impl Backend {
     pub fn load() -> Result<Self> {
@@ -152,6 +158,7 @@ impl Backend {
             config: RefCell::new(config),
             config_requested: Cell::new(0),
             config_writable: writable,
+            on_save_failed: RefCell::default(),
             downloads: gtk::glib::user_special_dir(gtk::glib::UserDirectory::Downloads),
         })
     }
@@ -160,25 +167,37 @@ impl Backend {
     /// earlier write never overwrites a later one.
     pub fn save_config(&self) {
         let job = self.config_write(Write::Always);
-        runtime().spawn_blocking(job);
+        let report = self.on_save_failed.borrow().clone();
+        gtk::glib::spawn_future_local(async move {
+            let failed = match blocking(job).await {
+                Ok(result) => result.err(),
+                Err(e) => Some(format!("{e:#}")),
+            };
+            if let (Some(e), Some(report)) = (failed, report) {
+                report(&e);
+            }
+        });
     }
 
     /// Writes the config now if a change made here isn't on disk yet. For
     /// shutdown, when a worker might not get to run.
     pub fn flush_config(&self) {
-        self.config_write(Write::IfUnsaved)();
+        let _ = self.config_write(Write::IfUnsaved)();
     }
 
     /// Before the config file is opened: writes it if it's missing or a
     /// change made here isn't on disk yet. Otherwise leaves it alone (it
     /// may hold edits made by hand).
     pub async fn config_file_ready(&self) {
-        if let Err(e) = blocking(self.config_write(Write::IfUnsavedOrMissing)).await {
-            tracing::warn!("{e:#}");
+        match blocking(self.config_write(Write::IfUnsavedOrMissing)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!("{e}"),
+            Err(e) => tracing::warn!("{e:#}"),
         }
     }
 
-    fn config_write(&self, when: Write) -> impl FnOnce() + Send + 'static {
+    /// The write job; `Err` when the change didn't reach the disk.
+    fn config_write(&self, when: Write) -> impl FnOnce() -> Result<(), String> + Send + 'static {
         static WRITTEN: Mutex<u64> = Mutex::new(0);
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -190,7 +209,7 @@ impl Backend {
         let writable = self.config_writable;
         move || {
             if !writable {
-                return;
+                return Err(format!("{} couldn’t be read or set aside", file.display()));
             }
             let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
             let saved = *written >= needed;
@@ -200,11 +219,17 @@ impl Backend {
                 Write::IfUnsavedOrMissing => saved && file.exists(),
             };
             if skip {
-                return;
+                return Ok(());
             }
             match config.save(&file) {
-                Ok(()) => *written = seq,
-                Err(e) => tracing::error!("{e}"),
+                Ok(()) => {
+                    *written = seq;
+                    Ok(())
+                }
+                Err(e) => {
+                    tracing::error!("{e}");
+                    Err(e.to_string())
+                }
             }
         }
     }
