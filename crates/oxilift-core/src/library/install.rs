@@ -73,7 +73,7 @@ impl Library {
         self.check_source(&info.path, Some(id))?;
         let existing = self.apps.iter().position(|a| a.id == id);
         let old = existing.map(|i| self.apps[i].clone());
-        let replaced = old.as_ref().filter(|o| o.path != info.path);
+        let replaced = old.as_ref().filter(|o| !same_file(&o.path, &info.path));
         if let Some(old) = replaced.filter(|o| launcher::is_running(&o.path)) {
             return Err(LibraryError::Running(old.name.clone()));
         }
@@ -81,11 +81,9 @@ impl Library {
             .map(|old| self.keep_version(old, keep_previous_path))
             .transpose()?
             .flatten();
-        let dest = self.install_destination(id, info, opts.mode);
-        if let Err(error) = place(info, &dest, opts.mode) {
-            restore_previous(replaced, kept.as_ref());
-            return Err(error);
-        }
+        let dest = self.install_destination(id, info, opts.mode)?;
+        let placement = Placement::apply(info, &dest, opts.mode)
+            .inspect_err(|_| restore_previous(replaced, kept.as_ref()))?;
 
         let mut record = AppRecord::from_info(
             id,
@@ -111,13 +109,14 @@ impl Library {
         let pruned = versions_to_prune(&mut record, opts.keep_versions);
         let idx = existing.unwrap_or(self.apps.len());
         if let Err(failure) = self.save_install(idx, &record, info) {
-            rollback_placement(info, &dest, opts.mode);
+            placement.rollback(info, &dest);
             restore_previous(replaced, kept.as_ref());
             if let Some(before) = failure.desktop {
                 before.restore(&self.paths, &record);
             }
             return Err(failure.error);
         }
+        placement.finish();
         undo(
             integration::remove_obsolete_command(&self.paths, old.as_ref(), &record),
             "removing previous PATH command",
@@ -233,9 +232,21 @@ impl Library {
         Ok(())
     }
 
-    fn install_destination(&self, id: &str, info: &AppImageInfo, mode: InstallMode) -> PathBuf {
+    fn install_destination(
+        &self,
+        id: &str,
+        info: &AppImageInfo,
+        mode: InstallMode,
+    ) -> Result<PathBuf> {
         if mode == InstallMode::InPlace {
-            return info.path.clone();
+            return std::path::absolute(&info.path)
+                .map_err(LibraryError::io("resolving AppImage path"));
+        }
+        if let Some(old) = self
+            .get(id)
+            .filter(|o| same_file(&o.path, &info.path) && !o.path.is_symlink())
+        {
+            return Ok(old.path.clone());
         }
         let name = file_name(&info.path);
         let name = if info.path.starts_with(self.paths.versions_dir(id)) {
@@ -243,7 +254,7 @@ impl Library {
         } else {
             &name
         };
-        free_name(&self.paths.apps_dir, &info.path, name)
+        Ok(free_name(&self.paths.apps_dir, &info.path, name))
     }
 }
 
@@ -337,8 +348,90 @@ fn file_name(path: &Path) -> String {
     )
 }
 
+struct Placement {
+    mode: InstallMode,
+    aside_link: Option<tempfile::TempPath>,
+}
+
+impl Placement {
+    fn apply(info: &AppImageInfo, dest: &Path, mode: InstallMode) -> Result<Self> {
+        let already_in_place =
+            same_file(dest, &info.path) && dest.symlink_metadata().is_ok_and(|m| m.is_file());
+        let is_moved_symlink = mode == InstallMode::Move
+            && !same_entry(dest, &info.path)
+            && info
+                .path
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_symlink());
+        if !is_moved_symlink {
+            let effective = if already_in_place {
+                InstallMode::InPlace
+            } else {
+                mode
+            };
+            place(info, dest, effective)?;
+            return Ok(Self {
+                mode: effective,
+                aside_link: None,
+            });
+        }
+        let effective = if already_in_place {
+            InstallMode::InPlace
+        } else {
+            InstallMode::Copy
+        };
+        place(info, dest, effective)?;
+        let aside = move_link_aside(&info.path).map_err(|error| {
+            rollback_placement(info, dest, effective);
+            LibraryError::io(format!("moving {}", info.path.display()))(error)
+        })?;
+        Ok(Self {
+            mode: effective,
+            aside_link: Some(aside),
+        })
+    }
+
+    fn rollback(self, info: &AppImageInfo, dest: &Path) {
+        rollback_placement(info, dest, self.mode);
+        if let Some(aside) = self.aside_link {
+            let result = aside
+                .persist_noclobber(&info.path)
+                .map(|_| ())
+                .map_err(|mut failure| {
+                    failure.path.disable_cleanup(true);
+                    io::Error::new(
+                        failure.error.kind(),
+                        format!(
+                            "{}; symlink kept at {}",
+                            failure.error,
+                            failure.path.display()
+                        ),
+                    )
+                });
+            undo(result, "restoring moved AppImage symlink");
+        }
+    }
+
+    fn finish(self) {
+        // Dropping `aside_link` unlinks the renamed-aside source symlink.
+        drop(self.aside_link);
+    }
+}
+
+fn move_link_aside(link: &Path) -> io::Result<tempfile::TempPath> {
+    let parent = link
+        .parent()
+        .ok_or_else(|| io::Error::other("missing symlink parent"))?;
+    let aside = tempfile::Builder::new()
+        .prefix(".oxilift-moving-")
+        .tempfile_in(parent)?
+        .into_temp_path();
+    std::fs::rename(link, &aside)?;
+    Ok(aside)
+}
+
 fn place(info: &AppImageInfo, dest: &Path, mode: InstallMode) -> Result<()> {
-    if mode == InstallMode::Copy && dest != info.path {
+    if mode == InstallMode::Copy && !same_entry(dest, &info.path) {
         return place_copy(&info.path, dest).map_err(LibraryError::io(format!(
             "installing to {}",
             dest.display()
@@ -346,7 +439,7 @@ fn place(info: &AppImageInfo, dest: &Path, mode: InstallMode) -> Result<()> {
     }
     fsutil::set_executable(&info.path)
         .map_err(LibraryError::io("making the AppImage executable"))?;
-    if mode == InstallMode::Move && dest != info.path {
+    if mode == InstallMode::Move && !same_entry(dest, &info.path) {
         place_move(&info.path, dest).map_err(LibraryError::io(format!(
             "installing to {}",
             dest.display()
@@ -408,7 +501,7 @@ fn place_copy(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 fn rollback_placement(info: &AppImageInfo, dest: &Path, mode: InstallMode) {
-    if dest != info.path {
+    if !same_entry(dest, &info.path) {
         let result = match mode {
             InstallMode::Move => fsutil::move_file(dest, &info.path),
             InstallMode::Copy => fsutil::remove_file(dest),
@@ -497,7 +590,7 @@ fn undo(result: io::Result<()>, operation: &str) {
 /// `dir/<file name of src>`, or `name (2).AppImage`… if taken by another file.
 fn free_name(dir: &Path, src: &Path, name: &str) -> PathBuf {
     let candidate = dir.join(name);
-    if candidate.symlink_metadata().is_err() || same_file(&candidate, src) {
+    if candidate.symlink_metadata().is_err() || same_entry(&candidate, src) {
         return candidate;
     }
     let (stem, ext) = match name.rsplit_once('.') {
@@ -512,6 +605,21 @@ fn free_name(dir: &Path, src: &Path, name: &str) -> PathBuf {
 
 fn same_file(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
+/// Same directory entry (without equating a symlink in one folder with its target in another).
+fn same_entry(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    let dir_of = |p: &Path| {
+        let abs = std::path::absolute(p).ok()?;
+        Some((
+            abs.parent()?.canonicalize().ok()?,
+            abs.file_name()?.to_os_string(),
+        ))
+    };
+    matches!((dir_of(a), dir_of(b)), (Some(x), Some(y)) if x == y)
 }
 
 #[cfg(test)]
@@ -545,5 +653,28 @@ mod tests {
         backup.restore(&paths, &record);
 
         assert_eq!(std::fs::read(command).unwrap(), b"replacement command");
+    }
+
+    #[test]
+    fn symlink_move_rollback_keeps_staged_link_when_source_path_is_occupied() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("Target.AppImage");
+        Fixture::app("org.example.Demo", "Demo", "1.0")
+            .write_to(&target)
+            .unwrap();
+        let link = dir.path().join("Link.AppImage");
+        std::os::unix::fs::symlink("Target.AppImage", &link).unwrap();
+        let info = appimage::inspect(&link).unwrap();
+        let dest = dir.path().join("Apps/Link.AppImage");
+
+        let placement = Placement::apply(&info, &dest, InstallMode::Move).unwrap();
+        let staged = placement.aside_link.as_ref().unwrap().to_path_buf();
+        std::fs::write(&link, b"occupant").unwrap();
+
+        placement.rollback(&info, &dest);
+
+        assert!(!dest.exists());
+        assert_eq!(std::fs::read(&link).unwrap(), b"occupant");
+        assert_eq!(staged.read_link().unwrap(), Path::new("Target.AppImage"));
     }
 }

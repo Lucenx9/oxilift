@@ -58,14 +58,7 @@ struct Tree<R: FileReader> {
 
 impl<R: FileReader> Tree<R> {
     fn payload(&self, compression: Option<String>, scope: Scope) -> Payload {
-        let (desktop_name, desktop) = match self.root_desktop_file() {
-            Some(path) => {
-                let text = self.read_text(&path);
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                (name, text.map(|t| DesktopFile::parse(&t)))
-            }
-            None => (None, None),
-        };
+        let (desktop_name, desktop) = self.read_root_desktop();
         let basic = Payload {
             desktop_name,
             desktop,
@@ -78,10 +71,7 @@ impl<R: FileReader> Tree<R> {
         let desktop = basic.desktop.as_ref();
         let appstream = self.appstream();
         let icon_name = desktop.and_then(|d| d.main("Icon").map(str::to_owned));
-        let exec = desktop
-            .and_then(|d| d.main("Exec"))
-            .and_then(|e| e.split_whitespace().next())
-            .map(str::to_owned);
+        let exec = desktop.and_then(|d| d.main("Exec")).and_then(exec_program);
 
         Payload {
             icon: self.icon(icon_name.as_deref()),
@@ -121,13 +111,26 @@ impl<R: FileReader> Tree<R> {
             .map(|b| String::from_utf8_lossy(&b).into_owned())
     }
 
-    fn root_desktop_file(&self) -> Option<PathBuf> {
-        self.nodes
+    fn read_root_desktop(&self) -> (Option<String>, Option<DesktopFile>) {
+        let mut candidates: Vec<&PathBuf> = self
+            .nodes
             .keys()
             .filter(|p| p.parent() == Some(Path::new("/")))
             .filter(|p| p.extension().is_some_and(|e| e == "desktop"))
-            .min()
-            .cloned()
+            .collect();
+        candidates.sort();
+        for path in &candidates {
+            if let Some(text) = self.read_text(path) {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                return (name, Some(DesktopFile::parse(&text)));
+            }
+        }
+        // Keep the first candidate's basename when none can be read so package IDs stay stable.
+        let fallback_name = candidates
+            .first()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned());
+        (fallback_name, None)
     }
 
     fn appstream(&self) -> Option<AppStream> {
@@ -185,12 +188,25 @@ impl<R: FileReader> Tree<R> {
 
     /// Highest `GLIBC_x.y` symbol version referenced by the main binary.
     fn glibc_requirement(&self, exec: Option<&str>) -> Option<(u32, u32)> {
-        let mut candidates = vec![PathBuf::from("/AppRun")];
-        if let Some(exec) = exec.filter(|e| !e.contains("AppRun")) {
-            let name = Path::new(exec).file_name()?;
-            candidates.insert(0, Path::new("/usr/bin").join(name));
-            candidates.insert(1, Path::new("/").join(name));
+        let mut candidates = Vec::new();
+        let mut push = |candidate: PathBuf| {
+            if !candidates.contains(&candidate) {
+                candidates.push(candidate);
+            }
+        };
+        if let Some(exec) = exec {
+            let path = Path::new(exec);
+            if exec.contains('/') {
+                push(normalize(
+                    &Path::new("/").join(exec.trim_start_matches('/')),
+                ));
+            }
+            if let Some(name) = path.file_name() {
+                push(Path::new("/usr/bin").join(name));
+                push(Path::new("/").join(name));
+            }
         }
+        push(PathBuf::from("/AppRun"));
         candidates
             .iter()
             .filter_map(|p| self.read(p, MAX_SCANNED_BINARY))
@@ -201,6 +217,60 @@ impl<R: FileReader> Tree<R> {
     fn has_suffix(&self, suffix: &str) -> bool {
         self.nodes.keys().any(|p| p.ends_with(suffix))
     }
+}
+
+fn exec_program(exec: &str) -> Option<String> {
+    if exec.contains('\0') {
+        return None;
+    }
+    let keyfile = glib::KeyFile::new();
+    keyfile.set_value("Desktop Entry", "Exec", exec);
+    let decoded = keyfile.string("Desktop Entry", "Exec").ok();
+    let parsed = decoded
+        .as_deref()
+        .and_then(|s| glib::shell_parse_argv(s).ok());
+    let tokens: Vec<String> = match parsed {
+        Some(argv) => argv
+            .into_iter()
+            .filter_map(|arg| arg.into_string().ok())
+            .collect(),
+        None => exec.split_whitespace().map(str::to_owned).collect(),
+    };
+    let mut args = tokens.iter().map(String::as_str);
+    let first = args.next()?;
+    if !matches!(first, "env" | "/usr/bin/env" | "/bin/env") {
+        return Some(first.to_owned());
+    }
+    unwrap_env_program(args)
+}
+
+fn unwrap_env_program<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut after_options = false;
+    while let Some(arg) = args.next() {
+        if !after_options && arg.starts_with('-') {
+            match arg {
+                "--" | "-" => after_options = true,
+                "-i" | "--ignore-environment" => {}
+                "-u" | "--unset" | "-C" | "--chdir" => {
+                    args.next()?;
+                }
+                _ if is_attached_env_option(arg) => {}
+                _ => return None,
+            }
+            continue;
+        }
+        after_options = true;
+        if !arg.contains('=') {
+            return Some(arg.to_owned());
+        }
+    }
+    None
+}
+
+fn is_attached_env_option(arg: &str) -> bool {
+    ["--unset=", "-u", "--chdir=", "-C"]
+        .iter()
+        .any(|prefix| arg.starts_with(prefix))
 }
 
 fn is_appstream(path: &Path) -> bool {

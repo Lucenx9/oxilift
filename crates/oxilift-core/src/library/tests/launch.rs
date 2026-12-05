@@ -191,3 +191,64 @@ fn managed_terminal_dispatch_works_without_a_menu_entry() {
     }
     assert!(!env.paths.desktop_file(ID).exists());
 }
+
+#[test]
+fn managed_launch_survives_malformed_lines_in_packaged_desktop_entry() {
+    let env = env();
+    let source = env.downloads.join("Quirky.AppImage");
+    let quirky = b"OrphanKey=ignored\n[Desktop Action extra]\nName=Extra\nExec=AppRun --extra\n[Desktop Entry]\nName=Quirky\nName[it]=Stravagante\nName[sr@latin]=Srpski\nName[de DE]=Invalid locale\nCategories=Utility;\nstray line without equals\nExec=AppRun --kept %k\n";
+    Fixture::default()
+        .file("org.example.Launch.desktop", quirky)
+        .write_to(&source)
+        .unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(
+        &appimage::inspect(&source).unwrap(),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    let menu = env.paths.desktop_file(ID);
+    assert!(DesktopAppInfo::from_filename(&menu).is_some());
+    let menu_text = std::fs::read_to_string(&menu).unwrap();
+    assert!(menu_text.contains("Name[it]=Stravagante"));
+    assert!(menu_text.contains("Name[sr@latin]=Srpski"));
+    assert!(menu_text.contains("Categories=Utility;"));
+    assert!(!menu_text.contains("Name[de DE]"));
+    let capture = recorder(&env, &mut lib);
+
+    // Corrupt, Type-less, or unmatched-quote menu files must fall back to the valid private file for %k.
+    let private = env.paths.app_meta_dir(ID).join("launch.desktop");
+    for invalid_menu in [
+        b"corrupt menu line\n".as_slice(),
+        b"[Desktop Entry]\nName=Quirky\nExec=AppRun\n".as_slice(),
+        b"[Desktop Entry]\nType=Application\nName=Quirky\nExec=\"unterminated\n".as_slice(),
+    ] {
+        std::fs::write(&menu, invalid_menu).unwrap();
+        launcher::launch_managed(&env.paths, lib.get(ID).unwrap()).unwrap();
+        assert_eq!(
+            recorded(&capture),
+            [
+                "",
+                "user 100%",
+                "",
+                "literal %U $HOME",
+                "--kept",
+                private.to_str().unwrap()
+            ]
+        );
+        assert!(DesktopAppInfo::from_filename(&private).is_some());
+    }
+
+    // A FIFO at the menu path must not block %k expansion.
+    std::fs::remove_file(&menu).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &menu,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+        0,
+    )
+    .unwrap();
+    launcher::launch_managed(&env.paths, lib.get(ID).unwrap()).unwrap();
+    assert_eq!(recorded(&capture)[5], private.to_str().unwrap());
+}

@@ -156,11 +156,27 @@ pub fn stage(paths: &Paths, source: &Path, review: Review) -> Result<Staged> {
         .file_name()
         .unwrap_or(std::ffi::OsStr::new("app.AppImage"));
     let copy = dir.path().join(name);
-    // `copy` follows a symlink: the target's bytes are what gets installed.
-    std::fs::copy(&source.path, &copy).map_err(LibraryError::io(format!(
+    // Follow a symlink without blocking on FIFOs: the target's bytes are what get installed.
+    let mut src = crate::fsutil::open_regular_follow(&source.path)
+        .map_err(LibraryError::io(format!(
+            "reading {}",
+            source.path.display()
+        )))?
+        .ok_or_else(|| changed(&source.path))?;
+    let mut dst = std::fs::File::create(&copy).map_err(LibraryError::io("preparing the import"))?;
+    io::copy(&mut src, &mut dst).map_err(LibraryError::io(format!(
         "reading {}",
         source.path.display()
     )))?;
+    let perms = src
+        .metadata()
+        .map_err(LibraryError::io(format!(
+            "reading {}",
+            source.path.display()
+        )))?
+        .permissions();
+    dst.set_permissions(perms)
+        .map_err(LibraryError::io("preparing the import"))?;
     let info = appimage::inspect(&copy)?;
     if info.sha256 != review.sha256 {
         return Err(changed(&source.path));

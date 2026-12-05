@@ -154,13 +154,20 @@ fn desktop_entry(
     icon: Option<&str>,
 ) -> (DesktopFile, exec::DesktopExec) {
     let template = std::fs::read_to_string(paths.app_meta_dir(&app.id).join(TEMPLATE)).ok();
-    let mut entry = match template {
-        Some(text) => DesktopFile::parse(&text),
+    let fallback = || {
         // Name is set below, where values are sanitized.
-        None => DesktopFile::parse(
-            "[Desktop Entry]\nType=Application\nExec=AppRun\nCategories=Utility;\n",
-        ),
+        DesktopFile::parse("[Desktop Entry]\nType=Application\nExec=AppRun\nCategories=Utility;\n")
     };
+    let mut entry = template
+        .map(|text| {
+            let mut parsed = DesktopFile::parse(&text);
+            parsed.sanitize_for_glib();
+            parsed.ensure_main_group_first();
+            parsed
+        })
+        .filter(valid_desktop_template)
+        .unwrap_or_else(fallback);
+    entry.set(MAIN_GROUP, "Type", "Application");
     let launch = &app.settings.launch;
     let main = exec::DesktopExec::new(entry.main("Exec").unwrap_or("AppRun"), launch);
     entry.set(MAIN_GROUP, "Exec", &main.render(launcher));
@@ -196,6 +203,18 @@ fn desktop_entry(
     );
     entry.set(MAIN_GROUP, "X-Oxilift-AppId", &app.id);
     (entry, main)
+}
+
+fn valid_desktop_template(parsed: &DesktopFile) -> bool {
+    let text = parsed.to_string();
+    if text.contains('\0') {
+        return false;
+    }
+    let keyfile = glib::KeyFile::new();
+    keyfile
+        .load_from_data(&text, glib::KeyFileFlags::NONE)
+        .is_ok()
+        && keyfile.start_group().as_deref() == Some(MAIN_GROUP)
 }
 
 /// Build the same command even for installations with menu integration disabled.

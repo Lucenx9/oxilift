@@ -123,7 +123,7 @@ impl Icon {
                 size,
             });
         }
-        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]).to_lowercase();
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(16 * 1024)]).to_lowercase();
         head.contains("<svg").then_some(Self {
             format: IconFormat::Svg,
             bytes,
@@ -184,7 +184,9 @@ pub enum InspectError {
 /// Inspects the AppImage at `path`. Reads the whole file once (for the
 /// SHA-256), so call it off the UI thread.
 pub fn inspect(path: &Path) -> Result<AppImageInfo, InspectError> {
-    inspect_file(path, File::open(path)?)
+    let file = crate::fsutil::open_regular_follow(path)?
+        .ok_or_else(|| InspectError::NotAppImage("not a regular file".into()))?;
+    inspect_file(path, file)
 }
 
 pub(crate) fn inspect_file(path: &Path, file: File) -> Result<AppImageInfo, InspectError> {
@@ -313,7 +315,9 @@ pub(crate) fn reverse_dns_id(id: &str) -> bool {
 
 /// Lowercase hex SHA-256 of a file, streamed.
 pub fn sha256_file(path: &Path) -> io::Result<String> {
-    sha256_at(&File::open(path)?)
+    let file = crate::fsutil::open_regular_follow(path)?
+        .ok_or_else(|| io::Error::other("expected a regular file"))?;
+    sha256_at(&file)
 }
 
 /// Hashes a whole open file with positional reads (its offset is left
@@ -337,7 +341,10 @@ pub(crate) fn sha256_at(file: &File) -> io::Result<String> {
 /// Whether `path` looks like an AppImage (ELF + `AI` magic, type 1 or 2),
 /// cheaply.
 pub fn is_appimage(path: &Path) -> bool {
-    File::open(path).is_ok_and(has_appimage_magic)
+    crate::fsutil::open_regular_follow(path)
+        .ok()
+        .flatten()
+        .is_some_and(has_appimage_magic)
 }
 
 pub(crate) fn has_appimage_magic(mut input: impl Read) -> bool {
