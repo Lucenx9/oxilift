@@ -505,11 +505,11 @@ impl Entry {
 }
 
 fn unmanaged_entry(path: PathBuf) -> Entry {
-    let stem = path
+    let file_name = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let (name, version) = appimage::name_and_version_from_filename(&stem);
+    let (name, version) = appimage::name_and_version_from_filename(&file_name);
     let meta = std::fs::metadata(&path).ok();
     Entry {
         record: None,

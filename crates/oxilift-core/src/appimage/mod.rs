@@ -342,8 +342,10 @@ pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
         .len()
         .checked_sub(".AppImage".len())
         .filter(|&i| {
-            name.get(i..)
-                .is_some_and(|e| e.eq_ignore_ascii_case(".AppImage"))
+            i > 0
+                && name
+                    .get(i..)
+                    .is_some_and(|e| e.eq_ignore_ascii_case(".AppImage"))
         })
         .map_or(name, |i| &name[..i]);
     let parts: Vec<&str> = stem.split(['-', '_']).collect();
@@ -361,12 +363,12 @@ fn looks_like_version(s: &str) -> bool {
     s.contains('.') && s.chars().next().is_some_and(|c| c.is_ascii_digit())
 }
 
-fn name_from_filename(stem: &str) -> String {
-    name_and_version_from_filename(stem).0
+fn name_from_filename(name: &str) -> String {
+    name_and_version_from_filename(name).0
 }
 
-pub(crate) fn version_from_filename(stem: &str) -> Option<String> {
-    name_and_version_from_filename(stem).1
+pub(crate) fn version_from_filename(name: &str) -> Option<String> {
+    name_and_version_from_filename(name).1
 }
 
 #[cfg(test)]

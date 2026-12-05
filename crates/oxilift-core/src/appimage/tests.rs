@@ -127,6 +127,14 @@ fn sanitizes_ids_and_parses_filenames() {
         ("balena etcher".into(), Some("2.1.0".into()))
     );
     assert_eq!(
+        name_and_version_from_filename(".AppImage"),
+        (".AppImage".into(), None)
+    );
+    assert_eq!(
+        name_and_version_from_filename("Ä-1.0.appimage"),
+        ("Ä".into(), Some("1.0".into()))
+    );
+    assert_eq!(
         name_and_version_from_filename("tool"),
         ("tool".into(), None)
     );
