@@ -15,10 +15,11 @@ APPIMAGE_MIME = "application/vnd.appimage"
 
 def wait_for(predicate, description):
     deadline = time.monotonic() + 15
-    while not predicate():
+    while not (result := predicate()):
         if time.monotonic() >= deadline:
             raise RuntimeError(f"Timed out waiting for {description}")
         time.sleep(0.1)
+    return result
 
 
 def isolate_desktop(root, prefix):
@@ -56,7 +57,12 @@ def accessible_names(node, role=None):
 
 
 def click_accessible(window, item, atspi):
-    bounds = item.get_extents(atspi.CoordType.WINDOW)
+    def allocated_bounds():
+        bounds = item.get_extents(atspi.CoordType.WINDOW)
+        if bounds.width > 0 and bounds.height > 0:
+            return bounds
+
+    bounds = wait_for(allocated_bounds, f"the layout of {item.get_name()!r}")
     subprocess.run(
         ["xdotool", "mousemove", "--window", window, str(bounds.x + bounds.width // 2),
          str(bounds.y + bounds.height // 2), "click", "1"],
@@ -72,16 +78,17 @@ def search_text(search, atspi):
     return atspi.Text.get_text(search, 0, atspi.Text.get_character_count(search))
 
 
-def check_library_search(window, desktop, atspi):
+def check_library_search(window, desktop, atspi, query):
     subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
     wait_for(lambda: "Search apps" in accessible_names(desktop), "the Library search field")
     search = next(item for item in accessibles(desktop) if item.get_name() == "Search apps")
     status = next(item for item in accessibles(desktop) if item.get_name() == "Not checked yet")
     wait_for(lambda: has_focus(search, atspi), "Ctrl+K to focus the Library search")
-    subprocess.run(["xdotool", "key", "ctrl+a", "type", "oxilift"], check=True)
+    subprocess.run(["xdotool", "key", "ctrl+a", "type", query], check=True)
+    wait_for(lambda: search_text(search, atspi) == query, "the typed Library search query")
     click_accessible(window, status, atspi)
     wait_for(lambda: not has_focus(search, atspi), "the Library search to lose focus on click")
-    if search_text(search, atspi) != "oxilift":
+    if search_text(search, atspi) != query:
         raise RuntimeError("The Library search lost its query")
     subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
     wait_for(lambda: has_focus(search, atspi), "Ctrl+K to refocus the Library search")
@@ -144,13 +151,14 @@ def launch_native(handler):
         timeout=15,
     ).splitlines()[0]
     desktop = Atspi.get_desktop(0)
-    resize_window(window, 1920, 1034)
-    subprocess.run(["xdotool", "windowfocus", window], check=True)
-    wait_for(lambda: "Search apps" in accessible_names(desktop), "the Library header")
-    check_library_search(window, desktop, Atspi)
+    # Start narrow so Ctrl+K opens the closed compact search bar.
     resize_window(window, 800, 700)
+    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
     wait_for(lambda: "Search (Ctrl+K)" in accessible_names(desktop), "the compact search button")
-    check_library_search(window, desktop, Atspi)
+    check_library_search(window, desktop, Atspi, "compact")
+    resize_window(window, 1920, 1034)
+    wait_for(lambda: "Search apps" in accessible_names(desktop), "the Library header")
+    check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
     subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
     bus = Gio.DBusProxy.new_for_bus_sync(
