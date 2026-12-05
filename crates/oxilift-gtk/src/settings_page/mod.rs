@@ -65,9 +65,7 @@ impl Section {
     /// its description ("For rollback").
     fn push(&mut self, search: &str, row: gtk::Box) {
         self.group.append(&row);
-        let mut text = search.to_lowercase();
-        label_texts(row.upcast_ref(), &mut text);
-        self.rows.push((text, row.upcast()));
+        self.rows.push((search.to_lowercase(), row.upcast()));
     }
 
     fn add(&mut self, (search, row): (String, gtk::Box)) {
@@ -79,13 +77,19 @@ impl Section {
     fn filter(&self, query: &str) -> bool {
         let all = query.is_empty() || self.title.to_lowercase().contains(query);
         let mut any = false;
-        for (text, row) in &self.rows {
-            let shown = all || text.contains(query);
+        for (search, row) in &self.rows {
+            let shown = all || search.contains(query) || labels_match(row, query);
             row.set_visible(shown);
             any |= shown;
         }
         any
     }
+}
+
+fn labels_match(row: &gtk::Widget, query: &str) -> bool {
+    let mut text = String::new();
+    label_texts(row, &mut text);
+    text.contains(query)
 }
 
 fn label_texts(widget: &gtk::Widget, out: &mut String) {
@@ -185,6 +189,18 @@ impl SettingsPage {
         self.search.grab_focus();
     }
 
+    pub fn refresh_search(self: &Rc<Self>) {
+        if self.search.text().is_empty() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            if let Some(page) = weak.upgrade() {
+                page.filter(&page.search.text());
+            }
+        });
+    }
+
     /// Bytes used by kept versions, for the versions row.
     pub fn set_kept_size(&self, bytes: u64) {
         self.kept.set_text(&fill(
@@ -231,10 +247,11 @@ impl SettingsPage {
     }
 
     fn filter(&self, query: &str) {
-        let query = query.trim().to_lowercase();
+        let query = query.trim();
+        let normalized = query.to_lowercase();
         let mut any = false;
         for s in &self.sections {
-            let shown = s.filter(&query);
+            let shown = s.filter(&normalized);
             // The FlowBoxChild, so hidden sections leave no gap.
             if let Some(child) = s.root.parent() {
                 child.set_visible(shown);
@@ -243,7 +260,7 @@ impl SettingsPage {
         }
         self.no_match.set_visible(!any);
         self.no_match
-            .set_text(&fill("No settings match “{}”", &[query.as_str()]));
+            .set_text(&fill("No settings match “{}”", &[query]));
     }
 
     /// Shows the section with `id` (from elsewhere, e.g. the import

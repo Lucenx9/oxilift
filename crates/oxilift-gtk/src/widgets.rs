@@ -348,51 +348,6 @@ fn inspect_error_text(e: &oxilift_core::appimage::InspectError) -> String {
     }
 }
 
-/// A check error in the user's language, for the *Couldn’t check* list.
-pub fn update_error_text(e: &oxilift_core::updates::UpdateError) -> String {
-    use oxilift_core::updates::UpdateError as E;
-    let host = |r: &reqwest::Error| r.url().and_then(|u| u.host_str()).map(str::to_owned);
-    match e {
-        E::SelfUpdating => gettext("This app updates itself."),
-        E::UnknownSource => gettext("No supported update source."),
-        E::NoAsset(pattern) => fill("The latest release has no file matching {}.", &[pattern]),
-        E::NoChecksum => {
-            gettext("The publisher lists no SHA-256 checksum, so the download can’t be verified.")
-        }
-        E::ChecksumMismatch { .. } => {
-            gettext("The download doesn’t match the publisher’s checksum; it was discarded.")
-        }
-        E::SizeMismatch { .. } => gettext("The download has the wrong size; it was discarded."),
-        E::HttpTimeout(r) => match host(r) {
-            Some(h) => fill("{} didn’t answer in time.", &[&h]),
-            None => gettext("The server didn’t answer in time."),
-        },
-        E::Http(r) => match (r.status(), host(r)) {
-            // Unauthenticated API calls are limited to 60 an hour.
-            (Some(status), Some(h))
-                if h == "api.github.com" && matches!(status.as_u16(), 403 | 429) =>
-            {
-                gettext("GitHub’s hourly request limit was reached. Try again later.")
-            }
-            (Some(status), Some(h)) if matches!(status.as_u16(), 404 | 410) => fill(
-                "{} doesn’t have the update file. The app’s update source may be out of date.",
-                &[&h],
-            ),
-            (Some(status), Some(h)) if status.is_server_error() => {
-                fill("{} had a server error. Try again later.", &[&h])
-            }
-            (Some(status), Some(h)) => fill("{} answered {}.", &[&h, status.as_str()]),
-            (None, Some(h)) => fill("Couldn’t reach {}.", &[&h]),
-            _ => gettext("Couldn’t reach the server."),
-        },
-        E::AppChanged(_) | E::SourceChanged(_) => {
-            gettext("The app changed since the check; check again.")
-        }
-        E::Cancelled => gettext("Cancelled."),
-        other => other.to_string(),
-    }
-}
-
 pub fn update_failure_text(reason: oxilift_core::updates::FailureReason) -> String {
     use oxilift_core::updates::FailureReason as F;
     match reason {

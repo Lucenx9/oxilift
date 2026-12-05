@@ -423,6 +423,7 @@ impl Ui {
             }
             SettingsAction::Saved => {}
             SettingsAction::Reload => {
+                self.settings.refresh_search();
                 self.watch_folders();
                 self.import.refresh_location();
                 self.reload();
@@ -510,6 +511,7 @@ impl Ui {
             DetailsAction::Back => self.navigate(self.details_origin.get()),
             DetailsAction::Launch(entry) => self.launch(entry),
             DetailsAction::Remove(entry) => self.confirm_remove(entry),
+            DetailsAction::EditSource(entry) => self.edit_source(entry, false),
             DetailsAction::Update(id) => {
                 self.center.update(&id);
                 self.navigate(Page::Updates);
@@ -698,6 +700,7 @@ impl Ui {
     fn on_updates(self: &Rc<Self>, action: UpdatesAction) {
         match action {
             UpdatesAction::ViewLog => self.open_update_log(),
+            UpdatesAction::EditSource(entry) => self.edit_source(*entry, true),
             UpdatesAction::UseSource { id, source } => {
                 let ui = self.clone();
                 glib::spawn_future_local(async move {
@@ -721,6 +724,35 @@ impl Ui {
                 });
             }
         }
+    }
+
+    fn edit_source(self: &Rc<Self>, entry: Entry, check_updates: bool) {
+        let Some(record) = entry.record else { return };
+        let (backend, id) = (self.backend.clone(), record.id.clone());
+        let ui = self.clone();
+        crate::details::source_dialog(
+            &self.window,
+            &record,
+            move |source| {
+                let (backend, id) = (backend.clone(), id.clone());
+                async move {
+                    backend
+                        .update_settings(&id, move |s| s.update_source = source)
+                        .await?;
+                    Ok(())
+                }
+            },
+            move || {
+                if !check_updates {
+                    // The focused source card is about to be replaced.
+                    ui.details.focus();
+                }
+                ui.reload();
+                if check_updates {
+                    ui.center.check();
+                }
+            },
+        );
     }
 
     fn open_update_log(self: &Rc<Self>) {

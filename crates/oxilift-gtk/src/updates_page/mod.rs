@@ -23,6 +23,7 @@ pub enum UpdatesAction {
         id: String,
         source: Option<String>,
     },
+    EditSource(Box<Entry>),
     ViewLog,
 }
 
@@ -259,7 +260,7 @@ impl UpdatesPage {
             if let Some(entry) = self.entry(id) {
                 self.failed
                     .list
-                    .append(&rows::check_failed(&entry, &error.message));
+                    .append(&rows::check_failed(&entry, &error.text()));
                 n += 1;
             }
         }

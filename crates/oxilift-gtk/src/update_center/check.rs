@@ -8,6 +8,7 @@ use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::updates::{self, Available, CheckOutcome, Client, InstalledIdentity, Support};
 use serde::{Deserialize, Serialize};
 
+use super::check_message::CheckMessage;
 use crate::backend::lock;
 
 /// What one check found.
@@ -26,11 +27,11 @@ pub(super) struct Found {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct CheckFailure {
     installed: InstalledIdentity,
-    pub message: String,
+    message: CheckMessage,
 }
 
 impl CheckFailure {
-    pub(super) fn new(app: &AppRecord, message: String) -> Self {
+    fn new(app: &AppRecord, message: CheckMessage) -> Self {
         Self {
             installed: InstalledIdentity::from_record(app),
             message,
@@ -39,6 +40,15 @@ impl CheckFailure {
 
     pub(super) fn still_applies(&self, app: &AppRecord) -> bool {
         self.installed.validate(app).is_ok()
+    }
+
+    pub(crate) fn text(&self) -> String {
+        self.message.text()
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture(app: &AppRecord, message: &str) -> Self {
+        Self::new(app, CheckMessage::Text(message.into()))
     }
 }
 
@@ -50,7 +60,7 @@ impl Found {
             }
             Ok(CheckOutcome::UpToDate) => {}
             Err(e) => {
-                let failure = CheckFailure::new(&app, crate::widgets::update_error_text(&e));
+                let failure = CheckFailure::new(&app, CheckMessage::from(&e));
                 self.failures.insert(app.id, failure);
             }
         }

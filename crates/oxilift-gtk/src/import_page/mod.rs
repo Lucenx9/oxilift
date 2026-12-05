@@ -540,9 +540,17 @@ impl ImportPage {
         page.set_child(Some(&buttons));
         self.set_content(&page);
         self.track_next(&skip, gettext("Skip to next file"), gettext("Close"));
+        let next = if self.queue.borrow().is_empty() {
+            &choose
+        } else {
+            &skip
+        };
+        if next.is_mapped() {
+            next.grab_focus();
+        }
     }
 
-    /// Escape cancels the file under review, unless it's typing in a field.
+    /// Escape skips the current file from review and read errors.
     fn install_shortcuts(&self) {
         let keys = gtk::EventControllerKey::new();
         let weak = self.weak.clone();
@@ -553,7 +561,10 @@ impl ImportPage {
             if crate::widgets::typing(&page.root) {
                 return glib::Propagation::Proceed;
             }
-            if key == gdk::Key::Escape && page.step.get() == 3 {
+            // A read error stays on step 2 but has a Skip or Close button.
+            let can_cancel =
+                page.step() == 3 || (page.step() == 2 && page.next_button.borrow().is_some());
+            if key == gdk::Key::Escape && can_cancel {
                 page.cancel();
                 return glib::Propagation::Stop;
             }

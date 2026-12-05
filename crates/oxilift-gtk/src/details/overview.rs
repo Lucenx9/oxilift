@@ -193,17 +193,8 @@ pub(super) fn update_source(ctx: &Ctx) -> gtk::Widget {
         gettext("Change source…")
     });
     set.set_halign(gtk::Align::Start);
-    let c = ctx.clone();
-    set.connect_clicked(move |b| {
-        let r = &c.record;
-        let ctx = c.clone();
-        source_dialog(
-            b,
-            r.settings.update_source.as_deref(),
-            r.update_info.as_deref(),
-            move |value| ctx.save(move |s| s.update_source = value, false, |_| {}),
-        );
-    });
+    let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
+    set.connect_clicked(move |_| emit(DetailsAction::EditSource(entry.clone())));
     body.append(&set);
     card.upcast()
 }
@@ -289,104 +280,6 @@ fn verification(ctx: &Ctx) -> gtk::Widget {
     };
     b.append(&sig);
     b.upcast()
-}
-
-/// Asks for an update string. `on_save` gets `None` for "use the one
-/// inside the AppImage". Also opened from the Updates page.
-pub(crate) fn source_dialog(
-    parent: &impl IsA<gtk::Widget>,
-    current: Option<&str>,
-    embedded: Option<&str>,
-    on_save: impl Fn(Option<String>) + 'static,
-) {
-    let body = source_dialog_body(current, embedded);
-    let dialog = adw::AlertDialog::new(Some(&gettext("Update source")), Some(&body));
-    dialog.add_css_class("ox-dialog");
-    dialog.add_response("cancel", &gettext("Cancel"));
-    dialog.add_response("save", &gettext("Save"));
-    dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some("save"));
-    let entry = gtk::Entry::new();
-    entry.add_css_class("ox-mono");
-    entry.set_text(current.unwrap_or(""));
-    entry.set_placeholder_text(embedded);
-    entry.set_activates_default(true);
-    entry.update_property(&[gtk::accessible::Property::Label(&gettext("Update string"))]);
-    let error = label("", &["ox-error-text"]);
-    error.set_wrap(true);
-    error.set_xalign(0.0);
-    error.set_visible(false);
-    error.set_accessible_role(gtk::AccessibleRole::Alert);
-    // Empty falls back to the embedded source, or removes a custom one.
-    validate_source(
-        &dialog,
-        &entry,
-        &error,
-        embedded.is_some() || current.is_some(),
-    );
-    let body = vbox(6);
-    body.append(&entry);
-    body.append(&error);
-    dialog.set_extra_child(Some(&body));
-    let field = entry.clone();
-    let entry = entry.downgrade();
-    dialog.connect_response(Some("save"), move |_, _| {
-        let Some(entry) = entry.upgrade() else {
-            return;
-        };
-        let text = entry.text().trim().to_owned();
-        on_save((!text.is_empty()).then_some(text));
-    });
-    dialog.present(Some(parent));
-    // Type right away instead of tabbing past the buttons first.
-    dialog.set_focus(Some(&field));
-}
-
-/// What leaving the field empty does: use the embedded source, remove the
-/// custom one, or nothing (then it isn't mentioned).
-fn source_dialog_body(current: Option<&str>, embedded: Option<&str>) -> String {
-    match (embedded, current) {
-        (Some(_), _) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the AppImage."),
-        (None, Some(_)) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to remove this source."),
-        (None, None) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync."),
-    }
-}
-
-/// Save stays off while the text isn't a known source, or is empty when
-/// there is no embedded source to fall back on.
-fn validate_source(
-    dialog: &adw::AlertDialog,
-    entry: &gtk::Entry,
-    error: &gtk::Label,
-    empty_ok: bool,
-) {
-    let check = move |text: &str| -> (bool, Option<String>) {
-        let problem = match text.trim() {
-            "" => None,
-            t => Source::parse(t).err().map(|_| {
-                gettext("Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or zsync|https://…")
-            }),
-        };
-        let savable = problem.is_none() && (empty_ok || !text.trim().is_empty());
-        (savable, problem)
-    };
-    dialog.set_response_enabled("save", check(&entry.text()).0);
-    let (d, err) = (dialog.downgrade(), error.downgrade());
-    entry.connect_changed(move |e| {
-        let (savable, problem) = check(&e.text());
-        if let Some(d) = d.upgrade() {
-            d.set_response_enabled("save", savable);
-        }
-        if let Some(err) = err.upgrade() {
-            err.set_text(problem.as_deref().unwrap_or(""));
-            err.set_visible(problem.is_some());
-        }
-        if problem.is_some() {
-            e.add_css_class("error");
-        } else {
-            e.remove_css_class("error");
-        }
-    });
 }
 
 pub(super) fn remove(ctx: &Ctx) -> gtk::Widget {

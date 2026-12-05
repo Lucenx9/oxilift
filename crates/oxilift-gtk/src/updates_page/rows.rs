@@ -343,24 +343,8 @@ pub(super) fn unknown(
         }
         None => {
             let b = gtk::Button::with_label(&gettext("Set source…"));
-            let (emit, e) = (emit.clone(), entry.clone());
-            b.connect_clicked(move |b| {
-                let Some(record) = e.record.as_ref() else {
-                    return;
-                };
-                let (emit, id) = (emit.clone(), record.id.clone());
-                crate::details::source_dialog(
-                    b,
-                    record.settings.update_source.as_deref(),
-                    record.update_info.as_deref(),
-                    move |source| {
-                        emit(UpdatesAction::UseSource {
-                            id: id.clone(),
-                            source,
-                        });
-                    },
-                );
-            });
+            let (emit, entry) = (emit.clone(), entry.clone());
+            b.connect_clicked(move |_| emit(UpdatesAction::EditSource(Box::new(entry.clone()))));
             b
         }
     };

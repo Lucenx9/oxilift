@@ -216,7 +216,7 @@ msgid "Revert"
 msgstr "Annulla modifiche"
 
 #: crates/oxilift-gtk/src/details/launch_tab.rs:65
-#: crates/oxilift-gtk/src/details/overview.rs:306
+#: crates/oxilift-gtk/src/details/source_dialog.rs:52
 msgid "Save"
 msgstr "Salva"
 
@@ -299,7 +299,7 @@ msgid "Runs with no extra arguments or environment."
 msgstr "Si avvia senza argomenti o variabili aggiuntive."
 
 #: crates/oxilift-gtk/src/details/overview.rs:166
-#: crates/oxilift-gtk/src/details/overview.rs:303
+#: crates/oxilift-gtk/src/details/source_dialog.rs:36
 msgid "Update source"
 msgstr "Fonte degli aggiornamenti"
 
@@ -389,21 +389,21 @@ msgstr "Firmata (non verificata)"
 msgid "No signature"
 msgstr "Nessuna firma"
 
-#: crates/oxilift-gtk/src/details/overview.rs:305
-#: crates/oxilift-gtk/src/import_page/mod.rs:400
-#: crates/oxilift-gtk/src/import_page/mod.rs:415
+#: crates/oxilift-gtk/src/details/source_dialog.rs:51
+#: crates/oxilift-gtk/src/import_page/mod.rs:399
+#: crates/oxilift-gtk/src/import_page/mod.rs:414
 #: crates/oxilift-gtk/src/import_page/review.rs:508
 #: crates/oxilift-gtk/src/remove_dialog.rs:26
-#: crates/oxilift-gtk/src/updates_page/rows.rs:165
-#: crates/oxilift-gtk/src/updates_page/rows.rs:186
+#: crates/oxilift-gtk/src/updates_page/rows.rs:187
+#: crates/oxilift-gtk/src/updates_page/rows.rs:208
 msgid "Cancel"
 msgstr "Annulla"
 
-#: crates/oxilift-gtk/src/details/overview.rs:314
+#: crates/oxilift-gtk/src/details/source_dialog.rs:44
 msgid "Update string"
 msgstr "Stringa di aggiornamento"
 
-#: crates/oxilift-gtk/src/details/overview.rs:349
+#: crates/oxilift-gtk/src/details/source_dialog.rs:145
 msgid ""
 "Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
 "latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the "
@@ -413,7 +413,7 @@ msgstr ""
 "owner|repo|latest|App-*x86_64.AppImage.zsync. Lasciala vuota per usare "
 "quella contenuta nell’AppImage."
 
-#: crates/oxilift-gtk/src/details/overview.rs:350
+#: crates/oxilift-gtk/src/details/source_dialog.rs:146
 msgid ""
 "Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
 "latest|App-*x86_64.AppImage.zsync. Leave it empty to remove this source."
@@ -422,7 +422,7 @@ msgstr ""
 "owner|repo|latest|App-*x86_64.AppImage.zsync. Lasciala vuota per rimuovere "
 "questa fonte."
 
-#: crates/oxilift-gtk/src/details/overview.rs:351
+#: crates/oxilift-gtk/src/details/source_dialog.rs:147
 msgid ""
 "Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
 "latest|App-*x86_64.AppImage.zsync."
@@ -430,7 +430,7 @@ msgstr ""
 "Incolla una stringa di aggiornamento AppImage, per esempio gh-releases-zsync|"
 "owner|repo|latest|App-*x86_64.AppImage.zsync."
 
-#: crates/oxilift-gtk/src/details/overview.rs:367
+#: crates/oxilift-gtk/src/details/source_dialog.rs:167
 msgid ""
 "Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or "
 "zsync|https://…"
@@ -1774,74 +1774,74 @@ msgstr ""
 "Impossibile leggere il contenuto di questa AppImage. Il file potrebbe essere "
 "danneggiato o incompleto."
 
-#: crates/oxilift-gtk/src/widgets.rs:356
+#: crates/oxilift-gtk/src/update_center/check_message.rs:60
 msgid "This app updates itself."
 msgstr "Questa app si aggiorna da sola."
 
-#: crates/oxilift-gtk/src/widgets.rs:357
+#: crates/oxilift-gtk/src/update_center/check_message.rs:61
 msgid "No supported update source."
 msgstr "Nessuna fonte di aggiornamento supportata."
 
-#: crates/oxilift-gtk/src/widgets.rs:358
+#: crates/oxilift-gtk/src/update_center/check_message.rs:63
 msgid "The latest release has no file matching {}."
 msgstr "L’ultima release non ha file corrispondenti a {}."
 
-#: crates/oxilift-gtk/src/widgets.rs:360 crates/oxilift-gtk/src/widgets.rs:400
+#: crates/oxilift-gtk/src/widgets.rs:355
 msgid ""
 "The publisher lists no SHA-256 checksum, so the download can’t be verified."
 msgstr ""
 "L’autore non pubblica un checksum SHA-256, quindi il download non può essere "
 "verificato."
 
-#: crates/oxilift-gtk/src/widgets.rs:363 crates/oxilift-gtk/src/widgets.rs:403
+#: crates/oxilift-gtk/src/widgets.rs:358
 msgid "The download doesn’t match the publisher’s checksum; it was discarded."
 msgstr ""
 "Il download non corrisponde al checksum dell’autore ed è stato scartato."
 
-#: crates/oxilift-gtk/src/widgets.rs:365 crates/oxilift-gtk/src/widgets.rs:405
+#: crates/oxilift-gtk/src/widgets.rs:360
 msgid "The download has the wrong size; it was discarded."
 msgstr "Il download ha una dimensione errata ed è stato scartato."
 
-#: crates/oxilift-gtk/src/widgets.rs:367
+#: crates/oxilift-gtk/src/update_center/check_message.rs:66
 msgid "{} didn’t answer in time."
 msgstr "{} non ha risposto in tempo."
 
-#: crates/oxilift-gtk/src/widgets.rs:368 crates/oxilift-gtk/src/widgets.rs:411
+#: crates/oxilift-gtk/src/widgets.rs:366
 msgid "The server didn’t answer in time."
 msgstr "Il server non ha risposto in tempo."
 
-#: crates/oxilift-gtk/src/widgets.rs:375
+#: crates/oxilift-gtk/src/update_center/check_message.rs:84
 msgid "GitHub’s hourly request limit was reached. Try again later."
 msgstr "Raggiunto il limite orario di richieste a GitHub. Riprova più tardi."
 
-#: crates/oxilift-gtk/src/widgets.rs:378
+#: crates/oxilift-gtk/src/update_center/check_message.rs:87
 msgid ""
 "{} doesn’t have the update file. The app’s update source may be out of date."
 msgstr ""
 "{} non ha il file di aggiornamento. La fonte degli aggiornamenti dell’app "
 "potrebbe non essere aggiornata."
 
-#: crates/oxilift-gtk/src/widgets.rs:382
+#: crates/oxilift-gtk/src/update_center/check_message.rs:90
 msgid "{} had a server error. Try again later."
 msgstr "{} ha avuto un errore del server. Riprova più tardi."
 
-#: crates/oxilift-gtk/src/widgets.rs:384
+#: crates/oxilift-gtk/src/update_center/check_message.rs:91
 msgid "{} answered {}."
 msgstr "{} ha risposto {}."
 
-#: crates/oxilift-gtk/src/widgets.rs:385
+#: crates/oxilift-gtk/src/update_center/check_message.rs:92
 msgid "Couldn’t reach {}."
 msgstr "Impossibile raggiungere {}."
 
-#: crates/oxilift-gtk/src/widgets.rs:386 crates/oxilift-gtk/src/widgets.rs:410
+#: crates/oxilift-gtk/src/widgets.rs:365
 msgid "Couldn’t reach the server."
 msgstr "Impossibile raggiungere il server."
 
-#: crates/oxilift-gtk/src/widgets.rs:389 crates/oxilift-gtk/src/widgets.rs:409
+#: crates/oxilift-gtk/src/widgets.rs:364
 msgid "The app changed since the check; check again."
 msgstr "L’app è cambiata dopo il controllo; ricontrolla."
 
-#: crates/oxilift-gtk/src/widgets.rs:391
+#: crates/oxilift-gtk/src/update_center/check_message.rs:68
 msgid "Cancelled."
 msgstr "Annullato."
 
@@ -1902,7 +1902,8 @@ msgstr "Impossibile avviare {}: {}"
 msgid "AppImages"
 msgstr "AppImage"
 
-#: crates/oxilift-gtk/src/window.rs:578
+#: crates/oxilift-gtk/src/details/source_dialog.rs:123
+#: crates/oxilift-gtk/src/window.rs:718
 msgid "Couldn’t set the source: {}"
 msgstr "Impossibile impostare la fonte: {}"
 

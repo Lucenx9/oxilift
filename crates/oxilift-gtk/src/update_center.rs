@@ -22,6 +22,7 @@ use crate::backend::{lock, runtime};
 
 mod cache;
 mod check;
+mod check_message;
 
 use cache::LastCheck;
 use check::{check_all, installed_apps, is_due, CheckFailure, Found};
@@ -783,7 +784,7 @@ mod tests {
         );
         state
             .failures
-            .insert("removed".into(), CheckFailure::new(&app, "an error".into()));
+            .insert("removed".into(), CheckFailure::fixture(&app, "an error"));
 
         assert_eq!(state.idle(), ["example"]);
         state.reconcile(std::iter::once(&app));
@@ -815,7 +816,7 @@ mod tests {
         };
         state
             .failures
-            .insert(app.id.clone(), CheckFailure::new(&app, "an error".into()));
+            .insert(app.id.clone(), CheckFailure::fixture(&app, "an error"));
         let last = LastCheck::from_state(&state);
 
         app.settings.update_source = None;
@@ -1011,7 +1012,7 @@ mod tests {
                     Found {
                         failures: BTreeMap::from([(
                             app.id.clone(),
-                            CheckFailure::new(&app, "network error".into()),
+                            CheckFailure::fixture(&app, "network error"),
                         )]),
                         ..Found::default()
                     },
@@ -1084,10 +1085,7 @@ mod tests {
         state.reconcile(std::iter::empty());
         let found = Found {
             examined: installed_apps(std::iter::once(&app)),
-            failures: BTreeMap::from([(
-                app.id.clone(),
-                CheckFailure::new(&app, "an error".into()),
-            )]),
+            failures: BTreeMap::from([(app.id.clone(), CheckFailure::fixture(&app, "an error"))]),
             ..Found::default()
         };
         state.record(found, 1, &HashSet::new());

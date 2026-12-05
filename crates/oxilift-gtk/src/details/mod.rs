@@ -20,15 +20,17 @@ mod launch;
 mod launch_tab;
 mod overview;
 mod parts;
+mod source_dialog;
 mod versions;
 
-pub(crate) use overview::source_dialog;
+pub(crate) use source_dialog::source_dialog;
 
 #[derive(Debug, Clone)]
 pub enum DetailsAction {
     Back,
     Launch(Entry),
     Remove(Entry),
+    EditSource(Entry),
     /// Start this app's update and show the Updates page.
     Update(String),
     /// Something changed on disk; the window reloads the library.
