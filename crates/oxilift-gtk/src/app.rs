@@ -58,7 +58,7 @@ pub fn run() -> glib::ExitCode {
             display.sync();
         }
         if let Some(ui) = ui.borrow().as_ref() {
-            ui.backend.flush_config();
+            ui.flush_on_exit();
         }
     });
     app.run()

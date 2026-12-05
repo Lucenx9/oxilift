@@ -134,7 +134,7 @@ async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, Updat
     drop(file);
     transfer.job.ready(JobState::Verifying).await?;
     temp.persist(
-        &transfer.available.url,
+        transfer.available,
         hex::encode(sha256.finalize()),
         transfer
             .available
@@ -196,30 +196,52 @@ struct TransferFile {
 impl TransferFile {
     fn persist(
         self,
-        url: &str,
+        available: &Available,
         sha256: String,
         checksum: Option<Checksum>,
     ) -> Result<Verified, UpdateError> {
-        let url = Url::parse(url).ok();
-        let name = url
-            .as_ref()
-            .and_then(|u| u.path_segments()?.next_back())
-            .filter(|name| {
-                name.rsplit_once('.').is_some_and(|(stem, ext)| {
-                    !stem.is_empty() && ext.eq_ignore_ascii_case("appimage")
-                })
-            })
-            .unwrap_or("app.AppImage");
-        let path = self.dir.path().join(name);
-        self.file.persist(&path).map_err(|error| error.error)?;
+        let Self { file, dir } = self;
+        let path = persist_image(file, dir.path(), available)?;
         Ok(Verified {
             path,
-            dir: Some(self.dir),
+            dir: Some(dir),
             staged: false,
             sha256,
             checksum,
         })
     }
+}
+
+fn persist_image(
+    mut file: tempfile::NamedTempFile,
+    dir: &Path,
+    available: &Available,
+) -> io::Result<PathBuf> {
+    let url = Url::parse(&available.url).ok();
+    let url_name = url.as_ref().and_then(|u| u.path_segments()?.next_back());
+    let names = available
+        .filename
+        .as_deref()
+        .into_iter()
+        .chain(url_name)
+        .filter(|name| super::valid_image_filename(Path::new(name)));
+    let name_too_long = rustix::io::Errno::NAMETOOLONG.raw_os_error();
+    for name in names {
+        let path = dir.join(name);
+        match file.persist(&path) {
+            Ok(_) => return Ok(path),
+            Err(error)
+                if error.error.raw_os_error() == Some(name_too_long)
+                    || error.error.kind() == io::ErrorKind::InvalidInput =>
+            {
+                file = error.file
+            }
+            Err(error) => return Err(error.error),
+        }
+    }
+    let path = dir.join("app.AppImage");
+    file.persist(&path).map_err(|error| error.error)?;
+    Ok(path)
 }
 
 pub(super) struct Verified {

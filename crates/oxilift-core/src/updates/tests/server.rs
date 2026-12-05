@@ -128,6 +128,7 @@ impl Server {
             current_version: app.version.clone(),
             new_version: Some("2.0".into()),
             url: format!("{}{path}", self.base),
+            filename: None,
             size: Some(bytes.len() as u64),
             checksum: Some(Checksum::Sha256(hex::encode(Sha256::digest(bytes)))),
             zsync_url: None,

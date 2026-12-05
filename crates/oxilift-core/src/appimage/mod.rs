@@ -182,7 +182,10 @@ pub enum InspectError {
 /// Inspects the AppImage at `path`. Reads the whole file once (for the
 /// SHA-256), so call it off the UI thread.
 pub fn inspect(path: &Path) -> Result<AppImageInfo, InspectError> {
-    let mut file = File::open(path)?;
+    inspect_file(path, File::open(path)?)
+}
+
+pub(crate) fn inspect_file(path: &Path, mut file: File) -> Result<AppImageInfo, InspectError> {
     let size = file.metadata()?.len();
     let rt = runtime::read(&mut file, size)?;
     // The digest comes from the same open file as everything else, so a

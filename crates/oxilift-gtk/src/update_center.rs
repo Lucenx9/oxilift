@@ -14,8 +14,8 @@ use oxilift_core::config::{CheckInterval, Config, UpdatePolicy};
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{
-    Available, Client, HistoryEntry, InstalledIdentity, JobState, UpdateEvent, Updater,
-    UpdaterConfig,
+    Available, Client, FailureReason, HistoryEntry, InstalledIdentity, JobState, UpdateEvent,
+    Updater, UpdaterConfig,
 };
 
 use crate::backend::{lock, runtime};
@@ -107,9 +107,19 @@ pub struct State {
     /// Apps that changed while a check ran.
     changed_during_check: HashSet<String>,
     installed: HashMap<String, InstalledIdentity>,
+    examined: HashMap<String, InstalledIdentity>,
 }
 
 impl State {
+    fn allow_unverified(&mut self) {
+        for pending in self.pending.values_mut() {
+            if matches!(&pending.job, Some(JobState::Failed(failure)) if failure.reason == FailureReason::NoChecksum)
+            {
+                pending.job = None;
+            }
+        }
+    }
+
     fn reconcile<'a>(&mut self, apps: impl Iterator<Item = &'a AppRecord>) {
         let apps: HashMap<_, _> = apps.map(|app| (app.id.as_str(), app)).collect();
         let current = installed_apps(apps.values().copied());
@@ -173,6 +183,7 @@ impl State {
         found.failures.retain(|id, _| !stale.contains(id));
         self.last_checked = Some(now);
         self.checked = if stale.is_empty() { found.checked } else { 0 };
+        self.examined = found.examined;
         self.failures = found.failures;
         self.searched.extend(found.searched);
         self.suggestions.extend(found.suggestions);
@@ -276,6 +287,7 @@ pub struct UpdateCenter {
     requested: RefCell<HashSet<String>>,
     /// The policy downloads what checks find.
     auto_download: Cell<bool>,
+    require_checksum: Cell<bool>,
     /// Retried updates that wait for a check to find them again.
     retry: RefCell<HashSet<String>>,
     listener: RefCell<Option<Listener>>,
@@ -290,30 +302,26 @@ impl UpdateCenter {
         let last_check_file = paths.state_dir().join("last-check.json");
         let last = LastCheck::load(&last_check_file, &library);
         let installed = installed_apps(lock(&library).apps().iter());
+        let mut state = last.restore(installed);
+        if !config.updates.require_checksum {
+            state.allow_unverified();
+        }
         let (updater, mut events) = Updater::new(
             client.clone(),
             library.clone(),
             UpdaterConfig::from(config),
             runtime().handle().clone(),
         );
-        let mut pending = BTreeMap::new();
-        merge(&mut pending, last.available, |_| false);
         let center = Rc::new_cyclic(|me| Self {
             me: me.clone(),
             client,
             updater,
             library,
             last_check_file,
-            state: RefCell::new(State {
-                last_checked: last.at,
-                checked: last.checked,
-                failures: last.failures,
-                pending,
-                installed,
-                ..State::default()
-            }),
+            state: RefCell::new(state),
             requested: RefCell::default(),
             auto_download: Cell::new(downloads(config)),
+            require_checksum: Cell::new(config.updates.require_checksum),
             retry: RefCell::default(),
             listener: RefCell::default(),
         });
@@ -355,7 +363,12 @@ impl UpdateCenter {
     /// Settings changed (policy, delta, concurrency, …).
     pub fn set_config(&self, config: &Config) {
         self.auto_download.set(downloads(config));
+        self.require_checksum.set(config.updates.require_checksum);
         self.updater.set_config(UpdaterConfig::from(config));
+        if !config.updates.require_checksum {
+            self.state.borrow_mut().allow_unverified();
+            self.notify(Change::List);
+        }
     }
 
     pub fn set_metered(&self, metered: bool) {
@@ -406,9 +419,13 @@ impl UpdateCenter {
     fn finish_check(&self, found: Result<Found>, retries: HashSet<String>) {
         let new = match found {
             Ok(found) => {
-                self.state
-                    .borrow_mut()
-                    .record(found, crate::widgets::now(), &self.retry.borrow())
+                let new = self.state.borrow_mut().record(
+                    found,
+                    crate::widgets::now(),
+                    &self.retry.borrow(),
+                );
+                self.save_check();
+                new
             }
             Err(e) => {
                 tracing::warn!("{e:#}");
@@ -416,9 +433,6 @@ impl UpdateCenter {
             }
         };
         self.state.borrow_mut().checking = false;
-        let last = LastCheck::from_state(&self.state.borrow());
-        let file = self.last_check_file.clone();
-        runtime().spawn_blocking(move || last.save(&file));
         // Retries first: they were asked for, so they install without a
         // second confirmation.
         self.resume_retries(retries);
@@ -433,6 +447,19 @@ impl UpdateCenter {
             self.notify(Change::Found(new));
         }
         self.check_for_retries();
+    }
+
+    fn save_check(&self) {
+        let last = LastCheck::from_state(&self.state.borrow());
+        let file = self.last_check_file.clone();
+        runtime().spawn_blocking(move || last.save(&file));
+    }
+
+    pub fn flush_check(&self) {
+        let state = self.state.borrow();
+        if state.last_checked.is_some() {
+            LastCheck::from_state(&state).save(&self.last_check_file);
+        }
     }
 
     /// Starts downloading what was found for `id`; false if nothing was
@@ -566,6 +593,7 @@ impl UpdateCenter {
     }
 
     fn on_state(&self, app_id: String, state: JobState) {
+        let state = self.current_job_state(state);
         if state == JobState::AwaitingApproval && self.requested.borrow().contains(&app_id) {
             self.updater.approve(&app_id);
         }
@@ -576,10 +604,7 @@ impl UpdateCenter {
             self.requested.borrow_mut().remove(&app_id);
         }
         let failed = match &state {
-            JobState::Failed(failure) => Some(Change::Failed(
-                app_id.clone(),
-                crate::widgets::update_failure_text(failure.reason),
-            )),
+            JobState::Failed(failure) => Some((app_id.clone(), failure.reason)),
             _ => None,
         };
         {
@@ -591,9 +616,30 @@ impl UpdateCenter {
             p.job = Some(state);
         }
         self.notify(Change::List);
-        if let Some(change) = failed {
-            self.notify(change);
+        if let Some((id, reason)) = failed {
+            self.report_failure(id, reason);
         }
+    }
+
+    fn current_job_state(&self, state: JobState) -> JobState {
+        match state {
+            JobState::Failed(ref failure)
+                if failure.reason == FailureReason::NoChecksum && !self.require_checksum.get() =>
+            {
+                JobState::Cancelled
+            }
+            _ => state,
+        }
+    }
+
+    fn report_failure(&self, id: String, reason: FailureReason) {
+        if reason.is_permanent() {
+            self.save_check();
+        }
+        self.notify(Change::Failed(
+            id,
+            crate::widgets::update_failure_text(reason),
+        ));
     }
 }
 
@@ -764,6 +810,7 @@ mod tests {
             last_checked: Some(1),
             checked: 1,
             installed: installed_apps(std::iter::once(&app)),
+            examined: installed_apps(std::iter::once(&app)),
             ..State::default()
         };
         state
@@ -793,6 +840,37 @@ mod tests {
     }
 
     #[test]
+    fn a_cached_success_does_not_cover_a_new_update_source() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let cache = root.path().join("last-check.json");
+        let mut app = example_app();
+        app.settings.update_source = Some("zsync|https://example.org/old.zsync".into());
+        let state = State {
+            last_checked: Some(1),
+            checked: 1,
+            installed: installed_apps(std::iter::once(&app)),
+            examined: installed_apps(std::iter::once(&app)),
+            ..State::default()
+        };
+        let check = LastCheck::from_state(&state);
+        std::fs::write(&cache, serde_json::to_vec(&check).unwrap()).unwrap();
+        let load = |app: &AppRecord| {
+            oxilift_core::fsutil::write_atomic(
+                &paths.library_file(),
+                &serde_json::to_vec(&[app]).unwrap(),
+            )
+            .unwrap();
+            LastCheck::load(&cache, &Mutex::new(Library::open(paths.clone()).unwrap()))
+        };
+        assert_eq!(load(&app).checked, 1);
+
+        app.settings.update_source = Some("zsync|https://example.org/new.zsync".into());
+
+        assert_eq!(load(&app).checked, 0);
+    }
+
+    #[test]
     fn checks_retry_a_permanent_failure_only_when_the_release_changes() {
         let mut state = State::default();
         let found = |update: Available| Found {
@@ -814,6 +892,78 @@ mod tests {
         newer.new_version = Some("2.0".into());
         state.record(found(newer), 3, &HashSet::new());
         assert_eq!(state.idle(), ["example"]);
+    }
+
+    #[test]
+    fn a_cached_permanent_failure_blocks_the_same_release_after_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let mut app = example_app();
+        app.settings.update_source = Some("zsync|https://example.org/old.zsync".into());
+        let installed = installed_apps(std::iter::once(&app));
+        let found = || Found {
+            checked: 1,
+            available: BTreeMap::from([(app.id.clone(), example_update())]),
+            examined: installed.clone(),
+            ..Found::default()
+        };
+        let mut state = State::default();
+        state.record(found(), 1, &HashSet::new());
+        state.pending.get_mut(&app.id).unwrap().job = Some(JobState::Failed(UpdateFailure {
+            reason: FailureReason::WrongArchitecture,
+            detail: String::new(),
+        }));
+        let cache = root.path().join("last-check.json");
+        std::fs::write(
+            &cache,
+            serde_json::to_vec(&LastCheck::from_state(&state)).unwrap(),
+        )
+        .unwrap();
+        oxilift_core::fsutil::write_atomic(
+            &paths.library_file(),
+            &serde_json::to_vec(&[&app]).unwrap(),
+        )
+        .unwrap();
+        let library = Mutex::new(Library::open(paths).unwrap());
+
+        let mut reopened = LastCheck::load(&cache, &library).restore(installed.clone());
+        reopened.record(found(), 2, &HashSet::new());
+
+        assert!(reopened.idle().is_empty());
+        assert!(reopened.pending[&app.id].permanently_failed());
+    }
+
+    #[test]
+    fn a_late_checksum_failure_does_not_block_a_release_after_opt_out() {
+        glib::MainContext::new()
+            .with_thread_default(|| {
+                let root = tempfile::tempdir().unwrap();
+                let paths = Paths::under(root.path());
+                let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
+                let mut config = Config::default();
+                let center = UpdateCenter::new(&config, &paths, library).unwrap();
+                center.state.borrow_mut().pending.insert(
+                    "example".into(),
+                    Pending {
+                        available: Some(example_update()),
+                        job: Some(JobState::Queued),
+                        ..Pending::default()
+                    },
+                );
+                config.updates.require_checksum = false;
+                center.set_config(&config);
+
+                center.on_state(
+                    "example".into(),
+                    JobState::Failed(UpdateFailure {
+                        reason: FailureReason::NoChecksum,
+                        detail: String::new(),
+                    }),
+                );
+
+                assert_eq!(center.state().idle(), ["example"]);
+            })
+            .unwrap();
     }
 
     #[test]

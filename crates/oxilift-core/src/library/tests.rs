@@ -5,6 +5,17 @@ use crate::testing::Fixture;
 
 mod removal;
 
+#[test]
+fn desktop_sessions_cannot_open_the_same_library_for_writing() {
+    let env = env();
+    let first = Library::open_exclusive(env.paths.clone()).unwrap();
+
+    assert!(Library::open_exclusive(env.paths.clone()).is_err());
+
+    drop(first);
+    assert!(Library::open_exclusive(env.paths).is_ok());
+}
+
 struct Env {
     _dir: tempfile::TempDir,
     paths: Paths,
@@ -685,6 +696,177 @@ fn rollback_restores_an_app_when_its_current_file_is_missing() {
         env.paths.launcher(&old.app_id).read_link().unwrap(),
         restored.path
     );
+}
+
+#[test]
+fn rollback_leaves_an_unrelated_replacement_at_its_path() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let current = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    lib.install_update(&current, 1).unwrap();
+    let unrelated = lib.get(&old.app_id).unwrap().path.clone();
+    std::fs::write(&unrelated, b"unrelated file").unwrap();
+
+    lib.rollback(&old.app_id, &old.sha256, 1).unwrap();
+
+    assert_eq!(std::fs::read(unrelated).unwrap(), b"unrelated file");
+    let app = lib.get(&old.app_id).unwrap();
+    assert_eq!(app.sha256, old.sha256);
+    assert!(app.versions.is_empty());
+}
+
+#[test]
+fn rollback_preserves_a_retained_relative_symlink() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let current = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    let alias = env.paths.apps_dir.join("Obsidian-link.AppImage");
+    std::os::unix::fs::symlink("../Downloads/Obsidian-2.0.AppImage", &alias).unwrap();
+    let info = appimage::inspect(&alias).unwrap();
+    lib.install_reviewed(
+        stage(
+            &env.paths,
+            &alias,
+            Review {
+                sha256: info.sha256,
+                installed: lib.get(&old.app_id).map(Seen::of),
+                integration: Integration::default(),
+                menu_name: None,
+                mode: InstallMode::InPlace,
+            },
+        )
+        .unwrap(),
+        1,
+    )
+    .unwrap();
+
+    lib.rollback(&old.app_id, &old.sha256, 1).unwrap();
+
+    let kept = &lib.get(&old.app_id).unwrap().versions[0];
+    assert_eq!(appimage::sha256_file(&kept.path).unwrap(), current.sha256);
+    lib.rollback(&old.app_id, &current.sha256, 1).unwrap();
+    assert_eq!(lib.get(&old.app_id).unwrap().path, alias);
+}
+
+#[test]
+fn removal_does_not_offer_data_containing_another_managed_image() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let app = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&app, &InstallOptions::default()).unwrap();
+    let data = env.paths.config_home.join("obsidian");
+    lib.set_apps_dir(data.join("AppImages"));
+    let other = env.downloads.join("Other.AppImage");
+    Fixture::app("org.example.Other", "Other", "1.0")
+        .write_to(&other)
+        .unwrap();
+    lib.install(
+        &appimage::inspect(&other).unwrap(),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    lib.set_apps_dir(env.paths.apps_dir.clone());
+
+    let plan = lib.removal_plan(&app.app_id, true).unwrap();
+
+    assert!(!plan.items.iter().any(|item| item.path == data));
+}
+
+#[test]
+fn removal_protects_data_containing_an_intermediate_appimage_symlink() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let app = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&app, &InstallOptions::default()).unwrap();
+    let data = env.paths.config_home.join("obsidian");
+    std::fs::create_dir_all(&data).unwrap();
+    let other = env.downloads.join("Other.AppImage");
+    Fixture::app("org.example.Other", "Other", "1.0")
+        .write_to(&other)
+        .unwrap();
+    let bridge = data.join("downloads");
+    std::os::unix::fs::symlink(&env.downloads, &bridge).unwrap();
+    let alias = env.downloads.join("alias.AppImage");
+    std::os::unix::fs::symlink(bridge.join("Other.AppImage"), &alias).unwrap();
+    let launcher = env.paths.apps_dir.join("Other.AppImage");
+    std::os::unix::fs::symlink(alias, &launcher).unwrap();
+    lib.install(
+        &appimage::inspect(&launcher).unwrap(),
+        &InstallOptions {
+            mode: InstallMode::InPlace,
+            ..InstallOptions::default()
+        },
+    )
+    .unwrap();
+
+    let plan = lib.removal_plan(&app.app_id, true).unwrap();
+
+    assert!(!plan.items.iter().any(|item| item.path == data));
+}
+
+#[test]
+fn removal_allows_an_installed_app_to_update_itself() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let id = "md.obsidian.Obsidian";
+    let write_image = |path: &std::path::Path, version| {
+        Fixture::app(id, "Obsidian", version)
+            .file("resources/app-update.yml", b"provider: generic\n")
+            .write_to(path)
+            .unwrap();
+    };
+    let source = env.downloads.join("Obsidian.AppImage");
+    write_image(&source, "1.0");
+    let record = lib
+        .install(
+            &appimage::inspect(&source).unwrap(),
+            &InstallOptions::default(),
+        )
+        .unwrap()
+        .clone();
+    assert!(record.self_updating);
+    Fixture::app("org.example.Other", "Other", "1.0")
+        .write_to(&record.path)
+        .unwrap();
+    let unrelated = lib.removal_plan(id, false).unwrap();
+    assert!(matches!(
+        lib.remove(&unrelated),
+        Err(LibraryError::Changed(_))
+    ));
+    write_image(&record.path, "2.0");
+    let plan = lib.removal_plan(id, false).unwrap();
+
+    lib.remove(&plan).unwrap();
+
+    assert!(lib.get(id).is_none());
+    assert!(!record.path.exists());
+}
+
+#[test]
+fn interrupted_removal_of_an_already_missing_image_can_be_retried() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let record = lib
+        .install(&image, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    std::fs::remove_file(&record.path).unwrap();
+    lib.apps[0].removing = true;
+    lib.apps[0].removal_started_without_image = true;
+    lib.save().unwrap();
+
+    let mut reopened = Library::open(env.paths.clone()).unwrap();
+    assert!(reopened.get(&record.id).is_some());
+    let plan = reopened.removal_plan(&record.id, false).unwrap();
+    reopened.remove(&plan).unwrap();
+
+    assert!(reopened.get(&record.id).is_none());
+    assert!(!env.paths.desktop_file(&record.id).exists());
 }
 
 #[test]

@@ -189,8 +189,7 @@ impl ImportPage {
         let inspected = self.backend.inspect(path.to_path_buf()).await.ok()?;
         let info = &inspected.info;
         let existing = inspected.existing.as_ref();
-        if checks::blocking(&checks::checks(info, &inspected.host))
-            || existing.is_some_and(|r| r.sha256 == info.sha256)
+        if checks::blocking(&checks::checks(info, &inspected.host)) || inspected.is_installed_copy()
         {
             return None;
         }

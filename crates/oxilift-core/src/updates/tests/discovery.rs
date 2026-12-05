@@ -294,6 +294,60 @@ async fn direct_zsync_resolves_relative_urls_and_compares_local_sha1() {
 }
 
 #[tokio::test]
+async fn zsync_updates_a_filename_identified_app_from_an_extensionless_url() {
+    assert_filename_based_zsync_update("Demo-2.0.AppImage", "/download").await;
+}
+
+#[tokio::test]
+async fn zsync_falls_back_when_the_publisher_filename_is_too_long() {
+    let filename = format!("Demo-{}.AppImage", "x".repeat(300));
+    assert_filename_based_zsync_update(&filename, "/Demo-2.0.AppImage").await;
+}
+
+async fn assert_filename_based_zsync_update(filename: &str, url_path: &str) {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let bare = |version: &str| {
+        Fixture::default()
+            .file("version", version.as_bytes())
+            .bytes()
+    };
+    h.install_bytes("Demo", "1.0", &bare("1.0"));
+    h.library
+        .lock()
+        .unwrap()
+        .update_settings("Demo", |settings| {
+            settings.update_source = Some(format!("zsync|{}/update.zsync", server.base));
+        })
+        .unwrap();
+    let image = bare("2.0");
+    let sha1 = hex::encode(sha1::Sha1::digest(&image));
+    server.body(
+        "/update.zsync",
+        format!(
+            "zsync: 0.6.2\nFilename: {filename}\nLength: {}\nURL: {url_path}\nSHA-1: {sha1}\n\n",
+            image.len()
+        ),
+    );
+    server.body(url_path, image.clone());
+    let update = available(server.client().check(&h.app_by_id("Demo")).await.unwrap());
+    let (updater, mut events) = h.updater_with_config(
+        tokio::runtime::Handle::current(),
+        UpdaterConfig {
+            delta: false,
+            require_checksum: false,
+            ..CFG
+        },
+    );
+
+    assert!(updater.enqueue(update));
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    let current = h.app_by_id("Demo");
+    assert_eq!(current.path.file_name().unwrap(), "Demo-2.0.AppImage");
+    assert_eq!(std::fs::read(current.path).unwrap(), image);
+}
+
+#[tokio::test]
 async fn suggests_first_repo_with_a_host_appimage() {
     let server = Server::start().await;
     let host = match appimage::Arch::host() {
@@ -336,7 +390,7 @@ async fn suggests_first_repo_with_a_host_appimage() {
 
 fn available(outcome: CheckOutcome) -> Available {
     match outcome {
-        CheckOutcome::Available(update) => update,
+        CheckOutcome::Available(update) => *update,
         other => panic!("expected an available update, got {other:?}"),
     }
 }

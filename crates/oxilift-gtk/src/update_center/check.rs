@@ -46,7 +46,7 @@ impl Found {
     fn record(&mut self, app: AppRecord, outcome: Result<CheckOutcome, updates::UpdateError>) {
         match outcome {
             Ok(CheckOutcome::Available(a)) => {
-                self.available.insert(app.id, a);
+                self.available.insert(app.id, *a);
             }
             Ok(CheckOutcome::UpToDate) => {}
             Err(e) => {

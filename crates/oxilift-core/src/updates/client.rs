@@ -23,6 +23,8 @@ pub struct Available {
     pub current_version: Option<String>,
     pub new_version: Option<String>,
     pub url: String,
+    #[serde(default)]
+    pub(super) filename: Option<String>,
     pub size: Option<u64>,
     pub checksum: Option<Checksum>,
     pub zsync_url: Option<String>,
@@ -69,7 +71,7 @@ impl InstalledIdentity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckOutcome {
     UpToDate,
-    Available(Available),
+    Available(Box<Available>),
 }
 
 #[derive(Debug, Clone)]
@@ -187,7 +189,9 @@ impl Client {
             }
             Source::Zsync { url } => self.direct_update(app, url).await?,
         };
-        Ok(available.map_or(CheckOutcome::UpToDate, CheckOutcome::Available))
+        Ok(available.map_or(CheckOutcome::UpToDate, |update| {
+            CheckOutcome::Available(Box::new(update))
+        }))
     }
 
     /// Find a GitHub search result whose latest release ships a host AppImage.
@@ -322,6 +326,7 @@ impl Client {
             current_version: app.version.clone(),
             new_version,
             url: asset.browser_download_url.clone(),
+            filename: Some(asset.name.clone()),
             size: asset.size,
             checksum,
             zsync_url,
@@ -394,6 +399,10 @@ impl Client {
                 .and_then(|filename| Path::new(filename).file_stem()?.to_str())
                 .and_then(appimage::version_from_filename),
             url: header.url(&base)?.into(),
+            filename: header
+                .get("Filename")
+                .filter(|name| super::valid_image_filename(Path::new(name)))
+                .map(str::to_owned),
             size: header.length(),
             checksum: header.sha1().map(Checksum::Sha1),
             zsync_url: Some(url),

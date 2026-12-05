@@ -14,6 +14,13 @@ pub use source::{classify, Source, Support, Tag};
 
 use crate::{appimage::InspectError, library::LibraryError};
 
+fn valid_image_filename(path: &std::path::Path) -> bool {
+    matches!(path.components().next(), Some(std::path::Component::Normal(name)) if name == path.as_os_str())
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("AppImage"))
+}
+
 /// Stable reasons a client can present without exposing a diagnostic string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FailureReason {

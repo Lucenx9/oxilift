@@ -155,7 +155,7 @@ impl Backend {
         };
         let home_apps_dir = base.apps_dir.clone();
         let paths = base.with_apps_dir(config.storage.apps_dir.clone());
-        let library = Library::open(paths.clone()).context("cannot open the library")?;
+        let library = Library::open_exclusive(paths.clone()).context("cannot open the library")?;
         Ok(Self {
             home_apps_dir,
             apps_dir: RefCell::new(paths.apps_dir.clone()),
@@ -293,6 +293,7 @@ impl Backend {
         blocking(move || -> Result<Inspected> {
             let info = appimage::inspect(&path)?;
             let existing = lock(&library).get(&info.app_id).cloned();
+            let existing_file_present = existing.as_ref().is_some_and(|app| app.path.is_file());
             let icon = info.icon.as_ref().and_then(|i| {
                 gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from(i.bytes.as_slice())).ok()
             });
@@ -300,6 +301,7 @@ impl Backend {
                 icon,
                 info,
                 existing,
+                existing_file_present,
                 host: Host::current(),
                 free: free_space(&apps_dir),
                 destination: apps_dir,
@@ -426,12 +428,23 @@ fn disk_size(path: &Path) -> Option<u64> {
 pub struct Inspected {
     pub info: appimage::AppImageInfo,
     pub existing: Option<AppRecord>,
+    pub existing_file_present: bool,
     pub host: Host,
     /// Free bytes where the app would be installed.
     pub free: Option<u64>,
     pub destination: PathBuf,
     /// The embedded icon, decoded (PNG or SVG).
     pub icon: Option<gtk::gdk::Texture>,
+}
+
+impl Inspected {
+    pub fn is_installed_copy(&self) -> bool {
+        self.existing_file_present
+            && self
+                .existing
+                .as_ref()
+                .is_some_and(|app| app.sha256 == self.info.sha256)
+    }
 }
 
 /// Free bytes on the filesystem holding `dir` (or its nearest existing

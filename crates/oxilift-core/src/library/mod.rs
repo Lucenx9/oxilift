@@ -86,6 +86,7 @@ impl Default for InstallOptions {
 pub struct Library {
     paths: Paths,
     apps: Vec<AppRecord>,
+    _writer_lock: Option<std::fs::File>,
 }
 
 impl Library {
@@ -102,8 +103,33 @@ impl Library {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(LibraryError::io(format!("reading {}", file.display()))(e)),
         };
-        let mut library = Self { paths, apps };
+        let mut library = Self {
+            paths,
+            apps,
+            _writer_lock: None,
+        };
         library.recover_removals()?;
+        Ok(library)
+    }
+
+    /// Opens the desktop application's library with a single writer across sessions.
+    pub fn open_exclusive(paths: Paths) -> Result<Self> {
+        let lock = (|| {
+            let dir = paths.state_dir();
+            std::fs::create_dir_all(&dir)?;
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(dir.join("library.lock"))?;
+            rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)?;
+            Ok(file)
+        })()
+        .map_err(LibraryError::io(
+            "locking the Oxilift library for this session",
+        ))?;
+        let mut library = Self::open(paths)?;
+        library._writer_lock = Some(lock);
         Ok(library)
     }
 
@@ -192,7 +218,11 @@ impl Library {
             info.name.clone_from(&app.name);
         }
         let opts = InstallOptions {
-            mode: InstallMode::Move,
+            mode: if kept.path.is_symlink() {
+                InstallMode::InPlace
+            } else {
+                InstallMode::Move
+            },
             settings: None,
             keep_versions: keep_versions.max(1),
         };
@@ -211,7 +241,12 @@ impl Library {
         let app = self
             .get(id)
             .ok_or_else(|| LibraryError::NotFound(id.into()))?;
-        Ok(RemovalPlan::build(&self.paths, app, select_user_data))
+        Ok(RemovalPlan::build(
+            &self.paths,
+            app,
+            select_user_data,
+            &self.apps,
+        ))
     }
 
     /// Deletes the selected items of `plan` and forgets the app. Returns the
@@ -226,10 +261,18 @@ impl Library {
         if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
             return Err(LibraryError::Changed(app.name.clone()));
         }
-        let owns_image = removal::verify_current_image(app)?;
+        if plan.overlaps_installed_images(&self.apps) {
+            return Err(LibraryError::Changed(app.name.clone()));
+        }
+        let owns_image = removal::verify_current_image(app, true)?;
+        let started_without_image = std::mem::replace(
+            &mut self.apps[idx].removal_started_without_image,
+            !owns_image,
+        );
         let was_removing = std::mem::replace(&mut self.apps[idx].removing, true);
         if let Err(error) = self.save() {
             self.apps[idx].removing = was_removing;
+            self.apps[idx].removal_started_without_image = started_without_image;
             return Err(error);
         }
         let freed = match remove_files(plan, &self.apps[idx], owns_image) {
@@ -286,11 +329,11 @@ fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
     if !app.removing {
         return true;
     }
-    if app
+    let missing = app
         .path
         .symlink_metadata()
-        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-    {
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    if missing && !app.removal_started_without_image {
         return false;
     }
     app.versions.retain(|version| {
@@ -299,8 +342,16 @@ fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
             .symlink_metadata()
             .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
     });
-    match restore_desktop(paths, app) {
-        Ok(()) => app.removing = false,
+    let restore = if app.removal_started_without_image && !app.path.is_file() {
+        Ok(())
+    } else {
+        restore_desktop(paths, app)
+    };
+    match restore {
+        Ok(()) => {
+            app.removing = false;
+            app.removal_started_without_image = false;
+        }
         Err(error) => {
             tracing::warn!(%error, app_id = %app.id, "could not restore integration after interrupted removal")
         }
@@ -311,7 +362,7 @@ fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
 fn restore_desktop(paths: &Paths, app: &AppRecord) -> Result<()> {
     let info = appimage::inspect(&app.path)?;
     // A collision during installation can change an ID derived from the filename.
-    if info.sha256 != app.sha256 {
+    if info.sha256 != app.sha256 && !removal::matches_self_update(app, &info) {
         return Err(LibraryError::Changed(app.name.clone()));
     }
     integration::store_metadata(

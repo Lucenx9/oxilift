@@ -155,13 +155,10 @@ impl Library {
     }
 
     fn keep_version(&self, old: &AppRecord, keep_path: bool) -> Result<Option<KeptVersion>> {
-        match old.path.metadata() {
-            Ok(meta) if meta.is_file() => {}
-            Ok(_) => return Ok(None),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(LibraryError::io("keeping previous version")(error)),
+        if !can_keep_previous(old, keep_path)? {
+            return Ok(None);
         }
-        let path = if keep_path {
+        let path = if keep_path || old.path.is_symlink() {
             old.path.clone()
         } else {
             let short = old.sha256.get(..12).unwrap_or(&old.sha256);
@@ -191,6 +188,20 @@ impl Library {
             &name
         };
         free_name(&self.paths.apps_dir, &info.path, name)
+    }
+}
+
+fn can_keep_previous(old: &AppRecord, keep_path: bool) -> Result<bool> {
+    if keep_path {
+        return match old.path.metadata() {
+            Ok(meta) => Ok(meta.is_file()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(LibraryError::io("keeping previous version")(error)),
+        };
+    }
+    match super::removal::verify_current_image(old, false) {
+        Err(LibraryError::Changed(_)) => Ok(false),
+        other => other,
     }
 }
 

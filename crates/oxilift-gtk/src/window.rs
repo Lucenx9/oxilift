@@ -92,6 +92,11 @@ fn folder_target(path: &Path) -> PathBuf {
 }
 
 impl Ui {
+    pub fn flush_on_exit(&self) {
+        self.backend.flush_config();
+        self.center.flush_check();
+    }
+
     pub fn new(
         app: &adw::Application,
         backend: Rc<Backend>,

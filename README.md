@@ -58,7 +58,7 @@ The `.dc.html` files in `design/canvas` are the mockup sources from the Claude d
 From source, into `~/.local` (binary, desktop entry, metainfo, icons, translations):
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev gettext   # Debian/Ubuntu
+sudo apt install libgtk-4-dev libadwaita-1-dev gettext python3   # Debian/Ubuntu
 build-aux/install.sh            # or: build-aux/install.sh /usr/local
 ```
 

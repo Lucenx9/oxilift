@@ -10,9 +10,23 @@ prefix=$(realpath -m -- "$prefix")
 id=io.github.lucenx9.Oxilift
 data=crates/oxilift-gtk/data
 
-target_dir=$(realpath -m -- "${CARGO_TARGET_DIR:-${CARGO_BUILD_TARGET_DIR:-target}}")
-cargo build --release --locked -p oxilift-gtk --target-dir "$target_dir"
-binary=$target_dir/release/oxilift
+artifacts=$(mktemp)
+trap 'rm -f -- "$artifacts"' EXIT
+cargo build --release --locked -p oxilift-gtk --message-format=json-render-diagnostics > "$artifacts"
+binary=$(python3 - "$artifacts" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as messages:
+    for line in messages:
+        message = json.loads(line)
+        if message.get("executable") and message["target"]["name"] == "oxilift":
+            print(message["executable"])
+            break
+    else:
+        sys.exit("Cargo did not report the Oxilift executable")
+PY
+)
 
 install -Dm755 "$binary" "$prefix/bin/oxilift"
 desktop="$prefix/share/applications/$id.desktop"

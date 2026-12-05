@@ -473,9 +473,22 @@ impl Sameness {
             everything: old_record == record
                 && old.running == new.running
                 && old.update == new.update
+                && old.icon == new.icon
                 && old.missing == new.missing,
-            settings: same_app && old_record.settings == record.settings,
+            settings: same_app && integration_unchanged(old, new, old_record, record),
             launch: same_app && old_record.settings.launch == record.settings.launch,
         }
     }
+}
+
+fn integration_unchanged(
+    old: &Entry,
+    new: &Entry,
+    old_record: &oxilift_core::library::AppRecord,
+    record: &oxilift_core::library::AppRecord,
+) -> bool {
+    old_record.settings == record.settings
+        && old_record.mime_types == record.mime_types
+        && old_record.command_name() == record.command_name()
+        && old.icon.is_some() == new.icon.is_some()
 }

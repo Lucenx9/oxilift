@@ -56,7 +56,7 @@ pub(super) async fn download(
     drop(output);
     transfer.job.ready(JobState::Verifying).await?;
     temp.persist(
-        &transfer.available.url,
+        transfer.available,
         sha256,
         transfer
             .available

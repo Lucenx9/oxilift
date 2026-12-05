@@ -66,13 +66,13 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     let info = &subject.inspected.info;
     let existing = subject.inspected.existing.as_ref();
     let checks = checks::checks(info, &subject.inspected.host);
-    let same_file = existing.is_some_and(|r| r.sha256 == info.sha256);
+    let same_file = subject.inspected.is_installed_copy();
 
     let left = vbox(14);
     left.append(&file_card(info, subject.inspected.icon.clone(), handlers));
     left.append(&checklist(&checks));
     let right = vbox(14);
-    if let Some(record) = existing {
+    if let Some(record) = existing.filter(|_| subject.inspected.existing_file_present) {
         right.append(&existing_banner(info, record, same_file));
     }
     let form = Form::new(backend, info, existing);
@@ -80,7 +80,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     let location = Rc::new(Location::new(backend, subject.path, handlers));
     right.append(&location.card);
 
-    let primary = gtk::Button::with_label(&if existing.is_some() {
+    let primary = gtk::Button::with_label(&if subject.inspected.existing_file_present {
         gettext("Install update")
     } else {
         gettext("Install")

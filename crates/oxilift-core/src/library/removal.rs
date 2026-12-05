@@ -58,7 +58,12 @@ pub struct RemovalPlan {
 }
 
 impl RemovalPlan {
-    pub(super) fn build(paths: &Paths, app: &AppRecord, select_user_data: bool) -> Self {
+    pub(super) fn build(
+        paths: &Paths,
+        app: &AppRecord,
+        select_user_data: bool,
+        apps: &[AppRecord],
+    ) -> Self {
         let meta_dir = paths.app_meta_dir(&app.id);
         let versions_dir = paths.versions_dir(&app.id);
         let owned = [versions_dir, meta_dir];
@@ -83,32 +88,18 @@ impl RemovalPlan {
                 ..item(RemovalKind::OldVersion, path.clone(), true, false)
             })
         }));
-        if versions_dir
-            .symlink_metadata()
-            .is_ok_and(|meta| meta.is_dir())
-        {
-            let has_kept_versions = items
-                .iter()
-                .any(|item| item.kind == RemovalKind::OldVersion);
-            items.push(RemovalItem {
-                kind: if has_kept_versions {
-                    RemovalKind::OldVersion
-                } else {
-                    RemovalKind::Integration
-                },
-                path: versions_dir.clone(),
-                size: 0,
-                selected: true,
-                required: !has_kept_versions,
-                folder: true,
-            });
-        }
+        let has_kept_versions = items
+            .iter()
+            .any(|item| item.kind == RemovalKind::OldVersion);
+        items.extend(versions_dir_item(versions_dir, has_kept_versions));
         items.extend(
             integration::artifacts(paths, app)
                 .into_iter()
                 .map(|p| item(RemovalKind::Integration, p, true, true)),
         );
-        let user_data = user_data_dirs(paths, app);
+        let protected = installed_paths(apps);
+        let mut user_data = user_data_dirs(paths, app);
+        user_data.retain(|dir, _| !protected.iter().any(|path| path.starts_with(dir)));
         items.extend(
             user_data
                 .keys()
@@ -125,6 +116,15 @@ impl RemovalPlan {
             file: FileStamp::of(&app.path),
             items,
         }
+    }
+
+    pub(super) fn overlaps_installed_images(&self, apps: &[AppRecord]) -> bool {
+        let protected = installed_paths(apps);
+        self.items.iter().any(|item| {
+            item.kind == RemovalKind::UserData
+                && (item.selected || item.required)
+                && protected.iter().any(|path| path.starts_with(&item.path))
+        })
     }
 
     /// Cleans up selected paths before the library removes the active AppImage.
@@ -203,10 +203,29 @@ impl RemovalPlan {
     }
 }
 
+fn versions_dir_item(path: &Path, has_kept_versions: bool) -> Option<RemovalItem> {
+    let exists = path.symlink_metadata().is_ok_and(|meta| meta.is_dir());
+    exists.then(|| RemovalItem {
+        kind: if has_kept_versions {
+            RemovalKind::OldVersion
+        } else {
+            RemovalKind::Integration
+        },
+        path: path.to_path_buf(),
+        size: 0,
+        selected: true,
+        required: !has_kept_versions,
+        folder: true,
+    })
+}
+
 /// A regular AppImage must still have the installed bytes, even if it was
 /// replaced before the removal dialog opened. Missing files and other
 /// objects can be left in place while their library entry is removed.
-pub(super) fn verify_current_image(app: &AppRecord) -> super::Result<bool> {
+pub(super) fn verify_current_image(
+    app: &AppRecord,
+    allow_self_update: bool,
+) -> super::Result<bool> {
     use rustix::fs::{open, Mode, OFlags};
 
     let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
@@ -215,7 +234,14 @@ pub(super) fn verify_current_image(app: &AppRecord) -> super::Result<bool> {
         if !file.metadata()?.is_file() {
             return Ok(None);
         }
-        Ok(Some(appimage::sha256_at(&file)? == app.sha256))
+        if appimage::sha256_at(&file)? == app.sha256 {
+            return Ok(Some(true));
+        }
+        let self_updated = allow_self_update
+            && app.self_updating
+            && appimage::inspect_file(&app.path, file)
+                .is_ok_and(|info| matches_self_update(app, &info));
+        Ok(Some(self_updated))
     };
     match verify() {
         Ok(Some(true)) => Ok(true),
@@ -224,6 +250,60 @@ pub(super) fn verify_current_image(app: &AppRecord) -> super::Result<bool> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(LibraryError::io(format!("checking {}", app.path.display()))(error)),
     }
+}
+
+pub(super) fn matches_self_update(app: &AppRecord, info: &appimage::AppImageInfo) -> bool {
+    app.self_updating
+        && info.desktop_entry.is_some()
+        && info.app_id == app.id
+        && info.arch == app.arch
+}
+
+fn installed_paths(apps: &[AppRecord]) -> Vec<PathBuf> {
+    apps.iter()
+        .flat_map(|app| {
+            std::iter::once(&app.path).chain(app.versions.iter().map(|version| &version.path))
+        })
+        .flat_map(|path| {
+            [
+                path.clone(),
+                path.canonicalize().unwrap_or_else(|_| path.clone()),
+            ]
+            .into_iter()
+            .chain(traversed_symlinks(path))
+        })
+        .collect()
+}
+
+fn traversed_symlinks(path: &Path) -> Vec<PathBuf> {
+    let mut unresolved = path.to_path_buf();
+    let mut links = Vec::new();
+    // Linux permits up to 40 symlink traversals during path resolution.
+    for _ in 0..40 {
+        let prefixes: Vec<_> = unresolved.ancestors().collect();
+        let Some((link, target)) = prefixes.into_iter().rev().find_map(|prefix| {
+            std::fs::read_link(prefix)
+                .ok()
+                .map(|target| (prefix, target))
+        }) else {
+            break;
+        };
+        let Some(parent) = link.parent() else { break };
+        let Some(name) = link.file_name() else { break };
+        let Ok(suffix) = unresolved.strip_prefix(link) else {
+            break;
+        };
+        let parent = parent
+            .canonicalize()
+            .unwrap_or_else(|_| parent.to_path_buf());
+        links.push(parent.join(name));
+        let mut next = parent.join(target);
+        if !suffix.as_os_str().is_empty() {
+            next.push(suffix);
+        }
+        unresolved = next;
+    }
+    links
 }
 
 fn matching_version_size(path: &Path, sha256: &str, owned: &[PathBuf]) -> Option<u64> {

@@ -2,7 +2,7 @@
 
 use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ use super::{HistoryEntry, Installation};
 use crate::library::AppRecord;
 use crate::updates::client::{valid_hash, InstalledIdentity};
 use crate::updates::download::{self, Verified, STAGED_PREFIX, TRANSFER_PREFIX};
-use crate::updates::{Checksum, UpdateError};
+use crate::updates::{valid_image_filename, Checksum, UpdateError};
 use crate::{fsutil, paths::Paths};
 
 const RECORD_FILE: &str = "record.json";
@@ -41,13 +41,6 @@ impl Record {
         };
         consistent_checksum.then_some(()).ok_or_else(invalid_record)
     }
-}
-
-fn valid_image_filename(path: &Path) -> bool {
-    matches!(path.components().next(), Some(Component::Normal(name)) if name == path.as_os_str())
-        && path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("AppImage"))
 }
 
 #[derive(Debug)]

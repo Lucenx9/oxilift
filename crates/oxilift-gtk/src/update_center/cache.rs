@@ -1,13 +1,16 @@
 //! Keeps the last update check across sessions and serializes its writes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use oxilift_core::library::Library;
-use oxilift_core::updates::Available;
+use oxilift_core::updates::{Available, FailureReason, InstalledIdentity, JobState, UpdateFailure};
 use serde::{Deserialize, Serialize};
 
-use super::{check::CheckFailure, State};
+use super::{
+    check::{installed_apps, CheckFailure},
+    Pending, State,
+};
 use crate::backend::lock;
 
 /// What the last check found, kept across restarts: a restart shouldn't
@@ -26,8 +29,10 @@ pub(super) struct LastCheck {
     // which installation those errors describe.
     #[serde(default, rename = "check_failures")]
     pub(super) failures: BTreeMap<String, CheckFailure>,
-    #[serde(default, rename = "failures", skip_serializing)]
-    legacy_failures: BTreeMap<String, serde::de::IgnoredAny>,
+    #[serde(default)]
+    examined: HashMap<String, InstalledIdentity>,
+    #[serde(default)]
+    blocked_releases: BTreeMap<String, FailureReason>,
 }
 
 impl LastCheck {
@@ -43,7 +48,20 @@ impl LastCheck {
                 .filter_map(|(id, p)| Some((id.clone(), p.available.clone()?)))
                 .collect(),
             failures: state.failures.clone(),
-            legacy_failures: BTreeMap::new(),
+            examined: state.examined.clone(),
+            blocked_releases: state
+                .pending
+                .iter()
+                .filter_map(|(id, pending)| {
+                    pending.available.as_ref()?;
+                    match &pending.job {
+                        Some(JobState::Failed(failure)) if failure.reason.is_permanent() => {
+                            Some((id.clone(), failure.reason))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect(),
         }
     }
 
@@ -62,11 +80,44 @@ impl LastCheck {
                 .get(id)
                 .is_some_and(|app| failure.still_applies(app))
         });
-        if before != (last.available.len(), last.failures.len()) || !last.legacy_failures.is_empty()
-        {
+        let same_installations =
+            !last.examined.is_empty() && last.examined == installed_apps(library.apps().iter());
+        if !same_installations || before != (last.available.len(), last.failures.len()) {
             last.checked = 0;
         }
         last
+    }
+
+    pub(super) fn restore(self, installed: HashMap<String, InstalledIdentity>) -> State {
+        let pending = self
+            .available
+            .into_iter()
+            .map(|(id, available)| {
+                let job = self.blocked_releases.get(&id).map(|&reason| {
+                    JobState::Failed(UpdateFailure {
+                        reason,
+                        detail: String::new(),
+                    })
+                });
+                (
+                    id,
+                    Pending {
+                        available: Some(available),
+                        job,
+                        ..Pending::default()
+                    },
+                )
+            })
+            .collect();
+        State {
+            last_checked: self.at,
+            checked: self.checked,
+            failures: self.failures,
+            examined: self.examined,
+            pending,
+            installed,
+            ..State::default()
+        }
     }
 
     /// Saves unless a newer check was saved already (writers run on
