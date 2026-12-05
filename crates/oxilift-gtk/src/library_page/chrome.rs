@@ -375,7 +375,7 @@ pub(super) fn connect_search(header: &Header, a: &BuildArgs) {
     let filter = a.filter.clone();
     let weak = a.weak.clone();
     header.search.connect_search_changed(move |s| {
-        *q.text.borrow_mut() = s.text().to_string();
+        q.set_text(&s.text());
         filter.changed(gtk::FilterChange::Different);
         if let Some(p) = weak.upgrade() {
             p.refresh_visible_state();
