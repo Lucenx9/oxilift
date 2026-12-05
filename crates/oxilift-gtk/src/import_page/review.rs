@@ -113,7 +113,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     }
 }
 
-fn adaptive_panel(left: &gtk::Box, right: &gtk::Box, footer: &gtk::Widget) -> gtk::Widget {
+fn adaptive_panel(left: &gtk::Box, right: &gtk::Box, footer: &gtk::Box) -> gtk::Widget {
     let columns = hbox(14);
     columns.set_homogeneous(true);
     columns.add_css_class("ox-import-columns");
@@ -135,6 +135,11 @@ fn adaptive_panel(left: &gtk::Box, right: &gtk::Box, footer: &gtk::Widget) -> gt
         Some(&gtk::Orientation::Vertical.to_value()),
     );
     narrow.add_setter(&columns, "homogeneous", Some(&false.to_value()));
+    narrow.add_setter(
+        footer,
+        "orientation",
+        Some(&gtk::Orientation::Vertical.to_value()),
+    );
     adaptive.set_child(Some(&page));
     adaptive.add_breakpoint(narrow);
     adaptive.upcast()
@@ -500,16 +505,21 @@ fn footer(
     usage: &gtk::Label,
     primary: &gtk::Button,
     handlers: &Handlers,
-) -> (gtk::Widget, gtk::Button) {
+) -> (gtk::Box, gtk::Button) {
     let bar = hbox(8);
     bar.add_css_class("ox-import-footer");
     usage.set_hexpand(true);
+    usage.set_valign(gtk::Align::Center);
     bar.append(usage);
     let cancel = gtk::Button::with_label(&gettext("Cancel"));
     let h = handlers.cancel.clone();
     cancel.connect_clicked(move |_| h());
-    bar.append(&cancel);
-    bar.append(primary);
+    let actions = hbox(8);
+    actions.set_halign(gtk::Align::End);
+    actions.set_valign(gtk::Align::Center);
+    actions.append(&cancel);
+    actions.append(primary);
+    bar.append(&actions);
     // Focus lands in the review (so Escape reaches it) on the button that
     // can act: Install, or Cancel when the file can't be installed.
     let (p, c) = (primary.downgrade(), cancel.downgrade());
@@ -520,5 +530,5 @@ fn footer(
             _ => false,
         };
     });
-    (bar.upcast(), cancel)
+    (bar, cancel)
 }
