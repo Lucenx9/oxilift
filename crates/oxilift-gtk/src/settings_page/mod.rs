@@ -1,13 +1,12 @@
-//! Settings (`Settings.dc.html`): its own sidebar (back, sections, version)
-//! and a two-column grid of grouped preference rows, with search.
+//! Settings: one category at a time, with search across all categories.
 //!
 //! Changes save at once; the window applies them (theme, update policy,
 //! library reload) when told through [`SettingsAction`].
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use adw::prelude::*;
-use gtk::{glib, graphene};
+use gtk::{gdk, glib};
 
 use crate::backend::Backend;
 use crate::i18n::{fill, gettext, normalize_search};
@@ -37,6 +36,7 @@ type Emit = Rc<dyn Fn(SettingsAction)>;
 /// One titled group of rows. Rows keep their search text.
 struct Section {
     id: &'static str,
+    icon: &'static str,
     title: String,
     root: gtk::Box,
     group: gtk::Box,
@@ -44,16 +44,18 @@ struct Section {
 }
 
 impl Section {
-    fn new(id: &'static str, title: &str) -> Self {
-        let root = vbox(8);
-        root.set_valign(gtk::Align::Start);
-        root.append(&label(title, &["ox-section-title"]));
+    fn new(id: &'static str, title: &str, icon: &'static str) -> Self {
+        let root = vbox(12);
+        let title_label = heading(title);
+        title_label.add_css_class("category");
+        root.append(&title_label);
         let group = vbox(0);
         group.add_css_class("ox-panel");
         group.add_css_class("ox-set-group");
         root.append(&group);
         Self {
             id,
+            icon,
             title: title.to_owned(),
             root,
             group,
@@ -105,20 +107,22 @@ fn label_texts(widget: &gtk::Widget, out: &mut String) {
 }
 
 pub struct SettingsPage {
-    root: gtk::Box,
-    sidebar: gtk::Box,
-    back: gtk::Button,
+    root: adw::ToolbarView,
+    split: adw::NavigationSplitView,
+    exit: gtk::Button,
+    categories_back: gtk::Button,
     scroller: gtk::ScrolledWindow,
-    flow: gtk::FlowBox,
     nav: gtk::ListBox,
     sections: Vec<Section>,
+    active: Cell<usize>,
     kept: gtk::Label,
+    results_title: gtk::Label,
     no_match: gtk::Label,
     search: gtk::SearchEntry,
 }
 
 impl SettingsPage {
-    pub fn new(backend: Rc<Backend>, emit: Emit) -> Rc<Self> {
+    pub fn new(window: &adw::ApplicationWindow, backend: Rc<Backend>, emit: Emit) -> Rc<Self> {
         let ctx = Rc::new(sections::Ctx {
             backend,
             emit: emit.clone(),
@@ -133,56 +137,49 @@ impl SettingsPage {
             sections::advanced(&ctx),
             sections::legal(),
         ];
-        let flow = gtk::FlowBox::new();
-        flow.add_css_class("ox-settings-grid");
-        flow.set_selection_mode(gtk::SelectionMode::None);
-        flow.set_homogeneous(false);
-        flow.set_min_children_per_line(1);
-        flow.set_max_children_per_line(2);
-        flow.set_column_spacing(24);
-        flow.set_row_spacing(16);
-        flow.set_valign(gtk::Align::Start);
-        for s in &sections {
-            flow.append(&s.root);
-        }
-        let mut child = flow.first_child();
-        while let Some(c) = child {
-            c.set_focusable(false);
-            child = c.next_sibling();
-        }
-        let (main, back, scroller, search, no_match) = main_area(&flow, &emit);
-        let (section_list, nav) = section_navigation(&sections, &scroller.vadjustment());
-        let sidebar = sidebar(&section_list, &emit);
-        // Escape clears the search, then leaves Settings (GNOME convention).
-        let e = emit.clone();
-        search.connect_stop_search(move |s| {
-            if s.text().is_empty() {
-                e(SettingsAction::Back);
-            } else {
-                s.set_text("");
-            }
-        });
-        let root = hbox(0);
-        root.append(&sidebar);
-        root.append(&main);
-        search.connect_search_started(|entry| {
-            entry.grab_focus();
-        });
-        search.set_key_capture_widget(Some(&root));
-        install_shortcuts(&root, &emit);
+
+        let nav = section_navigation(&sections);
+        let exit = back_button(&gettext("Back"));
+        let sidebar = sidebar(&nav, &exit);
+        let (scroller, results_title, no_match) = preferences(&sections);
+        let split = adw::NavigationSplitView::new();
+        split.set_min_sidebar_width(216.0);
+        split.set_max_sidebar_width(216.0);
+        split.set_sidebar(Some(&adw::NavigationPage::new(
+            &sidebar,
+            &gettext("Settings sections"),
+        )));
+        split.set_content(Some(&adw::NavigationPage::new(
+            &scroller,
+            &gettext("Settings"),
+        )));
+        split.set_show_content(true);
+
+        let categories_back = back_button(&gettext("All categories"));
+        categories_back.set_visible(false);
+        let search = search_entry();
+        let root = adw::ToolbarView::new();
+        root.add_css_class("ox-content");
+        root.add_top_bar(&header(&categories_back, &search));
+        root.set_content(Some(&split));
         let page = Rc::new(Self {
             root,
-            sidebar,
-            back,
+            split,
+            exit,
+            categories_back,
             scroller,
-            flow,
             nav,
             sections,
+            active: Cell::new(0),
             kept,
+            results_title,
             no_match,
-            search: search.clone(),
+            search,
         });
-        page.connect(&search);
+        page.connect(&emit);
+        page.connect_search_capture(window);
+        page.connect_back_keys(window, emit);
+        page.filter();
         page
     }
 
@@ -193,12 +190,10 @@ impl SettingsPage {
     pub fn focus(&self) {
         if !self.search.text().is_empty() {
             self.focus_search();
-        } else if self.back.is_visible() {
-            self.back.grab_focus();
-        } else if let Some(row) = self.nav.selected_row().filter(|row| row.is_mapped()) {
-            row.grab_focus();
+        } else if self.categories_back.is_visible() {
+            self.categories_back.grab_focus();
         } else {
-            self.root.child_focus(gtk::DirectionType::TabForward);
+            self.exit.grab_focus();
         }
     }
 
@@ -213,7 +208,7 @@ impl SettingsPage {
         let weak = Rc::downgrade(self);
         glib::idle_add_local_once(move || {
             if let Some(page) = weak.upgrade() {
-                page.filter(&page.search.text());
+                page.filter();
             }
         });
     }
@@ -226,223 +221,284 @@ impl SettingsPage {
         ));
     }
 
-    /// Below 900 px the sidebar goes; a back button takes its place.
     pub fn add_compact_setters(&self, bp: &adw::Breakpoint) {
-        bp.add_setter(&self.sidebar, "visible", Some(&false.to_value()));
-        bp.add_setter(&self.back, "visible", Some(&true.to_value()));
+        bp.add_setter(&self.split, "collapsed", Some(&true.to_value()));
     }
 
-    pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
-        bp.add_setter(&self.flow, "max-children-per-line", Some(&1u32.to_value()));
-    }
-
-    fn connect(self: &Rc<Self>, search: &gtk::SearchEntry) {
-        let weak = Rc::downgrade(self);
-        self.scroller
-            .vadjustment()
-            .connect_value_changed(move |adjustment| {
-                if let Some(page) = weak.upgrade() {
-                    page.select_at_scroll(adjustment);
-                }
-            });
-        let weak = Rc::downgrade(self);
-        self.nav.connect_row_activated(move |_, row| {
-            let Some(page) = weak.upgrade() else {
-                return;
-            };
-            page.reveal(usize::try_from(row.index()).unwrap_or(0));
+    fn connect(self: &Rc<Self>, emit: &Emit) {
+        self.exit.connect_clicked({
+            let emit = emit.clone();
+            move |_| emit(SettingsAction::Back)
         });
-        let weak = Rc::downgrade(self);
-        search.connect_search_changed(move |e| {
-            if let Some(page) = weak.upgrade() {
-                page.filter(&e.text());
+        self.categories_back.connect_clicked({
+            let weak = Rc::downgrade(self);
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.show_categories();
+                }
+            }
+        });
+        let sync_back = {
+            let back = self.categories_back.downgrade();
+            move |split: &adw::NavigationSplitView| {
+                if let Some(back) = back.upgrade() {
+                    back.set_visible(split.is_collapsed() && split.shows_content());
+                }
+            }
+        };
+        self.split.connect_collapsed_notify({
+            let sync_back = sync_back.clone();
+            move |split| {
+                if !split.is_collapsed() {
+                    split.set_show_content(true);
+                }
+                sync_back(split);
+            }
+        });
+        self.split.connect_show_content_notify(sync_back);
+        self.nav.connect_row_activated({
+            let weak = Rc::downgrade(self);
+            move |_, row| {
+                if let (Some(page), Ok(index)) = (weak.upgrade(), usize::try_from(row.index())) {
+                    page.reveal(index);
+                }
+            }
+        });
+        self.search.connect_search_started(|entry| {
+            entry.grab_focus();
+        });
+        self.search.connect_changed({
+            let weak = Rc::downgrade(self);
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.update_preferences();
+                }
+            }
+        });
+        self.search.connect_stop_search({
+            let weak = Rc::downgrade(self);
+            let emit = emit.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.go_back(&emit);
+                }
             }
         });
     }
 
-    /// Paired sections share a vertical position. Keep the chosen column
-    /// until a different pair reaches the top of the viewport.
-    fn select_at_scroll(&self, adjustment: &gtk::Adjustment) {
-        if !self.search.text().is_empty() {
-            self.nav.unselect_all();
-            return;
-        }
-        let top = adjustment.value();
-        let bottom = top > 0.0 && top + adjustment.page_size() >= adjustment.upper() - 1.0;
-        let cutoff = if bottom { f64::INFINITY } else { top + 17.0 };
-        let selected = self.nav.selected_row().map(|row| row.index());
-        let positions = self.sections.iter().enumerate().filter_map(|(i, section)| {
-            let origin = section
-                .root
-                .compute_point(&self.flow, &graphene::Point::zero())?;
-            Some((i, origin.y().round() as i32))
+    fn connect_search_capture(&self, window: &adw::ApplicationWindow) {
+        let sync = {
+            let window = window.downgrade();
+            let search = self.search.downgrade();
+            let root = self.root.downgrade();
+            move || {
+                let (Some(window), Some(search), Some(root)) =
+                    (window.upgrade(), search.upgrade(), root.upgrade())
+                else {
+                    return;
+                };
+                let capture = root.is_mapped() && window.visible_dialog().is_none();
+                search.set_key_capture_widget(capture.then_some(&window));
+            }
+        };
+        // A click outside the search entry can leave the window without focus.
+        self.root.connect_map({
+            let sync = sync.clone();
+            move |_| sync()
         });
-        let index = positions
-            .take_while(|(_, y)| f64::from(*y) <= cutoff)
-            .max_by_key(|(i, y)| (*y, selected == Some(*i as i32), std::cmp::Reverse(*i)))
-            .map_or(0, |(i, _)| i);
-        self.select_nav(index);
+        self.root.connect_unmap({
+            let sync = sync.clone();
+            move |_| sync()
+        });
+        window.connect_visible_dialog_notify(move |_| sync());
     }
 
-    fn select_nav(&self, index: usize) {
-        self.nav
-            .select_row(self.nav.row_at_index(index as i32).as_ref());
+    fn connect_back_keys(self: &Rc<Self>, window: &adw::ApplicationWindow, emit: Emit) {
+        let keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        let window_ref = window.downgrade();
+        keys.connect_key_pressed(move |keys, key, _, state| {
+            if window_ref
+                .upgrade()
+                .is_some_and(|window| window.visible_dialog().is_some())
+            {
+                return glib::Propagation::Proceed;
+            }
+            let typing = keys.widget().is_some_and(|w| widgets::typing(&w));
+            let back = (key == gdk::Key::Escape && !typing)
+                || (key == gdk::Key::Left && state.contains(gdk::ModifierType::ALT_MASK));
+            if let (true, Some(page)) = (back, weak.upgrade().filter(|page| page.root.is_mapped()))
+            {
+                page.go_back(&emit);
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        window.add_controller(keys);
     }
 
-    fn scroll_to(&self, section: &Section) {
-        let target = section
-            .root
-            .compute_point(&self.flow, &graphene::Point::new(0.0, 0.0));
-        if let Some(p) = target {
-            let adj = self.scroller.vadjustment();
-            adj.set_value((f64::from(p.y()) - 16.0).max(0.0));
+    fn filter(&self) {
+        let text = self.search.text();
+        let query = normalize_search(text.trim());
+        let searching = !query.is_empty();
+        let any = self.filter_sections(&query);
+        self.results_title.set_visible(searching);
+        if searching {
+            self.scroller.add_css_class("ox-settings-results");
+        } else {
+            self.scroller.remove_css_class("ox-settings-results");
         }
-        section.root.child_focus(gtk::DirectionType::TabForward);
+        let no_match = searching && !any;
+        self.no_match.set_visible(no_match);
+        if no_match {
+            self.no_match
+                .set_text(&fill("No settings match “{}”", &[text.trim()]));
+        }
     }
 
-    fn filter(&self, query: &str) {
-        let query = query.trim();
-        let normalized = normalize_search(query);
+    fn filter_sections(&self, query: &str) -> bool {
+        let searching = !query.is_empty();
         let mut any = false;
-        for s in &self.sections {
-            let shown = s.filter(&normalized);
-            // The FlowBoxChild, so hidden sections leave no gap.
-            if let Some(child) = s.root.parent() {
-                child.set_visible(shown);
+        for (index, section) in self.sections.iter().enumerate() {
+            let active = !searching && index == self.active.get();
+            let shown = (searching || active) && section.filter(query);
+            section.root.set_visible(shown);
+            if let Some(row) = self.nav.row_at_index(index as i32) {
+                crate::sidebar::mark_active(&row, active);
             }
             any |= shown;
         }
-        self.select_at_scroll(&self.scroller.vadjustment());
-        self.no_match.set_visible(!any);
-        self.no_match
-            .set_text(&fill("No settings match “{}”", &[query]));
+        any
     }
 
-    /// Shows the section with `id` (from elsewhere, e.g. the import
-    /// screen's *Change…* goes to Storage).
-    pub fn show_section(self: &Rc<Self>, id: &str) {
-        if let Some(i) = self.sections.iter().position(|s| s.id == id) {
-            self.reveal(i);
+    fn scroll_to_top(&self) {
+        let scroll = self.scroller.vadjustment();
+        scroll.set_value(scroll.lower());
+    }
+
+    fn update_preferences(&self) {
+        self.filter();
+        self.scroll_to_top();
+        if !self.search.text().trim().is_empty() {
+            self.split.set_show_content(true);
         }
     }
 
-    /// Clears a leftover search, which could hide the section, then
-    /// scrolls to it. Sections it brings back have no position until the
-    /// next layout, so the scroll waits a frame then.
-    fn reveal(self: &Rc<Self>, i: usize) {
+    fn clear_search(&self) {
         if self.search.text().is_empty() {
-            self.scroll_to_index(i);
-            return;
+            self.update_preferences();
+        } else {
+            self.search.set_text("");
         }
-        self.search.set_text("");
-        self.filter("");
-        let weak = Rc::downgrade(self);
-        let laid_out = std::cell::Cell::new(false);
-        self.flow.add_tick_callback(move |_, _| {
-            // The first tick precedes the layout that places the sections.
-            if !laid_out.replace(true) {
-                return glib::ControlFlow::Continue;
-            }
-            if let Some(page) = weak.upgrade() {
-                page.scroll_to_index(i);
-            }
-            glib::ControlFlow::Break
-        });
     }
 
-    fn scroll_to_index(&self, i: usize) {
-        if let Some(s) = self.sections.get(i) {
-            self.scroll_to(s);
-            self.select_nav(i);
+    fn show_categories(&self) {
+        self.clear_search();
+        self.split.set_show_content(false);
+        if let Some(row) = self.nav.row_at_index(self.active.get() as i32) {
+            row.grab_focus();
         }
+    }
+
+    fn go_back(&self, emit: &Emit) {
+        if !self.search.text().is_empty() {
+            self.search.set_text("");
+        } else if self.split.is_collapsed() && self.split.shows_content() {
+            self.show_categories();
+        } else {
+            emit(SettingsAction::Back);
+        }
+    }
+
+    /// Opens a category directly, for example Storage from Import's Change button.
+    pub fn show_section(&self, id: &str) {
+        if let Some(index) = self.sections.iter().position(|section| section.id == id) {
+            self.reveal(index);
+            self.sections[index]
+                .root
+                .child_focus(gtk::DirectionType::TabForward);
+        }
+    }
+
+    fn reveal(&self, index: usize) {
+        self.active.set(index);
+        self.clear_search();
+        self.split.set_show_content(true);
     }
 }
 
-/// Escape (outside a text field) and Alt+Left leave Settings, as in
-/// Details. In the search field Escape goes through `stop-search`.
-fn install_shortcuts(root: &gtk::Box, emit: &Emit) {
-    let keys = gtk::EventControllerKey::new();
-    let e = emit.clone();
-    keys.connect_key_pressed(move |keys, key, _, state| {
-        let typing = keys.widget().is_some_and(|w| widgets::typing(&w));
-        let back = (key == gtk::gdk::Key::Escape && !typing)
-            || (key == gtk::gdk::Key::Left && state.contains(gtk::gdk::ModifierType::ALT_MASK));
-        if back {
-            e(SettingsAction::Back);
-            return glib::Propagation::Stop;
-        }
-        glib::Propagation::Proceed
-    });
-    root.add_controller(keys);
+fn heading(text: &str) -> gtk::Label {
+    let title = gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .wrap(true)
+        .accessible_role(gtk::AccessibleRole::Heading)
+        .build();
+    title.add_css_class("ox-settings-heading");
+    title
 }
 
-/// Back link, section navigation, and the version at the bottom.
-fn sidebar(section_list: &gtk::Stack, emit: &Emit) -> gtk::Box {
-    let side = vbox(0);
-    side.add_css_class("ox-sidebar");
-    side.set_size_request(216, -1);
+fn back_button(text: &str) -> gtk::Button {
     let back = gtk::Button::new();
     back.add_css_class("flat");
     back.add_css_class("ox-back");
     back.set_valign(gtk::Align::Center);
     let content = hbox(8);
     content.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
-    content.append(&label(&gettext("Back"), &["ox-title"]));
+    content.append(&label(text, &["ox-title"]));
     back.set_child(Some(&content));
-    back.set_tooltip_text(Some(&gettext("Back")));
-    back.update_property(&[gtk::accessible::Property::Label(&gettext("Back"))]);
-    let e = emit.clone();
-    back.connect_clicked(move |_| e(SettingsAction::Back));
+    back.set_tooltip_text(Some(text));
+    back.update_property(&[gtk::accessible::Property::Label(text)]);
+    back
+}
+
+fn sidebar(nav: &gtk::ListBox, exit: &gtk::Button) -> gtk::Box {
+    let side = vbox(0);
+    side.add_css_class("ox-settings-sidebar");
     let head = hbox(0);
     head.add_css_class("ox-sidebar-head");
-    head.append(&back);
-    side.append(&head);
-    side.append(section_list);
+    head.append(exit);
+    side.append(&clamp(&head));
+
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_vexpand(true);
+    scroll.set_child(Some(&clamp(nav)));
+    side.append(&scroll);
     side.append(&about());
     side
 }
 
-fn section_navigation(
-    sections: &[Section],
-    scroll: &gtk::Adjustment,
-) -> (gtk::Stack, gtk::ListBox) {
+fn section_navigation(sections: &[Section]) -> gtk::ListBox {
     let nav = gtk::ListBox::new();
     nav.add_css_class("ox-nav");
-    nav.set_selection_mode(gtk::SelectionMode::Single);
+    nav.set_selection_mode(gtk::SelectionMode::None);
     nav.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Settings sections",
     ))]);
-    for s in sections {
+    for section in sections {
         let row = gtk::ListBoxRow::new();
-        let l = label(&s.title, &[]);
-        row.set_child(Some(&l));
+        row.update_property(&[gtk::accessible::Property::Label(&section.title)]);
+        let content = hbox(10);
+        let icon = gtk::Image::from_icon_name(section.icon);
+        icon.set_pixel_size(16);
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+        content.append(&icon);
+        content.append(&widgets::wrapped(&section.title, &[]));
+        row.set_child(Some(&content));
         nav.append(&row);
     }
-    nav.select_row(nav.row_at_index(0).as_ref());
     nav.set_margin_start(8);
     nav.set_margin_end(8);
     nav.set_valign(gtk::Align::Start);
-
-    // Keep the sidebar width stable so toggling navigation cannot reflow the grid.
-    let stack = gtk::Stack::new();
-    stack.set_vexpand(true);
-    stack.set_vhomogeneous(false);
-    stack.add_named(&vbox(0), Some("empty"));
-    stack.add_named(&nav, Some("sections"));
-    let weak = stack.downgrade();
-    scroll.connect_changed(move |adjustment| {
-        if let Some(stack) = weak.upgrade() {
-            let page = adjustment.page_size();
-            let can_scroll = page > 0.0 && adjustment.upper() - adjustment.lower() > page;
-            stack.set_visible_child_name(if can_scroll { "sections" } else { "empty" });
-        }
-    });
-    (stack, nav)
+    nav
 }
 
 fn about() -> gtk::Box {
-    let foot = vbox(2);
+    let foot = vbox(0);
     foot.add_css_class("ox-settings-about");
+    let content = vbox(2);
+    content.add_css_class("ox-settings-about-content");
     let name = hbox(8);
     let mark = gtk::Image::from_icon_name(crate::APP_ID);
     mark.set_pixel_size(16);
@@ -452,35 +508,27 @@ fn about() -> gtk::Box {
         env!("CARGO_PKG_VERSION"),
         &["ox-mono-small", "ox-subtle"],
     ));
-    foot.append(&name);
+    content.append(&name);
     let line = label(&system::toolkit_line(), &["ox-subtle", "ox-label"]);
     line.set_wrap(true);
-    foot.append(&line);
+    content.append(&line);
+    foot.append(&clamp(&content));
     foot
 }
 
-/// Header (title, search) over the scrolling grid.
-fn main_area(
-    flow: &gtk::FlowBox,
-    emit: &Emit,
-) -> (
-    adw::ToolbarView,
-    gtk::Button,
-    gtk::ScrolledWindow,
-    gtk::SearchEntry,
-    gtk::Label,
-) {
-    let bar = crate::widgets::header_bar();
+fn header(back: &gtk::Button, search: &gtk::SearchEntry) -> adw::HeaderBar {
+    let bar = widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
-    let back = widgets::icon_button("go-previous-symbolic", &gettext("Back"));
-    back.set_visible(false);
-    let e = emit.clone();
-    back.connect_clicked(move |_| e(SettingsAction::Back));
-    bar.pack_start(&back);
+    bar.pack_start(back);
     let title = label(&gettext("Settings"), &["ox-title"]);
     title.set_margin_start(8);
     bar.pack_start(&title);
+    bar.pack_end(search);
+    bar
+}
+
+fn search_entry() -> gtk::SearchEntry {
     let search = gtk::SearchEntry::new();
     search.add_css_class("ox-settings-search");
     search.set_placeholder_text(Some(&gettext("Search settings")));
@@ -490,24 +538,29 @@ fn main_area(
     search.set_width_chars(10);
     search.set_max_width_chars(25);
     search.set_valign(gtk::Align::Center);
-    bar.pack_end(&search);
+    search
+}
 
-    let content = vbox(0);
+fn preferences(sections: &[Section]) -> (gtk::ScrolledWindow, gtk::Label, gtk::Label) {
+    let content = vbox(20);
     content.add_css_class("ox-settings-main");
+    let results_title = heading(&gettext("Search results"));
+    content.append(&results_title);
+    for section in sections {
+        content.append(&section.root);
+    }
     let no_match = widgets::wrapped("", &["ox-muted"]);
-    no_match.set_visible(false);
-    no_match.set_halign(gtk::Align::Center);
-    no_match.set_margin_top(40);
-    content.append(flow);
     content.append(&no_match);
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-    scroller.set_vexpand(true);
-    scroller.set_child(Some(&content));
-    let view = adw::ToolbarView::new();
-    view.add_css_class("ox-content");
-    view.set_hexpand(true);
-    view.add_top_bar(&bar);
-    view.set_content(Some(&scroller));
-    (view, back, scroller, search, no_match)
+    scroller.set_child(Some(&clamp(&content)));
+    (scroller, results_title, no_match)
+}
+
+fn clamp(child: &impl IsA<gtk::Widget>) -> adw::Clamp {
+    let clamp = adw::Clamp::new();
+    clamp.set_maximum_size(688);
+    clamp.set_tightening_threshold(688);
+    clamp.set_child(Some(child));
+    clamp
 }

@@ -346,14 +346,14 @@ progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2p
 .ox-sidebar-head { min-height: 52px; padding: 0 10px; }
 button.ox-back { min-height: 32px; padding: 0 8px; border-radius: 6px; }
 button.ox-back .ox-title { font-size: 1.05rem; }
-.ox-settings-about { border-top: 1px solid @ox_border; padding: 14px 18px; font-size: 0.825rem; }
+.ox-settings-about { border-top: 1px solid @ox_border; font-size: 0.825rem; }
+.ox-settings-about-content { padding: 14px 18px; }
 .ox-about-name { font-size: 0.9rem; font-weight: 500; }
-.ox-settings-main { padding: 16px 28px; }
+.ox-settings-sidebar { background: @ox_bg_sidebar; }
+.ox-settings-main { padding: 24px 28px; }
+.ox-settings-heading { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; }
+.ox-settings-results .ox-settings-heading.category { font-size: 1.075rem; }
 textview.ox-license-text { font-size: 1.08rem; }
-flowbox.ox-settings-grid > flowboxchild { padding: 0; }
-/* These wrappers only position content. The controls provide pointer feedback. */
-flowbox.ox-settings-grid > flowboxchild:hover,
-flowbox.ox-settings-grid > flowboxchild:active,
 flowbox.ox-watch-folders > flowboxchild:hover,
 flowbox.ox-watch-folders > flowboxchild:active {
   background-color: transparent;

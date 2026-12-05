@@ -1145,6 +1145,14 @@ msgstr "Indietro"
 msgid "Settings sections"
 msgstr "Sezioni delle impostazioni"
 
+#: crates/oxilift-gtk/src/settings_page/mod.rs
+msgid "All categories"
+msgstr "Tutte le categorie"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs
+msgid "Search results"
+msgstr "Risultati della ricerca"
+
 #: crates/oxilift-gtk/src/settings_page/mod.rs:391
 msgid "Preferences"
 msgstr "Preferenze"

@@ -1118,6 +1118,14 @@ msgstr ""
 msgid "Settings sections"
 msgstr ""
 
+#: crates/oxilift-gtk/src/settings_page/mod.rs
+msgid "All categories"
+msgstr ""
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs
+msgid "Search results"
+msgstr ""
+
 #: crates/oxilift-gtk/src/settings_page/mod.rs:391
 msgid "Preferences"
 msgstr ""

@@ -231,10 +231,10 @@ stop other apps, so the row says the update applies when the app quits.
 *Set source…* opens the app's Details, where the source is edited.
 
 ## D31 — Settings apply at once, as their own screen
-Settings follows `Settings.dc.html`: it replaces the main sidebar instead of
-being a dialog, and there is no Save button: each control writes the config
-(through the sequenced writer) and the window applies it — theme and density
-restyle, update settings go to the updater, folders reload the library.
+Settings opens in the main window with its own category list and one preference
+column. Each control writes the config through the sequenced writer. The window
+applies theme and density changes, sends update options to the updater, and
+reloads the library when folders change.
 Changing the apps folder affects new installs only; installed apps stay
 where they are, so nothing is moved behind the user's back.
 

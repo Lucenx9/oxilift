@@ -50,7 +50,7 @@ fn window_of(w: &impl IsA<gtk::Widget>) -> Option<gtk::Window> {
 /// Storage. Also returns the versions row's description, which shows the
 /// space kept versions use.
 pub(super) fn storage(ctx: &C) -> (Section, gtk::Label) {
-    let mut s = Section::new("storage", &gettext("Storage"));
+    let mut s = Section::new("storage", &gettext("Storage"), "drive-harddisk-symbolic");
     s.add(apps_folder(ctx));
     let c = ctx.clone();
     // At least one: an update keeps the version it replaces, for a launch
@@ -113,7 +113,7 @@ fn apps_folder(ctx: &C) -> (String, gtk::Box) {
 }
 
 pub(super) fn updates(ctx: &C) -> Section {
-    let mut s = Section::new("updates", &gettext("Updates"));
+    let mut s = Section::new("updates", &gettext("Updates"), "view-refresh-symbolic");
     let cfg = ctx.cfg().updates.clone();
     let c = ctx.clone();
     let check = choice(
@@ -161,7 +161,11 @@ pub(super) fn updates(ctx: &C) -> Section {
 }
 
 pub(super) fn integration(ctx: &C) -> Section {
-    let mut s = Section::new("integration", &gettext("Desktop integration"));
+    let mut s = Section::new(
+        "integration",
+        &gettext("Desktop integration"),
+        "view-grid-symbolic",
+    );
     let c = ctx.clone();
     let on_new = choice(
         vec![
@@ -341,7 +345,11 @@ fn fill_chips(ctx: &C, chips: &gtk::FlowBox) {
 }
 
 pub(super) fn appearance(ctx: &C) -> Section {
-    let mut s = Section::new("appearance", &gettext("Appearance"));
+    let mut s = Section::new(
+        "appearance",
+        &gettext("Appearance"),
+        "preferences-desktop-appearance-symbolic",
+    );
     let cfg = ctx.cfg().appearance.clone();
     let c = ctx.clone();
     let theme = theme_cards(
@@ -381,7 +389,11 @@ pub(super) fn appearance(ctx: &C) -> Section {
 }
 
 pub(super) fn notifications(ctx: &C) -> Section {
-    let mut s = Section::new("notify", &gettext("Notifications"));
+    let mut s = Section::new(
+        "notify",
+        &gettext("Notifications"),
+        "preferences-system-notifications-symbolic",
+    );
     let cfg = ctx.cfg().notifications.clone();
     let c = ctx.clone();
     let available = switch(cfg.updates_available, move |on| {
@@ -408,7 +420,11 @@ pub(super) fn notifications(ctx: &C) -> Section {
 }
 
 pub(super) fn advanced(ctx: &C) -> Section {
-    let mut s = Section::new("advanced", &gettext("Advanced & diagnostics"));
+    let mut s = Section::new(
+        "advanced",
+        &gettext("Advanced & diagnostics"),
+        "utilities-terminal-symbolic",
+    );
     let file = ctx.backend.paths.config_file();
     let open = button(&gettext("Open"));
     let title = gettext("Config file");
@@ -467,7 +483,7 @@ pub(super) fn advanced(ctx: &C) -> Section {
 }
 
 pub(super) fn legal() -> Section {
-    let mut section = Section::new("legal", &gettext("Legal"));
+    let mut section = Section::new("legal", &gettext("Legal"), "text-x-generic-symbolic");
     let title = gettext("Oxilift license");
     let license = gettext("GNU GPL version 3 or later");
     let open = button(&gettext("View license"));
