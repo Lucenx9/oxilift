@@ -536,7 +536,7 @@ impl ImportPage {
         self.track_next(&skip, gettext("Skip to next file"), gettext("Close"));
     }
 
-    /// Escape cancels the file under review.
+    /// Escape cancels the file under review, unless it's typing in a field.
     fn install_shortcuts(&self) {
         let keys = gtk::EventControllerKey::new();
         let weak = self.weak.clone();
@@ -544,6 +544,9 @@ impl ImportPage {
             let Some(page) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
+            if crate::widgets::typing(&page.root) {
+                return glib::Propagation::Proceed;
+            }
             if key == gdk::Key::Escape && page.step.get() == 3 {
                 page.cancel();
                 return glib::Propagation::Stop;

@@ -14,8 +14,6 @@ pub(super) fn pane() -> (gtk::Box, gtk::Box) {
     pane.add_css_class("ox-history");
     pane.set_size_request(292, -1);
     pane.set_hexpand(false);
-    // Stacked under the lists (compact), History takes only what it needs.
-    pane.set_vexpand(false);
     let title = label(&gettext("History"), &["ox-section-title"]);
     title.set_margin_bottom(10);
     pane.append(&title);
@@ -28,6 +26,30 @@ pub(super) fn pane() -> (gtk::Box, gtk::Box) {
     scroller.set_child(Some(&list));
     pane.append(&scroller);
     (pane, list)
+}
+
+/// Compact: History moves under the lists, into their scroller, so the
+/// lists keep the height and there is one scrollbar. Wide: back to the side.
+pub(super) fn stack(pane: &gtk::Box, side_by_side: &gtk::Box, lists: &gtk::Box, stacked: bool) {
+    let (from, to) = if stacked {
+        (side_by_side, lists)
+    } else {
+        (lists, side_by_side)
+    };
+    from.remove(pane);
+    to.append(pane);
+    if let Some(scroller) = pane.last_child().and_downcast::<gtk::ScrolledWindow>() {
+        scroller.set_vscrollbar_policy(if stacked {
+            gtk::PolicyType::Never
+        } else {
+            gtk::PolicyType::Automatic
+        });
+    }
+    if stacked {
+        pane.add_css_class("stacked");
+    } else {
+        pane.remove_css_class("stacked");
+    }
 }
 
 /// `name_of` maps an app id to its current name (the history stores ids).
@@ -75,7 +97,7 @@ fn item(h: &HistoryEntry, name: &str, now: u64) -> gtk::Widget {
     if h.delta && h.bytes_downloaded > 0 {
         change.push_str(&fill(
             " · delta {}",
-            &[&widgets::human_size(h.bytes_downloaded)],
+            &[&widgets::human_size(h.bytes_downloaded).replace(' ', "\u{a0}")],
         ));
     }
     text.append(&widgets::wrapped(&change, &["ox-mono-small", "ox-muted"]));

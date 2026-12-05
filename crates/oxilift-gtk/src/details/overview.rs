@@ -10,7 +10,7 @@ use oxilift_core::updates::{self, Source, Support, Tag};
 use super::parts::{caption, kv_grid, mono, panel, pref_row, small_button, status_line, Ctx};
 use super::{launch, DetailsAction};
 use crate::cards::handler_title;
-use crate::i18n::{fill, gettext};
+use crate::i18n::{fill, gettext, pgettext};
 use crate::widgets::{hbox, label, vbox, wrapped};
 
 pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
@@ -234,7 +234,7 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
             (gettext("URL"), mono(url)),
         ],
         Support::Unavailable => vec![(gettext("Provider"), text(&gettext("In-app updater")))],
-        Support::Unknown => vec![(gettext("Provider"), text(&gettext("Unknown")))],
+        Support::Unknown => vec![(gettext("Provider"), text(&pgettext("provider", "Unknown")))],
     }
 }
 
@@ -295,12 +295,7 @@ pub(crate) fn source_dialog(
     embedded: Option<&str>,
     on_save: impl Fn(Option<String>) + 'static,
 ) {
-    // Empty means "the one inside the AppImage", which only some have.
-    let body = if embedded.is_some() {
-        gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the AppImage.")
-    } else {
-        gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync.")
-    };
+    let body = source_dialog_body(current, embedded);
     let dialog = adw::AlertDialog::new(Some(&gettext("Update source")), Some(&body));
     dialog.add_css_class("ox-dialog");
     dialog.add_response("cancel", &gettext("Cancel"));
@@ -318,7 +313,13 @@ pub(crate) fn source_dialog(
     error.set_xalign(0.0);
     error.set_visible(false);
     error.set_accessible_role(gtk::AccessibleRole::Alert);
-    validate_source(&dialog, &entry, &error, embedded.is_some());
+    // Empty falls back to the embedded source, or removes a custom one.
+    validate_source(
+        &dialog,
+        &entry,
+        &error,
+        embedded.is_some() || current.is_some(),
+    );
     let body = vbox(6);
     body.append(&entry);
     body.append(&error);
@@ -332,6 +333,16 @@ pub(crate) fn source_dialog(
         on_save((!text.is_empty()).then_some(text));
     });
     dialog.present(Some(parent));
+}
+
+/// What leaving the field empty does: use the embedded source, remove the
+/// custom one, or nothing (then it isn't mentioned).
+fn source_dialog_body(current: Option<&str>, embedded: Option<&str>) -> String {
+    match (embedded, current) {
+        (Some(_), _) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the AppImage."),
+        (None, Some(_)) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to remove this source."),
+        (None, None) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync."),
+    }
 }
 
 /// Save stays off while the text isn't a known source, or is empty when

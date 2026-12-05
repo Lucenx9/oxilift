@@ -81,12 +81,12 @@ pub fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
         .map(|l| {
             let (key, value) = l
                 .split_once('=')
-                .ok_or_else(|| format!("“{l}” is not KEY=value"))?;
+                .ok_or_else(|| fill("“{}” is not KEY=value", &[l]))?;
             let key = key.trim();
             if valid_key(key) {
                 Ok((key.to_owned(), value.to_owned()))
             } else {
-                Err(format!("“{key}” is not a valid variable name"))
+                Err(fill("“{}” is not a valid variable name", &[key]))
             }
         })
         .collect()

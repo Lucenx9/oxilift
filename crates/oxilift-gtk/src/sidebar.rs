@@ -558,15 +558,19 @@ fn build_footer(on_action: &OnAction) -> (gtk::Box, gtk::Label, (gtk::Box, gtk::
     let storage_label = label("", &["ox-mono-small", "ox-muted"]);
     storage_row.append(&storage_title);
     storage_row.append(&storage_label);
-    footer.append(&storage_row);
     let (trough, storage_bar) = storage_meter();
-    footer.append(&trough);
+    for w in [&storage_row, &trough] {
+        w.set_margin_start(16);
+        w.set_margin_end(16);
+        footer.append(w);
+    }
 
     let settings = gtk::ListBox::new();
     settings.add_css_class("ox-nav");
     settings.set_selection_mode(gtk::SelectionMode::None);
-    settings.set_margin_start(-10);
-    settings.set_margin_end(-10);
+    // The footer has no side padding: a negative margin here made GTK warn.
+    settings.set_margin_start(6);
+    settings.set_margin_end(6);
     settings.append(&nav_row(
         "emblem-system-symbolic",
         &gettext("Settings"),

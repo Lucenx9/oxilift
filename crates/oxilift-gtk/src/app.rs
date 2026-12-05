@@ -7,6 +7,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 
 use crate::backend::Backend;
+use crate::i18n::gettext;
 use crate::theme::Styler;
 use crate::update_center::UpdateCenter;
 use crate::window::Ui;
@@ -79,9 +80,11 @@ fn window(app: &adw::Application, slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>)
         Ok(loaded) => loaded,
         Err(e) => {
             tracing::error!("{e:#}");
-            let dialog =
-                adw::AlertDialog::new(Some("Oxilift can’t start"), Some(&format!("{e:#}")));
-            dialog.add_response("close", "Close");
+            let dialog = adw::AlertDialog::new(
+                Some(&gettext("Oxilift can’t start")),
+                Some(&format!("{e:#}")),
+            );
+            dialog.add_response("close", &gettext("Close"));
             let win = adw::ApplicationWindow::new(app);
             dialog.connect_response(Some("close"), {
                 let window = win.downgrade();

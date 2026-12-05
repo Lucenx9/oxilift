@@ -72,16 +72,11 @@ impl UpdatesPage {
         // Large text or a narrow window: the header keeps its buttons on screen.
         narrow.add_setter(&check_text, "visible", Some(&false.to_value()));
         narrow.add_setter(&checked, "visible", Some(&false.to_value()));
-        narrow.add_setter(
-            &body,
-            "orientation",
-            Some(&gtk::Orientation::Vertical.to_value()),
-        );
         {
-            let pane = history_pane.clone();
-            narrow.connect_apply(move |_| pane.add_css_class("stacked"));
-            let pane = history_pane.clone();
-            narrow.connect_unapply(move |_| pane.remove_css_class("stacked"));
+            let (pane, b, l) = (history_pane.clone(), body.clone(), left.clone());
+            narrow.connect_apply(move |_| history::stack(&pane, &b, &l, true));
+            let (pane, b, l) = (history_pane.clone(), body.clone(), left.clone());
+            narrow.connect_unapply(move |_| history::stack(&pane, &b, &l, false));
         }
         adaptive.set_child(Some(&body));
         adaptive.add_breakpoint(narrow);
@@ -314,6 +309,8 @@ fn header() -> (
     content.append(&label("0", &["ox-count"]));
     all.set_child(Some(&content));
     all.add_css_class("suggested-action");
+    // Same height as Check now and Library's Add AppImage.
+    all.add_css_class("text-button");
     all.set_valign(gtk::Align::Center);
     all.set_visible(false);
     bar.pack_end(&all);

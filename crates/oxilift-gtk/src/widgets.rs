@@ -51,6 +51,15 @@ pub fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
+/// Whether keyboard focus in `widget`'s window is in a text field, where
+/// Escape belongs to the field.
+pub fn typing(widget: &impl IsA<gtk::Widget>) -> bool {
+    widget
+        .root()
+        .and_then(|r| r.focus())
+        .is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>())
+}
+
 pub fn hbox(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Horizontal, spacing)
 }

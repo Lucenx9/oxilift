@@ -6,7 +6,7 @@ use oxilift_core::library::KeptVersion;
 
 use super::parts::{caption, panel, small_button, Ctx};
 use super::{short_date, DetailsAction};
-use crate::i18n::{fill, gettext, plural};
+use crate::i18n::{fill, gettext, pgettext, plural};
 use crate::widgets::{self, hbox, label};
 
 pub(super) fn versions(ctx: &Ctx) -> gtk::Widget {
@@ -28,7 +28,7 @@ pub(super) fn versions(ctx: &Ctx) -> gtk::Widget {
         install.connect_clicked(move |_| emit(DetailsAction::Update(id.clone())));
         body.append(&row(
             next,
-            &gettext("Available"),
+            &pgettext("version", "Available"),
             &install.upcast(),
             "available",
         ));

@@ -117,6 +117,8 @@ fn compact_search_bar(search: &gtk::SearchEntry) -> (gtk::SearchBar, gtk::Search
 fn compact_sort_button() -> gtk::MenuButton {
     let sort_icon = gtk::MenuButton::new();
     sort_icon.set_icon_name("view-sort-descending-symbolic");
+    // Muted like the search and refresh icons beside it.
+    sort_icon.add_css_class("ox-icon");
     sort_icon.set_menu_model(Some(&sort_menu()));
     sort_icon.set_valign(gtk::Align::Center);
     sort_icon.set_tooltip_text(Some(&gettext("Sort")));
@@ -169,6 +171,10 @@ pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
     }
     bar.append(&segmented);
 
+    // Keeps Sort and the view toggle at the end even when compact hides Sort.
+    let spacer = hbox(0);
+    spacer.set_hexpand(true);
+    bar.append(&spacer);
     let sort_button = sort_button();
     bar.append(&sort_button);
 
@@ -231,8 +237,6 @@ fn sort_button() -> gtk::MenuButton {
     let button = gtk::MenuButton::new();
     button.add_css_class("ox-sort");
     button.set_valign(gtk::Align::Center);
-    button.set_hexpand(true);
-    button.set_halign(gtk::Align::End);
     button.set_label(&fill("Sort: {}", &[&Sort::RecentlyUsed.title()]));
     button.set_menu_model(Some(&sort_menu()));
     button

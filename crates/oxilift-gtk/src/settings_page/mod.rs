@@ -143,6 +143,7 @@ impl SettingsPage {
         let root = hbox(0);
         root.append(&sidebar);
         root.append(&main);
+        install_shortcuts(&root, &emit);
         let page = Rc::new(Self {
             root,
             sidebar,
@@ -269,6 +270,24 @@ impl SettingsPage {
             self.scroll_to(s);
         }
     }
+}
+
+/// Escape (outside a text field) and Alt+Left leave Settings, as in
+/// Details. In the search field Escape goes through `stop-search`.
+fn install_shortcuts(root: &gtk::Box, emit: &Emit) {
+    let keys = gtk::EventControllerKey::new();
+    let e = emit.clone();
+    keys.connect_key_pressed(move |keys, key, _, state| {
+        let typing = keys.widget().is_some_and(|w| widgets::typing(&w));
+        let back = (key == gtk::gdk::Key::Escape && !typing)
+            || (key == gtk::gdk::Key::Left && state.contains(gtk::gdk::ModifierType::ALT_MASK));
+        if back {
+            e(SettingsAction::Back);
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    root.add_controller(keys);
 }
 
 /// Back link, section list, and the version at the bottom.

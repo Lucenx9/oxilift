@@ -367,11 +367,7 @@ fn install_shortcuts(root: &adw::ToolbarView, emit: &Emit) {
     let keys = gtk::EventControllerKey::new();
     let e = emit.clone();
     keys.connect_key_pressed(move |keys, key, _, state| {
-        let typing = keys
-            .widget()
-            .and_then(|w| w.root())
-            .and_then(|r| r.focus())
-            .is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>());
+        let typing = keys.widget().is_some_and(|w| crate::widgets::typing(&w));
         let back = (key == gdk::Key::Escape && !typing)
             || (key == gdk::Key::Left && state.contains(gdk::ModifierType::ALT_MASK));
         if back {
