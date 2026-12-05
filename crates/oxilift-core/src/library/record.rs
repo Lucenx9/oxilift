@@ -74,7 +74,10 @@ pub struct KeptVersion {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppRecord {
+    /// Stable library key for files, settings, and update jobs.
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) package: Option<PackageIdentity>,
     pub name: String,
     pub version: Option<String>,
     pub summary: Option<String>,
@@ -101,10 +104,25 @@ pub struct AppRecord {
     pub(super) removal_started_without_image: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct PackageIdentity {
+    pub id: String,
+    pub declared_id: Option<String>,
+}
+
 impl AppRecord {
-    pub(crate) fn from_info(info: &AppImageInfo, path: PathBuf, settings: AppSettings) -> Self {
+    pub(crate) fn from_info(
+        id: &str,
+        info: &AppImageInfo,
+        path: PathBuf,
+        settings: AppSettings,
+    ) -> Self {
         Self {
-            id: info.app_id.clone(),
+            id: id.to_owned(),
+            package: Some(PackageIdentity {
+                id: info.app_id.clone(),
+                declared_id: info.declared_id.clone(),
+            }),
             name: info.name.clone(),
             version: info.version.clone(),
             summary: info.summary.clone(),

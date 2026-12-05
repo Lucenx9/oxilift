@@ -5,6 +5,7 @@
 //! Each mutating method saves the library and re-applies desktop integration
 //! before returning, so callers never have to sequence those steps.
 
+mod identity;
 mod install;
 mod record;
 mod removal;
@@ -38,6 +39,8 @@ pub enum LibraryError {
     Running(String),
     #[error("no kept version {version} of {id}")]
     NoSuchVersion { id: String, version: String },
+    #[error("package identity conflicts with {0}; review the import to keep both or replace it")]
+    Ambiguous(String),
     #[error("{0} changed since it was reviewed; review it again")]
     Changed(String),
     #[error(transparent)]
@@ -213,8 +216,8 @@ impl Library {
             return Err(LibraryError::Changed(kept.path.display().to_string()));
         }
         // Same bytes, but an ID taken from the filename now includes the hash prefix.
-        if info.app_id != app.id {
-            info.app_id.clone_from(&app.id);
+        if info.app_id != app.package_id() && info.desktop_entry.is_none() {
+            info.app_id = app.package_id().to_owned();
             info.name.clone_from(&app.name);
         }
         let opts = InstallOptions {
@@ -226,7 +229,15 @@ impl Library {
             settings: None,
             keep_versions: keep_versions.max(1),
         };
-        self.install(&info, &opts).map(|_| ())
+        self.install_as(
+            &info,
+            &opts,
+            install::InstallTarget {
+                id,
+                keep_previous_path: false,
+            },
+        )
+        .map(|_| ())
     }
 
     pub fn mark_launched(&mut self, id: &str) -> Result<()> {
@@ -261,7 +272,7 @@ impl Library {
         if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
             return Err(LibraryError::Changed(app.name.clone()));
         }
-        if plan.overlaps_installed_images(&self.apps) {
+        if plan.overlaps_library_data(&self.paths, &self.apps) {
             return Err(LibraryError::Changed(app.name.clone()));
         }
         let owns_image = removal::verify_current_image(app, true)?;

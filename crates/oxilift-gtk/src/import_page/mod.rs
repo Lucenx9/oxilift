@@ -192,6 +192,9 @@ impl ImportPage {
         let inspected = self.backend.inspect(path.to_path_buf()).await.ok()?;
         let info = &inspected.info;
         let existing = inspected.existing.as_ref();
+        if inspected.ambiguous {
+            return None;
+        }
         if checks::blocking(&checks::checks(info, &inspected.host)) || inspected.is_installed_copy()
         {
             return None;
@@ -218,7 +221,8 @@ impl ImportPage {
         };
         let review = Review {
             sha256: info.sha256.clone(),
-            installed: existing.map(Seen::of),
+            installed: existing.map(|app| Seen::for_import(app, info, inspected.ambiguous)),
+            keep_both: false,
             integration,
             menu_name,
             mode,
@@ -353,13 +357,20 @@ impl ImportPage {
         };
         glib::spawn_future_local(async move {
             match page.backend.inspect(path.clone()).await {
-                Ok(inspected) => page.show_review(path, inspected),
+                Ok(inspected) => page.show_review(path, inspected).await,
                 Err(e) => page.show_error(&path, &e),
             }
         });
     }
 
-    fn show_review(&self, path: PathBuf, inspected: Inspected) {
+    async fn show_review(&self, path: PathBuf, inspected: Inspected) {
+        let Some(keep_both) = review::choose_conflict(&self.root, &inspected).await else {
+            return self.cancel();
+        };
+        let installed = inspected
+            .existing
+            .as_ref()
+            .map(|app| Seen::for_import(app, &inspected.info, inspected.ambiguous));
         let weak = self.weak.clone();
         let call = move |f: fn(&Self)| {
             let weak = weak.clone();
@@ -372,12 +383,12 @@ impl ImportPage {
         let weak = self.weak.clone();
         let p = path.clone();
         let sha256 = inspected.info.sha256.clone();
-        let installed = inspected.existing.as_ref().map(Seen::of);
         let handlers = review::Handlers {
             install: Rc::new(move |choice: review::Reviewed| {
                 let review = Review {
                     sha256: sha256.clone(),
                     installed: installed.clone(),
+                    keep_both,
                     integration: choice.integration,
                     menu_name: choice.menu_name,
                     mode: choice.mode,
@@ -396,6 +407,7 @@ impl ImportPage {
         let subject = review::Subject {
             path: &path,
             inspected: &inspected,
+            keep_both,
         };
         let view = review::view(&self.backend, &subject, &handlers);
         self.set_content(&view.widget);

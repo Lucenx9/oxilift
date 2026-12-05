@@ -11,6 +11,7 @@ use crate::testing::Fixture;
 
 mod delta;
 mod discovery;
+mod identity;
 mod server;
 mod staged;
 

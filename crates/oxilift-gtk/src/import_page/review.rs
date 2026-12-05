@@ -29,6 +29,7 @@ pub(super) struct Reviewed {
 pub(super) struct Subject<'a> {
     pub path: &'a Path,
     pub inspected: &'a Inspected,
+    pub keep_both: bool,
 }
 
 /// Ways out of the review step.
@@ -62,12 +63,43 @@ impl View {
     }
 }
 
+/// Returns whether to keep both apps, or None when the user cancels this import.
+pub(super) async fn choose_conflict(
+    parent: &impl IsA<gtk::Widget>,
+    inspected: &Inspected,
+) -> Option<bool> {
+    let Some(installed) = inspected.existing.as_ref().filter(|_| inspected.ambiguous) else {
+        return Some(false);
+    };
+    let dialog = adw::AlertDialog::new(
+        Some(&gettext("Keep both applications?")),
+        Some(&fill("{} uses the same identifier as the installed app {}. You can install it separately or replace the installed app.", &[&inspected.info.name, &installed.name])),
+    );
+    dialog.add_response("cancel", &gettext("Cancel"));
+    dialog.add_response("replace", &gettext("Replace installed app"));
+    dialog.add_response("keep", &gettext("Keep both"));
+    dialog.set_default_response(Some("keep"));
+    dialog.set_close_response("cancel");
+    dialog.set_response_appearance("keep", adw::ResponseAppearance::Suggested);
+    dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+    match dialog.choose_future(Some(parent)).await.as_str() {
+        "keep" => Some(true),
+        "replace" => Some(false),
+        _ => None,
+    }
+}
+
 /// Two columns of review cards over a footer with the actions.
 pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) -> View {
     let info = &subject.inspected.info;
-    let existing = subject.inspected.existing.as_ref();
+    let existing = subject
+        .inspected
+        .existing
+        .as_ref()
+        .filter(|_| !subject.keep_both);
+    let replacing = existing.is_some() && subject.inspected.existing_file_present;
     let checks = checks::checks(info, &subject.inspected.host);
-    let same_file = subject.inspected.is_installed_copy();
+    let same_file = replacing && subject.inspected.is_installed_copy();
 
     let left = vbox(14);
     left.append(&file_card(info, subject.inspected.icon.clone(), handlers));
@@ -81,7 +113,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     let location = Rc::new(Location::new(backend, subject.path, handlers));
     right.append(&location.card);
 
-    let primary = gtk::Button::with_label(&if subject.inspected.existing_file_present {
+    let primary = gtk::Button::with_label(&if replacing {
         gettext("Install update")
     } else {
         gettext("Install")
