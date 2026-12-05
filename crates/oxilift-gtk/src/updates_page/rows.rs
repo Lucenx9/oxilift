@@ -309,15 +309,27 @@ fn wrapped(text: &str) -> gtk::Label {
     l
 }
 
-pub(super) fn check_failed(entry: &Entry, error: &str) -> gtk::Widget {
-    let row = row_box();
-    let sub = label(error, &["ox-label", "ox-error-text"]);
-    sub.set_wrap(true);
-    sub.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    sub.set_lines(2);
-    sub.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    sub.set_tooltip_text(Some(error));
-    row.append(&lead(entry, &sub.upcast()));
+pub(super) fn check_failed(apps: &[&Entry], reason: &str, emit: &Emit) -> gtk::Widget {
+    let row = hbox(12);
+    row.add_css_class("ox-update-row");
+    let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+    icon.add_css_class("ox-warn");
+    icon.set_valign(gtk::Align::Start);
+    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    row.append(&icon);
+    let text = vbox(3);
+    text.set_hexpand(true);
+    let names = apps
+        .iter()
+        .map(|app| app.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    text.append(&widgets::wrapped(&names, &["ox-row-title"]));
+    text.append(&wrapped(reason));
+    row.append(&text);
+    if let [entry] = apps {
+        row.append(&source_button(entry, emit, &gettext("Change source…")));
+    }
     row.upcast()
 }
 
@@ -367,12 +379,7 @@ pub(super) fn unknown(
             });
             b
         }
-        None => {
-            let b = gtk::Button::with_label(&gettext("Set source…"));
-            let (emit, entry) = (page.emit.clone(), entry.clone());
-            b.connect_clicked(move |_| emit(UpdatesAction::EditSource(Box::new(entry.clone()))));
-            b
-        }
+        None => source_button(entry, &page.emit, &gettext("Set source…")),
     };
     button.add_css_class("ox-small");
     row.append(&row_heading(
@@ -381,6 +388,13 @@ pub(super) fn unknown(
         &page.adaptive,
     ));
     row.upcast()
+}
+
+fn source_button(entry: &Entry, emit: &Emit, title: &str) -> gtk::Button {
+    let b = crate::cards::small_button(title);
+    let (emit, entry) = (emit.clone(), entry.clone());
+    b.connect_clicked(move |_| emit(UpdatesAction::EditSource(Box::new(entry.clone()))));
+    b
 }
 
 #[cfg(test)]

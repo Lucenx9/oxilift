@@ -2,7 +2,7 @@
 //! state, apps that aren't checked automatically, and the history.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -38,7 +38,7 @@ pub struct UpdatesPage {
     available: Section,
     failed: Section,
     manual: Section,
-    history: gtk::Box,
+    history: history::Pane,
     rows: RefCell<HashMap<String, rows::Live>>,
     entries: RefCell<Vec<Entry>>,
     center: Rc<UpdateCenter>,
@@ -58,7 +58,7 @@ impl UpdatesPage {
         let available = section(&gettext("Available"));
         let failed = section(&gettext("Couldn’t check"));
         let manual = section(&gettext("Not checked automatically"));
-        let left = vbox(22);
+        let left = vbox(18);
         left.add_css_class("ox-updates-main");
         left.append(&available.root);
         left.append(&failed.root);
@@ -68,10 +68,9 @@ impl UpdatesPage {
         scroller.set_hexpand(true);
         scroller.set_vexpand(true);
         scroller.set_child(Some(&left));
-        let (history_pane, history) = history::pane();
         let body = hbox(0);
         body.append(&scroller);
-        body.append(&history_pane);
+        let history = history::Pane::new(&body, &left);
         let adaptive = adw::BreakpointBin::new();
         adaptive.set_size_request(460, 120);
         let narrow = widgets::width_breakpoint(800.0, &body.settings());
@@ -83,12 +82,6 @@ impl UpdatesPage {
             "css-classes",
             Some(&gtk::glib::StrV::from(["ox-outline", "ox-check-compact"]).to_value()),
         );
-        {
-            let (pane, b, l) = (history_pane.clone(), body.clone(), left.clone());
-            narrow.connect_apply(move |_| history::stack(&pane, &b, &l, true));
-            let (pane, b, l) = (history_pane.clone(), body.clone(), left.clone());
-            narrow.connect_unapply(move |_| history::stack(&pane, &b, &l, false));
-        }
         adaptive.set_child(Some(&body));
         adaptive.add_breakpoint(narrow);
         let root = adw::ToolbarView::new();
@@ -110,6 +103,12 @@ impl UpdatesPage {
             entries: RefCell::default(),
             center,
             emit,
+        });
+        let weak = Rc::downgrade(&page);
+        page.adaptive.connect_current_breakpoint_notify(move |_| {
+            if let Some(page) = weak.upgrade() {
+                page.render_history();
+            }
         });
         page.connect_header();
         page.render();
@@ -163,7 +162,11 @@ impl UpdatesPage {
     }
 
     fn render_history(&self) {
-        history::show(&self.history, &self.center.history(), |id| self.name_of(id));
+        self.history.show(
+            &self.center.history(),
+            self.adaptive.current_breakpoint().is_some(),
+            |id| self.name_of(id),
+        );
     }
 
     /// Redraws the "N min ago" texts. History rows hold no focusable
@@ -262,14 +265,19 @@ impl UpdatesPage {
     fn render_failed(&self) {
         clear(&self.failed.list);
         let state = self.center.state();
-        let mut n = 0;
-        for (id, error) in &state.failures {
-            if let Some(entry) = self.entry(id) {
-                self.failed
-                    .list
-                    .append(&rows::check_failed(&entry, &error.text()));
-                n += 1;
+        let mut causes: BTreeMap<String, Vec<&Entry>> = BTreeMap::new();
+        let entries = self.entries.borrow();
+        for entry in entries.iter() {
+            if let Some(error) = entry.id().and_then(|id| state.failures.get(id)) {
+                causes.entry(error.text()).or_default().push(entry);
             }
+        }
+        let n = causes.values().map(Vec::len).sum();
+        for (reason, mut apps) in causes {
+            apps.sort_by_key(|app| &app.name);
+            self.failed
+                .list
+                .append(&rows::check_failed(&apps, &reason, &self.emit));
         }
         self.failed.meta.set_text(&plural("{n} app", "{n} apps", n));
         self.failed.root.set_visible(n > 0);
@@ -370,7 +378,10 @@ fn header() -> (adw::HeaderBar, gtk::Label, CheckButton, gtk::Button) {
     let caption = ellipsized(&gettext("Update all"), &[]);
     caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
     content.append(&caption);
-    content.append(&label("0", &["ox-count"]));
+    let count = label("0", &["ox-count"]);
+    count.set_xalign(0.5);
+    count.set_valign(gtk::Align::Center);
+    content.append(&count);
     all.set_child(Some(&content));
     all.add_css_class("suggested-action");
     // Same height as Check now and Library's Add AppImage.

@@ -161,7 +161,7 @@ fn column(
         }
         item.set_child(child.as_ref());
     });
-    let col = gtk::ColumnViewColumn::new(Some(&title.to_uppercase()), Some(factory));
+    let col = gtk::ColumnViewColumn::new(Some(title), Some(factory));
     match width {
         Some(w) => col.set_fixed_width(w),
         None => col.set_expand(true),
@@ -220,9 +220,8 @@ fn build_column_view(
         launch_button(e, &launch_emit).upcast()
     });
     let inspect_emit = emit.clone();
-    let inspect = column("", Some(34), move |e| {
-        inspect_button(e, &inspect_emit).upcast()
-    });
+    let inspect = column("", None, move |e| inspect_button(e, &inspect_emit).upcast());
+    inspect.set_expand(false);
     for c in [
         &name, &version, &size, &source, &status, &last, &launch, &inspect,
     ] {
@@ -242,7 +241,7 @@ fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> g
     row.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 28));
     let text = vbox(0);
     text.set_valign(gtk::Align::Center);
-    text.append(&ellipsized(&entry.name, &["ox-label"]));
+    text.append(&ellipsized(&entry.name, &["ox-app-name"]));
     let secondary = hbox(8);
     if let Some(version) = &entry.version {
         let inline = ellipsized(version, &["ox-mono-small", "ox-muted"]);
@@ -254,10 +253,15 @@ fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> g
             .build();
         secondary.append(&inline);
     }
-    let path = ellipsized(
-        &crate::paths_display(&entry.path),
-        &["ox-mono-small", "ox-subtle"],
-    );
+    let full_path = crate::paths_display(&entry.path);
+    let filename = entry
+        .path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&full_path);
+    let path = ellipsized(filename, &["ox-mono-small", "ox-subtle"]);
+    path.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    path.set_tooltip_text(Some(&full_path));
     secondary.append(&path);
     text.append(&secondary);
     row.append(&text);
@@ -286,7 +290,12 @@ fn inspect_button(e: &Entry, emit: &Emit) -> gtk::Button {
         details.set_widget_name(DETAILS);
         details
     } else {
-        let adopt = icon_button("list-add-symbolic", &fill("Adopt {}", &[&e.name]));
+        let adopt = gtk::Button::with_label(&gettext("Adopt"));
+        adopt.add_css_class("ox-small");
+        adopt.set_valign(gtk::Align::Center);
+        let description = fill("Adopt {}", &[&e.name]);
+        adopt.set_tooltip_text(Some(&description));
+        adopt.update_property(&[gtk::accessible::Property::Label(&description)]);
         let path = e.path.clone();
         adopt.connect_clicked(move |_| emit(Action::Adopt(vec![path.clone()])));
         adopt.set_widget_name(ADOPT);
@@ -367,7 +376,7 @@ fn grid_card(e: &Entry, emit: Emit) -> gtk::Widget {
     card.append(&top);
     let text = vbox(2);
     text.add_css_class("ox-card-text");
-    text.append(&ellipsized(&e.name, &["ox-label"]));
+    text.append(&ellipsized(&e.name, &["ox-app-name"]));
     let meta = format!(
         "{} · {}",
         e.version.as_deref().unwrap_or("—"),

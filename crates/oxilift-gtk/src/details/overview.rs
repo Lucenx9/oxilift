@@ -260,13 +260,13 @@ fn verification(ctx: &Ctx) -> gtk::Widget {
     let required = ctx.backend.config.borrow().updates.require_checksum;
     b.append(&if required {
         status_line(
-            "dialog-information-symbolic",
+            "security-medium-symbolic",
             &gettext("SHA-256 required"),
             "ox-muted",
         )
     } else {
         status_line(
-            "dialog-information-symbolic",
+            "security-medium-symbolic",
             &gettext("SHA-256 when published"),
             "ox-subtle",
         )

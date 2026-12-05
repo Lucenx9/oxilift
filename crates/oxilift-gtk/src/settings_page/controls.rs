@@ -140,53 +140,22 @@ pub(super) fn stepper(
     b
 }
 
-/// A button that can be one of a group (toggle or radio).
-trait Choice: Clone + 'static {
-    fn join(&self, first: &Self);
-    fn set(&self, active: bool);
-    fn on_toggled(&self, f: impl Fn(bool) + 'static);
-}
-
-impl Choice for gtk::ToggleButton {
-    fn join(&self, first: &Self) {
-        self.set_group(Some(first));
-    }
-    fn set(&self, active: bool) {
-        self.set_active(active);
-    }
-    fn on_toggled(&self, f: impl Fn(bool) + 'static) {
-        self.connect_toggled(move |b| f(b.is_active()));
-    }
-}
-
-impl Choice for gtk::CheckButton {
-    fn join(&self, first: &Self) {
-        self.set_group(Some(first));
-    }
-    fn set(&self, active: bool) {
-        self.set_active(active);
-    }
-    fn on_toggled(&self, f: impl Fn(bool) + 'static) {
-        self.connect_toggled(move |b| f(b.is_active()));
-    }
-}
-
 /// Groups the buttons so one is active (the one for `current`) and calls
 /// `on` with the value picked.
-fn exclusive<T: Copy + PartialEq + 'static, B: Choice>(
-    items: &[(T, B)],
+fn exclusive<T: Copy + PartialEq + 'static>(
+    items: &[(T, gtk::ToggleButton)],
     current: T,
     on: impl Fn(T) + 'static,
 ) {
     let on = std::rc::Rc::new(on);
     for (i, (value, b)) in items.iter().enumerate() {
         if let Some((_, first)) = items.first().filter(|_| i > 0) {
-            b.join(first);
+            b.set_group(Some(first));
         }
-        b.set(*value == current);
+        b.set_active(*value == current);
         let (on, value) = (on.clone(), *value);
-        b.on_toggled(move |active| {
-            if active {
+        b.connect_toggled(move |button| {
+            if button.is_active() {
                 on(value);
             }
         });
@@ -212,7 +181,7 @@ pub(super) fn segmented<T: Copy + PartialEq + 'static>(
     b
 }
 
-/// Theme cards: a preview swatch over a radio button each.
+/// Mutually exclusive theme previews.
 pub(super) fn theme_cards<T: Copy + PartialEq + 'static>(
     options: Vec<(T, String, &'static str)>,
     current: T,
@@ -224,60 +193,54 @@ pub(super) fn theme_cards<T: Copy + PartialEq + 'static>(
     ))]);
     let mut items = Vec::new();
     for (value, text, class) in options {
-        let (card, radio) = theme_card(&text, class);
+        let card = theme_card(&text, class);
         b.append(&card);
-        items.push((value, radio));
+        items.push((value, card));
     }
     exclusive(&items, current, on);
     b
 }
 
-/// One theme card. The card is marked `selected` with its radio, and
-/// clicking the swatch picks it too.
-fn theme_card(text: &str, class: &str) -> (gtk::Box, gtk::CheckButton) {
+fn theme_card(text: &str, class: &str) -> gtk::ToggleButton {
+    let choice = gtk::ToggleButton::new();
+    choice.add_css_class("flat");
+    choice.add_css_class("ox-theme-card");
     let card = vbox(5);
-    card.add_css_class("ox-theme-card");
-    let swatch = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let swatch = hbox(0);
     swatch.add_css_class("ox-theme-swatch");
     swatch.add_css_class(class);
-    swatch.set_size_request(56, 38);
-    swatch.set_halign(gtk::Align::Center);
-    let radio = gtk::CheckButton::with_label(text);
-    let c = card.downgrade();
-    radio.connect_active_notify(move |r| {
-        if let Some(card) = c.upgrade() {
-            card.set_css_classes(&if r.is_active() {
-                vec!["ox-theme-card", "selected"]
-            } else {
-                vec!["ox-theme-card"]
-            });
-        }
-    });
-    let click = gtk::GestureClick::new();
-    let r = radio.downgrade();
-    click.connect_released(move |_, _, _, _| {
-        if let Some(r) = r.upgrade() {
-            r.set_active(true);
-        }
-    });
-    swatch.add_controller(click);
+    swatch.set_size_request(48, 30);
+    let sidebar = vbox(0);
+    sidebar.add_css_class("mini-sidebar");
+    swatch.append(&sidebar);
     card.append(&swatch);
-    card.append(&radio);
-    (card, radio)
+    let caption = label(text, &[]);
+    caption.set_xalign(0.5);
+    card.append(&caption);
+    choice.set_child(Some(&card));
+    choice.update_property(&[gtk::accessible::Property::Label(text)]);
+    choice
 }
 
-/// Round swatches, one pressed (Copper / System accent).
+/// Named accent choices with a color sample.
 pub(super) fn swatches<T: Copy + PartialEq + 'static>(
     options: Vec<(T, String, &'static str)>,
     current: T,
     on: impl Fn(T) + 'static,
 ) -> gtk::Box {
-    let b = hbox(12);
+    let b = hbox(2);
+    b.add_css_class("ox-segmented");
     let mut items = Vec::new();
     for (value, name, class) in options {
         let t = gtk::ToggleButton::new();
-        t.add_css_class("ox-swatch");
-        t.add_css_class(class);
+        let content = hbox(5);
+        let dot = hbox(0);
+        dot.add_css_class("ox-swatch");
+        dot.add_css_class(class);
+        dot.set_valign(gtk::Align::Center);
+        content.append(&dot);
+        content.append(&label(&name, &[]));
+        t.set_child(Some(&content));
         t.set_tooltip_text(Some(&name));
         t.update_property(&[gtk::accessible::Property::Label(&name)]);
         b.append(&t);

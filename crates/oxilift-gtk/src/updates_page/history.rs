@@ -8,34 +8,70 @@ use crate::widgets::{self, ellipsized, hbox, label, vbox};
 
 const SHOWN: usize = 50;
 
-/// The pane and the list inside it.
-pub(super) fn pane() -> (gtk::Box, gtk::Box) {
-    let pane = vbox(0);
-    pane.add_css_class("ox-history");
-    pane.set_size_request(292, -1);
-    pane.set_hexpand(false);
-    let title = label(&gettext("History"), &["ox-section-title"]);
-    title.set_margin_bottom(10);
-    pane.append(&title);
-    let list = vbox(0);
-    let scroller = gtk::ScrolledWindow::new();
-    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-    scroller.set_vexpand(true);
-    scroller.set_propagate_natural_height(true);
-    scroller.set_max_content_height(260);
-    scroller.set_child(Some(&list));
-    pane.append(&scroller);
-    (pane, list)
+pub(super) struct Pane {
+    root: gtk::Box,
+    list: gtk::Box,
+    side: gtk::Box,
+    below: gtk::Box,
+}
+
+impl Pane {
+    pub fn new(side: &gtk::Box, below: &gtk::Box) -> Self {
+        let pane = vbox(0);
+        pane.add_css_class("ox-history");
+        pane.set_size_request(248, -1);
+        pane.set_hexpand(false);
+        let title = label(&gettext("History"), &["ox-section-title"]);
+        title.set_valign(gtk::Align::Start);
+        pane.append(&title);
+        let list = vbox(0);
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+        scroller.set_vexpand(true);
+        scroller.set_hexpand(true);
+        scroller.set_propagate_natural_height(true);
+        scroller.set_max_content_height(260);
+        scroller.set_child(Some(&list));
+        pane.append(&scroller);
+        side.append(&pane);
+        Self {
+            root: pane,
+            list,
+            side: side.clone(),
+            below: below.clone(),
+        }
+    }
+
+    pub fn show(
+        &self,
+        history: &[HistoryEntry],
+        narrow: bool,
+        name_of: impl Fn(&str) -> Option<String>,
+    ) {
+        let stacked = narrow || history.is_empty();
+        if self.root.has_css_class("stacked") != stacked {
+            stack(&self.root, &self.side, &self.below, stacked);
+        }
+        let empty = history.is_empty();
+        self.root.set_orientation(if empty {
+            gtk::Orientation::Horizontal
+        } else {
+            gtk::Orientation::Vertical
+        });
+        self.root.set_spacing(if empty { 12 } else { 8 });
+        show(&self.list, history, name_of);
+    }
 }
 
 /// Compact: History moves under the lists, into their scroller, so the
 /// lists keep the height and there is one scrollbar. Wide: back to the side.
-pub(super) fn stack(pane: &gtk::Box, side_by_side: &gtk::Box, lists: &gtk::Box, stacked: bool) {
+fn stack(pane: &gtk::Box, side_by_side: &gtk::Box, lists: &gtk::Box, stacked: bool) {
     let (from, to) = if stacked {
         (side_by_side, lists)
     } else {
         (lists, side_by_side)
     };
+    pane.set_size_request(if stacked { -1 } else { 248 }, -1);
     from.remove(pane);
     to.append(pane);
     if let Some(scroller) = pane.last_child().and_downcast::<gtk::ScrolledWindow>() {
@@ -53,11 +89,7 @@ pub(super) fn stack(pane: &gtk::Box, side_by_side: &gtk::Box, lists: &gtk::Box, 
 }
 
 /// `name_of` maps an app id to its current name (the history stores ids).
-pub(super) fn show(
-    list: &gtk::Box,
-    history: &[HistoryEntry],
-    name_of: impl Fn(&str) -> Option<String>,
-) {
+fn show(list: &gtk::Box, history: &[HistoryEntry], name_of: impl Fn(&str) -> Option<String>) {
     while let Some(c) = list.first_child() {
         list.remove(&c);
     }

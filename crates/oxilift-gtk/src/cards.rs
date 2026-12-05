@@ -54,10 +54,9 @@ pub fn pref_row(
     }
     text.append(title);
     if let Some(s) = subtitle {
-        text.append(&crate::widgets::ellipsized(
-            s,
-            &["ox-mono-small", "ox-subtle"],
-        ));
+        let path = crate::widgets::ellipsized(s, &["ox-mono-small", "ox-subtle"]);
+        path.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+        text.append(&path);
     }
     row.append(&text);
     control.set_valign(gtk::Align::Center);
@@ -90,6 +89,42 @@ pub fn mono(text: &str) -> gtk::Widget {
     let l = crate::widgets::ellipsized(text, &["ox-mono"]);
     l.set_selectable(true);
     l.upcast()
+}
+
+pub enum CopyValue<'a> {
+    Path(&'a std::path::Path),
+    Sha256(&'a str),
+}
+
+/// Pair a displayed value with the button that copies its full text.
+pub fn copy_value(value: gtk::Widget, content: CopyValue<'_>) -> gtk::Widget {
+    let (full, action, confirmation) = match content {
+        CopyValue::Path(path) => (
+            path.to_string_lossy().into_owned(),
+            gettext("Copy path"),
+            gettext("Path copied"),
+        ),
+        CopyValue::Sha256(hash) => (
+            hash.to_owned(),
+            gettext("Copy SHA-256"),
+            gettext("SHA-256 copied"),
+        ),
+    };
+    let row = hbox(6);
+    value.set_hexpand(true);
+    row.append(&value);
+    let button = crate::widgets::icon_button("edit-copy-symbolic", &action);
+    button.connect_clicked(move |b| {
+        b.clipboard().set_text(&full);
+        if let Some(overlay) = b
+            .ancestor(adw::ToastOverlay::static_type())
+            .and_downcast::<adw::ToastOverlay>()
+        {
+            overlay.add_toast(adw::Toast::new(&confirmation));
+        }
+    });
+    row.append(&button);
+    row.upcast()
 }
 
 /// Small text button (24 px, used inside cards).

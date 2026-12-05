@@ -1944,3 +1944,19 @@ msgstr "Apri il registro"
 #: crates/oxilift-gtk/src/window.rs:732
 msgid "Couldn’t open the update log: {}"
 msgstr "Impossibile aprire il registro degli aggiornamenti: {}"
+
+#: crates/oxilift-gtk/src/import_page/review.rs
+msgid "Copy SHA-256"
+msgstr "Copia SHA-256"
+
+msgid "Copper"
+msgstr "Rame"
+
+msgid "Adopt"
+msgstr "Adotta"
+
+msgid "No update info embedded"
+msgstr "Nessuna informazione di aggiornamento incorporata"
+
+msgid "SHA-256 copied"
+msgstr "SHA-256 copiato"

@@ -1899,3 +1899,19 @@ msgstr ""
 #: crates/oxilift-gtk/src/window.rs:732
 msgid "Couldn’t open the update log: {}"
 msgstr ""
+
+#: crates/oxilift-gtk/src/import_page/review.rs
+msgid "Copy SHA-256"
+msgstr ""
+
+msgid "Copper"
+msgstr ""
+
+msgid "Adopt"
+msgstr ""
+
+msgid "No update info embedded"
+msgstr ""
+
+msgid "SHA-256 copied"
+msgstr ""

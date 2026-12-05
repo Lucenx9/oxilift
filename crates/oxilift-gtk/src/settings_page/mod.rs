@@ -163,6 +163,10 @@ impl SettingsPage {
         let root = hbox(0);
         root.append(&sidebar);
         root.append(&main);
+        search.connect_search_started(|entry| {
+            entry.grab_focus();
+        });
+        search.set_key_capture_widget(Some(&root));
         install_shortcuts(&root, &emit);
         let page = Rc::new(Self {
             root,
@@ -184,8 +188,17 @@ impl SettingsPage {
         self.root.clone().upcast()
     }
 
-    /// On arrival focus goes to search, so typing finds a setting.
     pub fn focus(&self) {
+        if !self.search.text().is_empty() {
+            self.focus_search();
+        } else if self.back.is_visible() {
+            self.back.grab_focus();
+        } else if let Some(row) = self.nav.selected_row() {
+            row.grab_focus();
+        }
+    }
+
+    pub fn focus_search(&self) {
         self.search.grab_focus();
     }
 
@@ -221,6 +234,14 @@ impl SettingsPage {
 
     fn connect(self: &Rc<Self>, search: &gtk::SearchEntry) {
         let weak = Rc::downgrade(self);
+        self.scroller
+            .vadjustment()
+            .connect_value_changed(move |adjustment| {
+                if let Some(page) = weak.upgrade() {
+                    page.select_at_scroll(adjustment);
+                }
+            });
+        let weak = Rc::downgrade(self);
         self.nav.connect_row_activated(move |_, row| {
             let Some(page) = weak.upgrade() else {
                 return;
@@ -233,6 +254,35 @@ impl SettingsPage {
                 page.filter(&e.text());
             }
         });
+    }
+
+    /// Paired sections share a vertical position. Keep the chosen column
+    /// until a different pair reaches the top of the viewport.
+    fn select_at_scroll(&self, adjustment: &gtk::Adjustment) {
+        if !self.search.text().is_empty() {
+            self.nav.unselect_all();
+            return;
+        }
+        let top = adjustment.value();
+        let bottom = top > 0.0 && top + adjustment.page_size() >= adjustment.upper() - 1.0;
+        let cutoff = if bottom { f64::INFINITY } else { top + 17.0 };
+        let selected = self.nav.selected_row().map(|row| row.index());
+        let positions = self.sections.iter().enumerate().filter_map(|(i, section)| {
+            let origin = section
+                .root
+                .compute_point(&self.flow, &graphene::Point::zero())?;
+            Some((i, origin.y().round() as i32))
+        });
+        let index = positions
+            .take_while(|(_, y)| f64::from(*y) <= cutoff)
+            .max_by_key(|(i, y)| (*y, selected == Some(*i as i32), std::cmp::Reverse(*i)))
+            .map_or(0, |(i, _)| i);
+        self.select_nav(index);
+    }
+
+    fn select_nav(&self, index: usize) {
+        self.nav
+            .select_row(self.nav.row_at_index(index as i32).as_ref());
     }
 
     fn scroll_to(&self, section: &Section) {
@@ -258,6 +308,7 @@ impl SettingsPage {
             }
             any |= shown;
         }
+        self.select_at_scroll(&self.scroller.vadjustment());
         self.no_match.set_visible(!any);
         self.no_match
             .set_text(&fill("No settings match “{}”", &[query]));
@@ -267,9 +318,6 @@ impl SettingsPage {
     /// screen's *Change…* goes to Storage).
     pub fn show_section(self: &Rc<Self>, id: &str) {
         if let Some(i) = self.sections.iter().position(|s| s.id == id) {
-            if let Some(row) = self.nav.row_at_index(i32::try_from(i).unwrap_or(0)) {
-                self.nav.select_row(Some(&row));
-            }
             self.reveal(i);
         }
     }
@@ -301,6 +349,7 @@ impl SettingsPage {
     fn scroll_to_index(&self, i: usize) {
         if let Some(s) = self.sections.get(i) {
             self.scroll_to(s);
+            self.select_nav(i);
         }
     }
 }
@@ -333,7 +382,7 @@ fn sidebar(sections: &[Section], emit: &Emit) -> (gtk::Box, gtk::ListBox) {
     back.add_css_class("ox-back");
     let content = hbox(8);
     content.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
-    content.append(&label(&gettext("Settings"), &["ox-title"]));
+    content.append(&label(&gettext("Back"), &["ox-title"]));
     back.set_child(Some(&content));
     back.set_tooltip_text(Some(&gettext("Back")));
     back.update_property(&[gtk::accessible::Property::Label(&gettext("Back"))]);
@@ -346,6 +395,7 @@ fn sidebar(sections: &[Section], emit: &Emit) -> (gtk::Box, gtk::ListBox) {
 
     let nav = gtk::ListBox::new();
     nav.add_css_class("ox-nav");
+    nav.set_selection_mode(gtk::SelectionMode::Single);
     nav.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Settings sections",
     ))]);
@@ -355,9 +405,7 @@ fn sidebar(sections: &[Section], emit: &Emit) -> (gtk::Box, gtk::ListBox) {
         row.set_child(Some(&l));
         nav.append(&row);
     }
-    if let Some(first) = nav.row_at_index(0) {
-        nav.select_row(Some(&first));
-    }
+    nav.select_row(nav.row_at_index(0).as_ref());
     nav.set_margin_start(8);
     nav.set_margin_end(8);
     nav.set_vexpand(true);
@@ -405,10 +453,11 @@ fn main_area(
     let e = emit.clone();
     back.connect_clicked(move |_| e(SettingsAction::Back));
     bar.pack_start(&back);
-    let title = label(&gettext("Preferences"), &["ox-title"]);
+    let title = label(&gettext("Settings"), &["ox-title"]);
     title.set_margin_start(8);
     bar.pack_start(&title);
     let search = gtk::SearchEntry::new();
+    search.add_css_class("ox-settings-search");
     search.set_placeholder_text(Some(&gettext("Search settings")));
     search.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Search settings",

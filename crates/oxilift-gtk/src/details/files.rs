@@ -6,28 +6,24 @@ use oxilift_core::integration;
 use oxilift_core::library::user_data_sizes;
 
 use super::parts::{kv_grid, mono, panel, Ctx};
-use super::{copy, reveal, DetailsAction};
+use super::reveal;
+use crate::cards::{copy_value, CopyValue};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
 pub(super) fn file(ctx: &Ctx) -> (gtk::Widget, gtk::Label) {
     let r = &ctx.record;
-    let tools = hbox(2);
-    let copy_button = icon_button("edit-copy-symbolic", &gettext("Copy path"));
-    let path = r.path.display().to_string();
-    let emit = ctx.emit.clone();
-    copy_button.connect_clicked(move |b| {
-        copy(b, &path);
-        emit(DetailsAction::Toast(gettext("Path copied")));
-    });
     let reveal_button = icon_button("folder-open-symbolic", &gettext("Show in file manager"));
     reveal_button.set_sensitive(!ctx.entry.missing);
     let path = r.path.clone();
     let emit = ctx.emit.clone();
     reveal_button.connect_clicked(move |b| reveal(b, &path, emit.clone()));
-    tools.append(&copy_button);
-    tools.append(&reveal_button);
-    let (card, body) = panel(&gettext("File"), Some(&tools.upcast()), false);
+    let (card, body) = panel(&gettext("File"), Some(&reveal_button.upcast()), false);
+    let full_path = ctx.display(&r.path);
+    let location = ellipsized(&full_path, &["ox-mono"]);
+    location.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+    location.set_selectable(true);
+    let path = copy_value(location.upcast(), CopyValue::Path(&r.path));
 
     let sha = gtk::Label::new(Some(&r.sha256));
     sha.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
@@ -41,8 +37,11 @@ pub(super) fn file(ctx: &Ctx) -> (gtk::Widget, gtk::Label) {
     data.set_wrap(true);
     data.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     body.append(&kv_grid(vec![
-        (gettext("Location"), mono(&ctx.display(&r.path))),
-        ("SHA-256".to_owned(), sha.upcast()),
+        (gettext("Location"), path),
+        (
+            "SHA-256".to_owned(),
+            copy_value(sha.upcast(), CopyValue::Sha256(&r.sha256)),
+        ),
         (gettext("App ID"), mono(&r.id)),
         (gettext("Data"), data.clone().upcast()),
     ]));
