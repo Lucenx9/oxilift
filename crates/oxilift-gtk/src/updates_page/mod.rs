@@ -333,7 +333,7 @@ impl CheckButton {
         self.indicator
             .set_visible_child_name(if checking { "busy" } else { "idle" });
         self.spinner.set_spinning(checking);
-        self.button.set_sensitive(!checking);
+        // Keep the tab stop while UpdateCenter ignores repeated checks.
         let label = if checking {
             gettext("Checking…")
         } else {
@@ -341,8 +341,10 @@ impl CheckButton {
         };
         self.button
             .update_property(&[gtk::accessible::Property::Label(&label)]);
-        self.button
-            .update_state(&[gtk::accessible::State::Busy(checking)]);
+        self.button.update_state(&[
+            gtk::accessible::State::Busy(checking),
+            gtk::accessible::State::Disabled(checking),
+        ]);
     }
 }
 
