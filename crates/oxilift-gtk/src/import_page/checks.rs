@@ -1,5 +1,4 @@
-//! The "Security & compatibility" checklist, worked out from what the
-//! inspection read (nothing here runs the file).
+//! Compatibility and signature information read during inspection.
 
 use oxilift_core::appimage::{AppImageInfo, AppImageKind};
 use oxilift_core::host::Host;
@@ -20,50 +19,43 @@ pub(super) struct Check {
     pub text: String,
 }
 
+pub(super) struct Checks {
+    pub format: Check,
+    pub system: Check,
+    pub signature: Check,
+}
+
+impl Checks {
+    pub fn blocker(&self) -> Option<&Check> {
+        [&self.system, &self.format, &self.signature]
+            .into_iter()
+            .find(|check| check.level == Level::Error)
+    }
+}
+
 fn check(level: Level, text: String) -> Check {
     Check { level, text }
 }
 
-/// Checklist rows, most important first.
-pub(super) fn checks(info: &AppImageInfo, host: &Host) -> Vec<Check> {
-    let mut rows = vec![
-        match info.kind {
+pub(super) fn checks(info: &AppImageInfo, host: &Host) -> Checks {
+    Checks {
+        format: match info.kind {
             AppImageKind::Type2 => check(Level::Ok, gettext("Valid Type 2 AppImage")),
             AppImageKind::Type1 => check(
                 Level::Warn,
                 gettext("Type 1 AppImage, an old format. It needs FUSE 2 to run."),
             ),
         },
-        system(info, host),
-        check(
-            Level::Info,
-            gettext("Compare the SHA-256 above with the one the publisher lists."),
-        ),
-        if info.signature.signed {
+        system: system(info, host),
+        signature: if info.signature.signed {
             check(
                 Level::Info,
                 gettext("Has an embedded signature. Oxilift doesn’t verify it."),
             )
         } else {
-            check(
-                Level::Warn,
-                gettext("Not signed. The publisher doesn’t embed a GPG signature."),
-            )
+            check(Level::Warn, gettext("No embedded GPG signature"))
         },
-    ];
-    if info.self_updating {
-        rows.push(check(
-            Level::Info,
-            gettext("Updates itself. Oxilift won’t check it for updates."),
-        ));
     }
-    rows.push(check(
-        Level::Info,
-        gettext(
-            "AppImages aren’t sandboxed: this one can read your home folder and use the network.",
-        ),
-    ));
-    rows
 }
 
 fn system(info: &AppImageInfo, host: &Host) -> Check {
@@ -71,7 +63,7 @@ fn system(info: &AppImageInfo, host: &Host) -> Check {
         return check(
             Level::Error,
             fill(
-                "Built for {}; this computer is {}. It can’t run here.",
+                "This file is for {}. Choose the {} build for this computer.",
                 &[&info.arch.to_string(), &host.arch.to_string()],
             ),
         );
@@ -94,11 +86,6 @@ fn system(info: &AppImageInfo, host: &Host) -> Check {
         Level::Ok,
         fill("Matches this system: {}", &[&parts.join(", ")]),
     )
-}
-
-/// Whether the checklist allows installing.
-pub(super) fn blocking(checks: &[Check]) -> bool {
-    checks.iter().any(|c| c.level == Level::Error)
 }
 
 #[cfg(test)]
@@ -141,18 +128,19 @@ mod tests {
             glibc: Some((2, 36)),
         };
         let ok = checks(&info(Arch::X86_64, Some((2, 31)), true), &host);
-        assert!(!blocking(&ok));
-        assert_eq!(ok[1].level, Level::Ok);
-        assert!(ok[1].text.contains("glibc 2.36"));
-        assert_eq!(ok[3].level, Level::Info);
+        assert!(ok.blocker().is_none());
+        assert_eq!(ok.system.level, Level::Ok);
+        assert!(ok.system.text.contains("glibc 2.36"));
+        assert_eq!(ok.signature.level, Level::Info);
 
         let arm = checks(&info(Arch::Aarch64, None, false), &host);
-        assert!(blocking(&arm));
-        assert_eq!(arm[3].level, Level::Warn);
+        assert!(arm.blocker().is_some());
+        assert!(arm.system.text.contains("x86_64"));
+        assert_eq!(arm.signature.level, Level::Warn);
 
         let old_host = checks(&info(Arch::X86_64, Some((2, 38)), false), &host);
-        assert!(!blocking(&old_host));
-        assert_eq!(old_host[1].level, Level::Warn);
-        assert!(old_host[1].text.contains("glibc 2.38"));
+        assert!(old_host.blocker().is_none());
+        assert_eq!(old_host.system.level, Level::Warn);
+        assert!(old_host.system.text.contains("glibc 2.38"));
     }
 }

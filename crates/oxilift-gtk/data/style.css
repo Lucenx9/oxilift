@@ -303,18 +303,38 @@ button.text-button { padding: 0 12px; }
 .ox-step.current .ox-step-badge { background: @ox_accent; border-color: @ox_accent; color: @accent_fg_color; }
 .ox-step.done .ox-step-badge { background: @ox_success_subtle; border-color: @ox_success; color: @ox_success; }
 .ox-step-badge image { -gtk-icon-size: 0.9rem; }
-.ox-import-columns { padding: 18px 20px; }
-.ox-file-head { padding: 14px; margin: 0 0 0 0; border-bottom: 1px solid @ox_border; }
-.ox-file-head .ox-large { font-size: 1.125rem; }
-.ox-file-facts { padding: 12px 14px 14px 14px; }
-.ox-checklist { padding: 6px 14px 12px 14px; }
-.ox-checklist > box { min-height: 24px; padding: 3px 0; }
-.ox-checklist image { min-width: 18px; margin-top: 2px; }
-.ox-checklist label { min-height: 20px; }
+.ox-import-chooser {
+  padding: 24px;
+  background: @ox_surface;
+  border: 1px dashed @ox_text_subtle;
+  border-radius: 12px;
+}
+.ox-import-chooser image { -gtk-icon-size: 32px; color: @ox_accent_text; }
+.ox-import-chooser button { margin: 4px 0; min-height: 36px; }
+.ox-import-body { padding: 10px 20px 12px 20px; }
+.ox-file-head { padding: 3px 0; }
+.ox-import-checks { border-radius: 9px; }
+.ox-import-checks > box { padding: 5px 10px; }
+.ox-import-checks > box:first-child { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+.ox-import-checks > box:last-child { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }
+.ox-import-checks > box + box { border-top: 1px solid @ox_border; }
+.ox-import-check-row image { min-width: 16px; margin-top: 2px; }
+.ox-import-ok image { color: @ox_success; }
+.ox-import-checks .ox-import-ok label { font-weight: 600; }
+.ox-import-warn { background: @ox_warning_subtle; color: @ox_warning; }
+.ox-import-error { background: @ox_danger_subtle; color: @ox_danger; }
+.ox-import-location > .ox-panel-header { padding: 5px 10px 0 10px; }
+.ox-import-location > .ox-panel-body.plain { padding: 4px 10px 6px 10px; }
+.ox-import-location button.link { color: @ox_accent_text; }
+.ox-import-disclosures { box-shadow: none; border: 1px solid @ox_border; }
+.ox-import-disclosures row.header > box.header { min-height: 44px; }
+.ox-import-disclosures row.header label.title { font-weight: 600; }
+.ox-import-disclosures row.header label.subtitle { color: @ox_text_muted; opacity: 1; }
+.ox-import-expanded { padding: 8px 14px 12px 14px; }
 .ox-name-entry { background: @ox_surface; border: 1px solid @ox_border_strong; }
 .ox-import-banner { background: @ox_accent_subtle; color: @ox_accent_text; border-radius: 10px; padding: 12px 14px; }
-.ox-import-footer { padding: 12px 20px; border-top: 1px solid @ox_border; background: @ox_bg_window; }
-.ox-import-footer button { min-height: 32px; }
+.ox-import-footer { padding: 8px 20px; border-top: 1px solid @ox_border; background: @ox_bg_window; }
+.ox-import-footer button { min-height: 36px; }
 checkbutton.ox-check { min-height: 34px; }
 check:checked, radio:checked { background: @ox_accent; color: @accent_fg_color; border-color: @ox_accent; }
 .ox-import-done { padding: 24px; }

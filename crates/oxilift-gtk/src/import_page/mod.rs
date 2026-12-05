@@ -12,6 +12,7 @@ use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
+use oxilift_core::config::NewAppBehavior;
 use oxilift_core::library::{InstallMode, Integration, LibraryError, Review, Seen};
 
 use crate::backend::{Backend, Entry, Inspected};
@@ -19,6 +20,7 @@ use crate::i18n::{fill, gettext, n_};
 use crate::widgets::{self, ellipsized, hbox, label, vbox, wrapped};
 
 mod checks;
+mod options;
 mod review;
 
 /// Steps as shown in the sidebar, 1-based.
@@ -54,7 +56,10 @@ type Emit = Rc<dyn Fn(ImportAction)>;
 
 pub struct ImportPage {
     root: adw::ToolbarView,
-    step_label: gtk::Label,
+    heading: gtk::Label,
+    file_counter: gtk::Label,
+    chooser: adw::Clamp,
+    drop_hint: gtk::Label,
     queue: RefCell<VecDeque<PathBuf>>,
     /// (files finished or skipped, files in this batch)
     progress: Cell<(usize, usize)>,
@@ -80,16 +85,20 @@ impl ImportPage {
             let heading = label(&gettext("Import"), &["ox-title"]);
             heading.set_ellipsize(gtk::pango::EllipsizeMode::End);
             title.append(&heading);
-            let step_label = label("", &["ox-subtle", "ox-label"]);
-            step_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            title.append(&step_label);
+            let file_counter = label("", &["ox-subtle", "ox-label"]);
+            file_counter.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            title.append(&file_counter);
             bar.pack_start(&title);
             let root = adw::ToolbarView::new();
             root.add_css_class("ox-content");
             root.add_top_bar(&bar);
+            let drop_hint = centered_label("", &["ox-muted"]);
             let page = Self {
                 root,
-                step_label,
+                heading,
+                file_counter,
+                chooser: choose_panel(&drop_hint, &emit),
+                drop_hint,
                 queue: RefCell::new(VecDeque::new()),
                 progress: Cell::new((0, 0)),
                 step: Cell::new(1),
@@ -100,6 +109,7 @@ impl ImportPage {
                 weak: weak.clone(),
             };
             page.install_shortcuts();
+            page.refresh_drop_hint();
             page.show_choose();
             page
         })
@@ -120,7 +130,9 @@ impl ImportPage {
         };
         let backend = self.backend.clone();
         let folder = backend.apps_dir();
-        view.set_destination(&backend, &folder);
+        if !view.set_destination(&backend, &folder) {
+            return;
+        }
         glib::spawn_future_local(async move {
             let target = folder.clone();
             let free = crate::backend::blocking(move || crate::backend::free_space(&target))
@@ -131,6 +143,17 @@ impl ImportPage {
                 view.set_free_space(free);
             }
         });
+    }
+
+    pub fn refresh_drop_hint(&self) {
+        let text = match self.backend.config.borrow().integration.on_new {
+            NewAppBehavior::Ask => n_("Drop one or more .AppImage files here to review them."),
+            NewAppBehavior::Integrate => {
+                n_("Drop .AppImage files here to install them automatically.")
+            }
+            NewAppBehavior::RunOnce => n_("Drop .AppImage files here to run them once."),
+        };
+        self.drop_hint.set_text(&gettext(text));
     }
 
     /// Queues `paths`. Starts on the first one unless a file is already
@@ -195,7 +218,8 @@ impl ImportPage {
         if inspected.ambiguous {
             return None;
         }
-        if checks::blocking(&checks::checks(info, &inspected.host)) || inspected.is_installed_copy()
+        if checks::checks(info, &inspected.host).blocker().is_some()
+            || inspected.is_installed_copy()
         {
             return None;
         }
@@ -276,16 +300,19 @@ impl ImportPage {
     }
 
     fn update_header(&self) {
-        let step = self.step.get().min(STEPS.len()).to_string();
-        let mut text = fill("Step {} of {}", &[&step, &STEPS.len().to_string()]);
+        self.heading.set_text(&if self.step.get() == 3 {
+            gettext("Review AppImage")
+        } else {
+            gettext("Import")
+        });
         let (done, total) = self.progress.get();
+        self.file_counter.set_visible(total > 1);
         if total > 1 {
             let current = (done + 1).min(total).to_string();
-            text.push_str(" · ");
-            text.push_str(&fill("File {} of {}", &[&current, &total.to_string()]));
+            let text = fill("File {} of {}", &[&current, &total.to_string()]);
+            self.file_counter.set_text(&text);
+            self.file_counter.set_tooltip_text(Some(&text));
         }
-        self.step_label.set_text(&text);
-        self.step_label.set_tooltip_text(Some(&text));
     }
 
     fn set_content(&self, child: &impl IsA<gtk::Widget>) {
@@ -326,22 +353,7 @@ impl ImportPage {
     }
 
     fn show_choose(&self) {
-        let choose = gtk::Button::with_label(&gettext("Choose file…"));
-        choose.add_css_class("suggested-action");
-        choose.add_css_class("pill");
-        choose.set_halign(gtk::Align::Center);
-        let emit = self.emit.clone();
-        choose.connect_clicked(move |_| emit(ImportAction::ChooseFiles { replace: false }));
-        let page = adw::StatusPage::new();
-        page.set_icon_name(Some("oxilift-import-symbolic"));
-        page.set_title(&gettext("Choose an AppImage"));
-        page.set_description(Some(&gettext(
-            "Oxilift reads the file to show you what it is; nothing is run.",
-        )));
-        page.set_child(Some(&choose));
-        page.add_css_class("ox-import-status");
-        page.add_css_class("compact");
-        self.set_content(&page);
+        self.set_content(&self.chooser);
         self.set_step(1);
     }
 
@@ -588,6 +600,43 @@ impl ImportPage {
         });
         self.root.add_controller(keys);
     }
+}
+
+fn choose_panel(drop_hint: &gtk::Label, emit: &Emit) -> adw::Clamp {
+    let panel = vbox(10);
+    panel.add_css_class("ox-import-chooser");
+    let icon = gtk::Image::from_icon_name("oxilift-import-symbolic");
+    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    panel.append(&icon);
+    panel.append(&centered_label(&gettext("Add AppImages"), &["ox-display"]));
+    panel.append(drop_hint);
+
+    let choose = gtk::Button::with_label(&gettext("Choose file…"));
+    choose.add_css_class("suggested-action");
+    choose.set_halign(gtk::Align::Center);
+    let emit = emit.clone();
+    choose.connect_clicked(move |_| emit(ImportAction::ChooseFiles { replace: false }));
+    panel.append(&choose);
+    panel.append(&centered_label(
+        &gettext("Choosing a file opens it for review without running it."),
+        &["ox-muted", "ox-label"],
+    ));
+
+    let clamp = adw::Clamp::new();
+    clamp.set_maximum_size(460);
+    clamp.set_tightening_threshold(360);
+    clamp.set_margin_start(20);
+    clamp.set_margin_end(20);
+    clamp.set_valign(gtk::Align::Center);
+    clamp.set_child(Some(&panel));
+    clamp
+}
+
+fn centered_label(text: &str, classes: &[&str]) -> gtk::Label {
+    let label = wrapped(text, classes);
+    label.set_justify(gtk::Justification::Center);
+    label.set_xalign(0.5);
+    label
 }
 
 /// Spinner with a title and a note, for the inspect and install steps.
