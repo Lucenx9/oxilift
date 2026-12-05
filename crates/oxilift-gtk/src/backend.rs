@@ -399,8 +399,8 @@ impl Backend {
         blocking(move || -> Result<()> {
             match id {
                 Some(id) => {
-                    // Held through the spawn: the updater takes the same lock
-                    // for its final "is it running?" check before replacing.
+                    // Resolve the current version and spawn under the update lock.
+                    // Terminal emulators receive this version's retained image path.
                     let mut library = lock(&library);
                     let current = library
                         .get(&id)

@@ -11,6 +11,7 @@ use crate::paths::Paths;
 use crate::{fsutil, integration};
 
 /// Starts the current managed image with its menu arguments and environment.
+/// Returns the PID of the image or, for a terminal app, its emulator.
 /// The caller holds the library lock through process spawn.
 pub fn launch_managed(paths: &Paths, app: &AppRecord) -> io::Result<u32> {
     let (desktop, exec) = integration::managed_entry(paths, app);
