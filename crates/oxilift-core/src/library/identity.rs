@@ -19,11 +19,16 @@ impl AppRecord {
     }
 
     pub(crate) fn matches_package(&self, info: &AppImageInfo) -> bool {
+        let same_record = self.package_id() == info.app_id && self.name == info.name;
+        // A legacy desktop basename can differ from the actual AppStream component.
+        if self.package.is_none() && same_record {
+            return true;
+        }
         if let (Some(installed), Some(incoming)) = (self.declared_id(), info.declared_id.as_deref())
         {
             return installed == incoming;
         }
-        self.package_id() == info.app_id && self.name == info.name
+        same_record
     }
 }
 

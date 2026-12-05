@@ -31,8 +31,10 @@ pub fn store_metadata(
 ) -> io::Result<()> {
     let dir = paths.app_meta_dir(id);
     std::fs::create_dir_all(&dir)?;
-    if let Some(d) = desktop {
-        fsutil::write_atomic(&dir.join(TEMPLATE), d.to_string().as_bytes())?;
+    let template = dir.join(TEMPLATE);
+    match desktop {
+        Some(entry) => fsutil::write_atomic(&template, entry.to_string().as_bytes())?,
+        None => fsutil::remove_file(&template)?,
     }
     if let Some(icon) = icon {
         for ext in ["png", "svg"] {

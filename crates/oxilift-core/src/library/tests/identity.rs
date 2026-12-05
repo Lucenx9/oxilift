@@ -126,6 +126,53 @@ fn an_allocated_library_key_does_not_match_an_unrelated_package_id() {
 }
 
 #[test]
+fn legacy_desktop_id_matches_an_update_with_a_different_appstream_id() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let build = |version| {
+        let path = env.downloads.join(format!("Editor-{version}.AppImage"));
+        Fixture::app("org.example.Editor", "Editor", version)
+            .file(
+                "usr/share/metainfo/editor.metainfo.xml",
+                b"<component><id>org.example.EditorApp</id></component>",
+            )
+            .write_to(&path)
+            .unwrap();
+        appimage::inspect(&path).unwrap()
+    };
+    let original = lib
+        .install(&build("1"), &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let mut legacy = serde_json::to_value(lib.apps()).unwrap();
+    legacy[0].as_object_mut().unwrap().remove("package");
+    std::fs::write(env.paths.library_file(), legacy.to_string()).unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install_update(&original.id, &build("2"), 2).unwrap();
+    assert_eq!(lib.get(&original.id).unwrap().version.as_deref(), Some("2"));
+}
+
+#[test]
+fn replacement_without_a_desktop_entry_clears_the_previous_template() {
+    let env = env();
+    let (mut lib, notebook) = install_first(&env);
+    let path = env.downloads.join("app.AppImage");
+    Fixture::default().type1().write_to(&path).unwrap();
+    let info = appimage::inspect(&path).unwrap();
+    let review = choice(&lib, &info, false);
+    install_reviewed(&mut lib, &env, &path, review).unwrap();
+    let template = env
+        .paths
+        .app_meta_dir(&notebook.id)
+        .join("template.desktop");
+    assert!(!template.exists());
+    lib.rollback(&notebook.id, &notebook.sha256, 2).unwrap();
+    assert!(std::fs::read_to_string(template)
+        .unwrap()
+        .contains("Name=Notebook"));
+}
+
+#[test]
 fn appstream_allows_a_rename_even_with_a_short_component_id() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();

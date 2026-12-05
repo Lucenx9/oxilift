@@ -99,7 +99,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
         .filter(|_| !subject.keep_both);
     let replacing = existing.is_some() && subject.inspected.existing_file_present;
     let checks = checks::checks(info, &subject.inspected.host);
-    let same_file = subject.inspected.is_installed_copy();
+    let same_file = replacing && subject.inspected.is_installed_copy();
 
     let left = vbox(14);
     left.append(&file_card(info, subject.inspected.icon.clone(), handlers));
