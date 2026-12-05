@@ -12,6 +12,8 @@ use crate::desktop_entry::DesktopFile;
 const MAX_METADATA_FILE: usize = 4 * 1024 * 1024;
 const MAX_SCANNED_BINARY: usize = 256 * 1024 * 1024;
 const MAX_SYMLINK_HOPS: usize = 8;
+// Bound ancestor lookups even for paths supplied as arbitrary desktop entry text.
+const MAX_LOOKUP_PATH: usize = 4096;
 
 /// Everything Oxilift needs from inside the payload.
 #[derive(Debug, Default)]
@@ -93,6 +95,9 @@ impl<R: FileReader> Tree<R> {
     fn read(&self, path: &Path, limit: usize) -> Option<Vec<u8>> {
         let mut current = path.to_path_buf();
         for _ in 0..MAX_SYMLINK_HOPS {
+            if current.as_os_str().len() > MAX_LOOKUP_PATH {
+                return None;
+            }
             if let Some(Node::File(file)) = self.nodes.get(&current) {
                 return self.reader.read_file(&current, file, limit);
             }
