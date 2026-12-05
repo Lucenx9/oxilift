@@ -107,7 +107,7 @@ fn removal_never_deletes_a_folder_found_where_a_file_was() {
     lib.install(&old, &InstallOptions::default()).unwrap();
     let new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
     // An update keeps the old version at its path in the apps folder.
-    lib.install_update(&new, 2).unwrap();
+    lib.install_update(&new.app_id, &new, 2).unwrap();
     let rec = lib.get(&new.app_id).unwrap().clone();
     assert!(!rec.versions[0]
         .path
@@ -349,10 +349,18 @@ fn reopening_reconciles_an_interrupted_removal() {
         let mut lib = Library::open(env.paths.clone()).unwrap();
         let info = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
         lib.install(&info, &InstallOptions::default()).unwrap();
-        lib.install_update(&fixture(&env, "Obsidian-2.0.AppImage", "2.0"), 2)
-            .unwrap();
-        lib.install_update(&fixture(&env, "Obsidian-3.0.AppImage", "3.0"), 2)
-            .unwrap();
+        lib.install_update(
+            "md.obsidian.Obsidian",
+            &fixture(&env, "Obsidian-2.0.AppImage", "2.0"),
+            2,
+        )
+        .unwrap();
+        lib.install_update(
+            "md.obsidian.Obsidian",
+            &fixture(&env, "Obsidian-3.0.AppImage", "3.0"),
+            2,
+        )
+        .unwrap();
         let mut record = lib.get(&info.app_id).unwrap().clone();
         lib.apps[0].removing = true;
         lib.save().unwrap();

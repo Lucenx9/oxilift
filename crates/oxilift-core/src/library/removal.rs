@@ -97,7 +97,7 @@ impl RemovalPlan {
                 .into_iter()
                 .map(|p| item(RemovalKind::Integration, p, true, true)),
         );
-        let protected = installed_paths(apps);
+        let protected = protected_library_paths(paths, apps, &app.id);
         let mut user_data = user_data_dirs(paths, app);
         user_data.retain(|dir, _| !protected.iter().any(|path| path.starts_with(dir)));
         items.extend(
@@ -118,8 +118,8 @@ impl RemovalPlan {
         }
     }
 
-    pub(super) fn overlaps_installed_images(&self, apps: &[AppRecord]) -> bool {
-        let protected = installed_paths(apps);
+    pub(super) fn overlaps_library_data(&self, paths: &Paths, apps: &[AppRecord]) -> bool {
+        let protected = protected_library_paths(paths, apps, &self.id);
         self.items.iter().any(|item| {
             item.kind == RemovalKind::UserData
                 && (item.selected || item.required)
@@ -255,8 +255,18 @@ pub(super) fn verify_current_image(
 pub(super) fn matches_self_update(app: &AppRecord, info: &appimage::AppImageInfo) -> bool {
     app.self_updating
         && info.desktop_entry.is_some()
-        && info.app_id == app.id
+        && app.matches_package(info)
         && info.arch == app.arch
+}
+
+/// A shared package ID or name can identify the same XDG data directory
+/// for two apps. Keep it while either app still owns it.
+fn protected_library_paths(paths: &Paths, apps: &[AppRecord], removing: &str) -> Vec<PathBuf> {
+    let mut protected = installed_paths(apps);
+    for other in apps.iter().filter(|app| app.id != removing) {
+        protected.extend(user_data_dirs(paths, other).into_keys());
+    }
+    protected
 }
 
 fn installed_paths(apps: &[AppRecord]) -> Vec<PathBuf> {
@@ -413,11 +423,16 @@ pub fn user_data_sizes(paths: &Paths, app: &AppRecord) -> Vec<(PathBuf, u64)> {
 /// Existing per-app folders in the usual XDG places, matched by app name
 /// or id. Heuristic, so the dialog leaves them unticked by default.
 fn user_data_dirs(paths: &Paths, app: &AppRecord) -> BTreeMap<PathBuf, (u64, u64)> {
-    let last_id_segment = app.id.rsplit('.').next().unwrap_or(&app.id).to_owned();
+    let package_id = app.package_id();
+    let last_id_segment = package_id
+        .rsplit('.')
+        .next()
+        .unwrap_or(package_id)
+        .to_owned();
     let mut keys = vec![
         app.name.clone(),
         app.name.to_lowercase(),
-        app.id.clone(),
+        package_id.to_owned(),
         last_id_segment,
     ];
     keys.retain(|k| !k.is_empty() && !k.contains('/') && k != "." && k != ".." && k != "oxilift");

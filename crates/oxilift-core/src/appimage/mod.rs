@@ -152,6 +152,8 @@ pub struct AppImageInfo {
     pub compression: Option<String>,
     /// Reverse-DNS id when the AppImage declares one, else a slug of the name.
     pub app_id: String,
+    /// AppStream component ID or reverse-DNS desktop ID, before slugging.
+    pub declared_id: Option<String>,
     pub name: String,
     pub version: Option<String>,
     pub summary: Option<String>,
@@ -228,26 +230,7 @@ fn assemble(
         .map(str::to_owned)
         .or_else(|| stream.and_then(|s| s.version.clone()))
         .or_else(|| version_from_filename(&file_name));
-    let app_id = p
-        .desktop_name
-        .as_deref()
-        .and_then(|n| n.strip_suffix(".desktop"))
-        .filter(|id| id.contains('.'))
-        .map(str::to_owned)
-        .or_else(|| {
-            stream.and_then(|s| {
-                s.id.as_deref()
-                    .map(|id| id.trim_end_matches(".desktop").to_owned())
-            })
-        })
-        .or_else(|| {
-            p.desktop_name
-                .as_deref()
-                .and_then(|n| n.strip_suffix(".desktop"))
-                .map(str::to_owned)
-        })
-        .map(|id| sanitize_id(&id))
-        .unwrap_or_else(|| sanitize_id(&name));
+    let (app_id, declared_id) = package_ids(&p, &name);
 
     AppImageInfo {
         path: path.to_path_buf(),
@@ -257,6 +240,7 @@ fn assemble(
         sha256,
         compression: p.compression,
         app_id,
+        declared_id,
         summary: desktop
             .and_then(|d| d.main("Comment"))
             .map(str::to_owned)
@@ -274,6 +258,37 @@ fn assemble(
         glibc_required: p.glibc,
         self_updating: p.self_updating,
     }
+}
+
+fn package_ids(payload: &payload::Payload, name: &str) -> (String, Option<String>) {
+    let desktop = payload
+        .desktop_name
+        .as_deref()
+        .and_then(|n| n.strip_suffix(".desktop"));
+    let component = payload
+        .appstream
+        .as_ref()
+        .and_then(|s| s.id.as_deref())
+        .map(|id| id.trim_end_matches(".desktop"))
+        .filter(|id| !id.is_empty());
+    // Keep the historical storage ID for existing libraries.
+    let id = desktop
+        .filter(|id| id.contains('.'))
+        .or(component)
+        .or(desktop)
+        .unwrap_or(name);
+    let declared = component.or_else(|| desktop.filter(|id| reverse_dns_id(id)));
+    (sanitize_id(id), declared.map(str::to_owned))
+}
+
+pub(crate) fn reverse_dns_id(id: &str) -> bool {
+    id.split('.').count() >= 3
+        && id.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        })
 }
 
 /// Lowercase hex SHA-256 of a file, streamed.

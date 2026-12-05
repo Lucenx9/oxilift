@@ -5,6 +5,7 @@ use crate::testing::Fixture;
 
 mod desktop;
 mod icons;
+mod identity;
 mod removal;
 
 #[test]
@@ -352,6 +353,7 @@ fn review_of(info: &AppImageInfo, installed: Option<&AppRecord>, mode: InstallMo
     Review {
         sha256: info.sha256.clone(),
         installed: installed.map(Seen::of),
+        keep_both: false,
         integration: Integration::default(),
         menu_name: Some("Notes".into()),
         mode,
@@ -487,7 +489,7 @@ fn new_install_save_failure_removes_all_desktop_artifacts() {
     let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
     let mut settings = AppSettings::default();
     settings.integration.add_to_path = true;
-    let record = AppRecord::from_info(&info, info.path.clone(), settings.clone());
+    let record = AppRecord::from_info(&info.app_id, &info, info.path.clone(), settings.clone());
     std::fs::create_dir_all(env.paths.library_file()).unwrap();
     let opts = InstallOptions {
         settings: Some(settings),
@@ -516,7 +518,7 @@ fn update_renames_the_path_command_after_installing() {
     let mut new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
     new.name = "Obsidian Editor".into();
 
-    lib.install_update(&new, 2).unwrap();
+    lib.install_update(&new.app_id, &new, 2).unwrap();
 
     assert!(command.symlink_metadata().is_err());
     let renamed = env.paths.bin_dir.join("obsidian-editor");
@@ -537,7 +539,7 @@ fn pruning_keeps_unrelated_objects_at_old_version_paths() {
         let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
         lib.install(&old, &InstallOptions::default()).unwrap();
         let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
-        lib.install_update(&current, 1).unwrap();
+        lib.install_update(&current.app_id, &current, 1).unwrap();
         let old_path = &lib.get(&old.app_id).unwrap().versions[0].path;
         std::fs::remove_file(old_path).unwrap();
         let unrelated = if directory {
@@ -549,7 +551,7 @@ fn pruning_keeps_unrelated_objects_at_old_version_paths() {
         std::fs::write(&unrelated, b"keep").unwrap();
 
         let newest = fixture(&env, "Obsidian-1.9.0.AppImage", "1.9.0");
-        lib.install_update(&newest, 1).unwrap();
+        lib.install_update(&newest.app_id, &newest, 1).unwrap();
 
         assert_eq!(std::fs::read(unrelated).unwrap(), b"keep");
         assert_eq!(lib.get(&old.app_id).unwrap().versions.len(), 1);
@@ -563,7 +565,7 @@ fn adopting_an_alias_keeps_the_file_it_points_to() {
     let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
     lib.install(&old, &InstallOptions::default()).unwrap();
     let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
-    lib.install_update(&current, 1).unwrap();
+    lib.install_update(&current.app_id, &current, 1).unwrap();
     let kept = &lib.get(&old.app_id).unwrap().versions[0].path;
     let alias = env.downloads.join("Kept.AppImage");
     std::os::unix::fs::symlink(kept, &alias).unwrap();
@@ -641,7 +643,7 @@ fn rollback_rejects_replaced_kept_bytes() {
     let old = fixture(&env, "Obsidian.AppImage", "1.7.4");
     lib.install(&old, &InstallOptions::default()).unwrap();
     let current = fixture(&env, "Obsidian.AppImage", "1.8.0");
-    lib.install_update(&current, 1).unwrap();
+    lib.install_update(&current.app_id, &current, 1).unwrap();
     drop(lib);
     let mut lib = Library::open(env.paths.clone()).unwrap();
     let kept = &lib.get(&old.app_id).unwrap().versions[0];
@@ -690,8 +692,12 @@ fn recovery_reconciles_kept_versions_even_if_the_path_command_is_occupied() {
         settings.integration.add_to_path = true
     })
     .unwrap();
-    lib.install_update(&fixture(&env, "Obsidian-2.0.AppImage", "2.0"), 1)
-        .unwrap();
+    lib.install_update(
+        "md.obsidian.Obsidian",
+        &fixture(&env, "Obsidian-2.0.AppImage", "2.0"),
+        1,
+    )
+    .unwrap();
     lib.apps[0].removing = true;
     lib.save().unwrap();
     std::fs::remove_file(&lib.apps[0].versions[0].path).unwrap();
@@ -714,7 +720,7 @@ fn rollback_restores_an_app_when_its_current_file_is_missing() {
     let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
     lib.install(&old, &InstallOptions::default()).unwrap();
     let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
-    lib.install_update(&current, 1).unwrap();
+    lib.install_update(&current.app_id, &current, 1).unwrap();
     std::fs::remove_file(&lib.get(&old.app_id).unwrap().path).unwrap();
 
     lib.rollback(&old.app_id, &old.sha256, 1).unwrap();
@@ -736,7 +742,7 @@ fn rollback_leaves_an_unrelated_replacement_at_its_path() {
     let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
     lib.install(&old, &InstallOptions::default()).unwrap();
     let current = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
-    lib.install_update(&current, 1).unwrap();
+    lib.install_update(&current.app_id, &current, 1).unwrap();
     let unrelated = lib.get(&old.app_id).unwrap().path.clone();
     std::fs::write(&unrelated, b"unrelated file").unwrap();
 
@@ -765,6 +771,7 @@ fn rollback_preserves_a_retained_relative_symlink() {
             Review {
                 sha256: info.sha256,
                 installed: lib.get(&old.app_id).map(Seen::of),
+                keep_both: false,
                 integration: Integration::default(),
                 menu_name: None,
                 mode: InstallMode::InPlace,

@@ -18,6 +18,7 @@ use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use super::install::InstallTarget;
 use super::{AppRecord, InstallMode, InstallOptions, Integration, Library, LibraryError, Result};
 use crate::appimage::{self, AppImageInfo};
 use crate::paths::Paths;
@@ -29,6 +30,8 @@ pub struct Review {
     pub sha256: String,
     /// The installed app with the same id as the review saw it, if any.
     pub installed: Option<Seen>,
+    /// Install separately from the reviewed conflicting app.
+    pub keep_both: bool,
     pub integration: Integration,
     /// Menu entry name, when it differs from the app's own.
     pub menu_name: Option<String>,
@@ -36,17 +39,51 @@ pub struct Review {
     pub mode: InstallMode,
 }
 
+impl Review {
+    fn replacement<'a>(
+        &self,
+        lib: &'a Library,
+        info: &AppImageInfo,
+    ) -> Result<Option<&'a AppRecord>> {
+        let (current, ambiguous) = lib.import_match(info);
+        let invalid_choice = self.keep_both && !ambiguous;
+        let seen = current.map(|app| Seen::for_import(app, info, ambiguous));
+        if invalid_choice || seen != self.installed {
+            return Err(LibraryError::Changed(
+                current.map_or_else(|| info.app_id.clone(), |r| r.name.clone()),
+            ));
+        }
+        Ok(current.filter(|_| !self.keep_both))
+    }
+}
+
 /// The installed app as the review screen showed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seen {
+    pub id: String,
+    name: String,
+    path: PathBuf,
+    multiple_matches: bool,
     pub sha256: String,
     pub integration: Integration,
     pub menu_name: Option<String>,
 }
 
 impl Seen {
+    /// Snapshot the candidate and whether other records also match its package.
+    pub fn for_import(record: &AppRecord, info: &AppImageInfo, ambiguous: bool) -> Self {
+        Self {
+            multiple_matches: ambiguous && record.matches_package(info),
+            ..Self::of(record)
+        }
+    }
+
     pub fn of(record: &AppRecord) -> Self {
         Self {
+            id: record.id.clone(),
+            name: record.name.clone(),
+            path: record.path.clone(),
+            multiple_matches: false,
             sha256: record.sha256.clone(),
             integration: record.settings.integration,
             menu_name: record.settings.menu_name.clone(),
@@ -154,16 +191,12 @@ impl Library {
             source,
             _dir,
         } = staged;
-        let current = self.get(&info.app_id).cloned();
-        if current.as_ref().map(Seen::of) != review.installed {
-            return Err(LibraryError::Changed(
-                current.map_or_else(|| info.app_id.clone(), |r| r.name),
-            ));
+        let current = review.replacement(self, &info)?;
+        let id = current.map_or_else(|| self.free_id(&info.app_id), |app| app.id.clone());
+        if review.mode == InstallMode::Move {
+            self.check_source(&source.path, None)?;
         }
-        let mut settings = current
-            .as_ref()
-            .map(|r| r.settings.clone())
-            .unwrap_or_default();
+        let mut settings = current.map(|r| r.settings.clone()).unwrap_or_default();
         settings.integration = review.integration;
         settings.menu_name.clone_from(&review.menu_name);
         let opts = InstallOptions {
@@ -182,7 +215,14 @@ impl Library {
             },
         };
         let record = self
-            .install_with_retention(&info, &opts, current.is_some())?
+            .install_as(
+                &info,
+                &opts,
+                InstallTarget {
+                    id: &id,
+                    keep_previous_path: true,
+                },
+            )?
             .clone();
         let leftover = (review.mode == InstallMode::Move).then_some(Leftover {
             source,

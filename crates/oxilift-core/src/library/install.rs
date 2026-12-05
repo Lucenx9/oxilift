@@ -11,29 +11,67 @@ use super::{AppRecord, InstallMode, InstallOptions, KeptVersion, Library, Librar
 use crate::appimage::AppImageInfo;
 use crate::{fsutil, integration, launcher};
 
+pub(super) struct InstallTarget<'a> {
+    pub id: &'a str,
+    pub keep_previous_path: bool,
+}
+
 impl Library {
     /// Installs or replaces an AppImage and applies its desktop integration.
     pub fn install(&mut self, info: &AppImageInfo, opts: &InstallOptions) -> Result<&AppRecord> {
-        self.install_with_retention(info, opts, false)
+        let (current, ambiguous) = self.import_match(info);
+        if ambiguous {
+            return Err(LibraryError::Ambiguous(info.app_id.clone()));
+        }
+        let id = current.map_or_else(|| self.free_id(&info.app_id), |app| app.id.clone());
+        self.install_as(
+            info,
+            opts,
+            InstallTarget {
+                id: &id,
+                keep_previous_path: false,
+            },
+        )
     }
 
     /// Keep the previous image at its original path for launches outside the
     /// shared library lock, such as launchers invoked by the desktop shell.
-    pub(crate) fn install_update(&mut self, info: &AppImageInfo, keep_versions: u32) -> Result<()> {
+    pub(crate) fn install_update(
+        &mut self,
+        id: &str,
+        info: &AppImageInfo,
+        keep_versions: u32,
+    ) -> Result<()> {
+        let (current, ambiguous) = self.import_match(info);
+        if ambiguous || current.is_none_or(|app| app.id != id) {
+            return Err(LibraryError::Changed(id.to_owned()));
+        }
         let opts = InstallOptions {
             keep_versions: keep_versions.max(1),
             ..InstallOptions::default()
         };
-        self.install_with_retention(info, &opts, true).map(|_| ())
+        self.install_as(
+            info,
+            &opts,
+            InstallTarget {
+                id,
+                keep_previous_path: true,
+            },
+        )
+        .map(|_| ())
     }
 
-    pub(super) fn install_with_retention(
+    pub(super) fn install_as(
         &mut self,
         info: &AppImageInfo,
         opts: &InstallOptions,
-        keep_previous_path: bool,
+        InstallTarget {
+            id,
+            keep_previous_path,
+        }: InstallTarget<'_>,
     ) -> Result<&AppRecord> {
-        let existing = self.apps.iter().position(|a| a.id == info.app_id);
+        self.check_source(&info.path, Some(id))?;
+        let existing = self.apps.iter().position(|a| a.id == id);
         let old = existing.map(|i| self.apps[i].clone());
         let replaced = old.as_ref().filter(|o| o.path != info.path);
         if let Some(old) = replaced.filter(|o| launcher::is_running(&o.path)) {
@@ -43,13 +81,14 @@ impl Library {
             .map(|old| self.keep_version(old, keep_previous_path))
             .transpose()?
             .flatten();
-        let dest = self.install_destination(info, opts.mode);
+        let dest = self.install_destination(id, info, opts.mode);
         if let Err(error) = place(info, &dest, opts.mode) {
             restore_previous(replaced, kept.as_ref());
             return Err(error);
         }
 
         let mut record = AppRecord::from_info(
+            id,
             info,
             dest.clone(),
             opts.settings
@@ -177,12 +216,29 @@ impl Library {
         }))
     }
 
-    fn install_destination(&self, info: &AppImageInfo, mode: InstallMode) -> PathBuf {
+    /// Only the specified record may already own the source of a placement.
+    pub(super) fn check_source(&self, path: &Path, owner: Option<&str>) -> Result<()> {
+        let overlaps = self
+            .apps
+            .iter()
+            .filter(|app| Some(app.id.as_str()) != owner)
+            .any(|app| {
+                std::iter::once(&app.path)
+                    .chain(app.versions.iter().map(|v| &v.path))
+                    .any(|managed| same_file(managed, path))
+            });
+        if overlaps {
+            return Err(LibraryError::Changed(path.display().to_string()));
+        }
+        Ok(())
+    }
+
+    fn install_destination(&self, id: &str, info: &AppImageInfo, mode: InstallMode) -> PathBuf {
         if mode == InstallMode::InPlace {
             return info.path.clone();
         }
         let name = file_name(&info.path);
-        let name = if info.path.starts_with(self.paths.versions_dir(&info.app_id)) {
+        let name = if info.path.starts_with(self.paths.versions_dir(id)) {
             name.split_once('-').map_or(name.as_str(), |(_, rest)| rest)
         } else {
             &name
@@ -474,7 +530,7 @@ mod tests {
         let info = appimage::inspect(&image).unwrap();
         let mut settings = AppSettings::default();
         settings.integration.add_to_path = true;
-        let record = AppRecord::from_info(&info, image, settings);
+        let record = AppRecord::from_info(&info.app_id, &info, image, settings);
         let mut backup = DesktopBackup::take(&paths, &record).unwrap();
         integration::apply_recording(&paths, &record, |path| {
             backup.changed.insert(path.to_owned());

@@ -1,0 +1,232 @@
+use super::*;
+
+fn package(env: &Env, package_id: &str, name: &str, version: &str) -> AppImageInfo {
+    let path = env.downloads.join(format!("{name}-{version}.AppImage"));
+    Fixture::app(package_id, name, version)
+        .write_to(&path)
+        .unwrap();
+    appimage::inspect(&path).unwrap()
+}
+
+fn choice(lib: &Library, info: &AppImageInfo, keep_both: bool) -> Review {
+    let (installed, ambiguous) = lib.import_match(info);
+    assert!(ambiguous);
+    Review {
+        keep_both,
+        installed: installed.map(|app| Seen::for_import(app, info, ambiguous)),
+        menu_name: None,
+        ..review_of(info, installed, InstallMode::Copy)
+    }
+}
+
+fn install_first(env: &Env) -> (Library, AppRecord) {
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let info = package(env, "app", "Notebook", "1.0");
+    let app = lib
+        .install(&info, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    (lib, app)
+}
+
+#[test]
+fn legacy_conflict_can_be_kept_separate_across_reopen_rollback_and_removal() {
+    let env = env();
+    let (mut lib, notebook) = install_first(&env);
+    lib.update_settings(&notebook.id, |s| {
+        s.menu_name = Some("Player".into());
+        s.update_source = Some("github|example|notes|*.AppImage".into());
+        s.launch.args = vec!["--notebook".into()];
+    })
+    .unwrap();
+    let mut legacy = serde_json::to_value(lib.apps()).unwrap();
+    legacy[0].as_object_mut().unwrap().remove("package");
+    std::fs::write(env.paths.library_file(), legacy.to_string()).unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let notebook = lib.get("app").unwrap().clone();
+    let shared = env.paths.config_home.join("app");
+    std::fs::create_dir_all(&shared).unwrap();
+    let stale_removal = lib.removal_plan(&notebook.id, true).unwrap();
+
+    let first = package(&env, "app", "Player", "1.0");
+    assert!(matches!(
+        lib.install(&first, &InstallOptions::default()),
+        Err(LibraryError::Ambiguous(_))
+    ));
+    let review = choice(&lib, &first, true);
+    let stale_replace = choice(&lib, &first, false);
+    let player = install_reviewed(&mut lib, &env, &first.path, review.clone()).unwrap();
+    for stale in [review, stale_replace] {
+        assert!(matches!(
+            install_reviewed(&mut lib, &env, &first.path, stale),
+            Err(LibraryError::Changed(_))
+        ));
+    }
+    assert!(matches!(
+        lib.remove(&stale_removal),
+        Err(LibraryError::Changed(_))
+    ));
+    assert_ne!(player.id, notebook.id);
+    assert_eq!(player.settings, AppSettings::default());
+    assert!(player.versions.is_empty());
+    assert_eq!(lib.get(&notebook.id), Some(&notebook));
+
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let newer = package(&env, "app", "Player", "2.0");
+    assert_eq!(lib.import_match(&newer), (Some(&player), false));
+    let current = lib.install(&newer, &InstallOptions::default()).unwrap();
+    assert_eq!(current.id, player.id);
+    assert_eq!(current.versions[0].sha256, player.sha256);
+
+    lib.rollback(&player.id, &player.sha256, 2).unwrap();
+    assert_eq!(lib.get(&player.id).unwrap().name, "Player");
+    assert_eq!(lib.import_match(&first).0.unwrap().id, player.id);
+    let plan = lib.removal_plan(&player.id, true).unwrap();
+    assert!(plan.items.iter().all(|i| i.path != shared));
+    lib.remove(&plan).unwrap();
+    assert!(shared.is_dir());
+    assert_eq!(lib.apps(), std::slice::from_ref(&notebook));
+    assert_regular_copy(&notebook.path, &notebook.sha256);
+    assert!(env.paths.launcher(&notebook.id).exists());
+}
+
+#[test]
+fn explicit_replace_keeps_the_reviewed_history_and_tracks_the_new_package() {
+    let env = env();
+    let (mut lib, notebook) = install_first(&env);
+    let first = package(&env, "app", "Player", "1.0");
+    let review = choice(&lib, &first, false);
+    let player = install_reviewed(&mut lib, &env, &first.path, review).unwrap();
+    assert_eq!(player.id, notebook.id);
+    assert_eq!(player.versions[0].sha256, notebook.sha256);
+    assert_eq!(lib.import_match(&first), (Some(&player), false));
+    lib.rollback(&player.id, &notebook.sha256, 2).unwrap();
+    assert!(lib.import_match(&first).1);
+    assert_eq!(lib.apps()[0].name, "Notebook");
+}
+
+#[test]
+fn an_allocated_library_key_does_not_match_an_unrelated_package_id() {
+    let env = env();
+    let (mut lib, notebook) = install_first(&env);
+    let second = package(&env, "app", "Player", "1.0");
+    let review = choice(&lib, &second, true);
+    let player = install_reviewed(&mut lib, &env, &second.path, review).unwrap();
+    let third = package(&env, &player.id, "Recorder", "1.0");
+    assert_eq!(lib.import_match(&third), (None, false));
+    let recorder = lib
+        .install(&third, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    assert_ne!(recorder.id, player.id);
+    lib.remove(&lib.removal_plan(&notebook.id, false).unwrap())
+        .unwrap();
+    assert_eq!(lib.import_match(&third), (Some(&recorder), false));
+    assert_eq!(lib.import_match(&second), (Some(&player), false));
+}
+
+#[test]
+fn appstream_allows_a_rename_even_with_a_short_component_id() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let build = |name| {
+        let path = env.downloads.join(format!("{name}.AppImage"));
+        Fixture::app("app", name, "1.0")
+            .file(
+                "usr/share/metainfo/tool.metainfo.xml",
+                b"<component><id>tool</id></component>",
+            )
+            .write_to(&path)
+            .unwrap();
+        appimage::inspect(&path).unwrap()
+    };
+    let old = lib
+        .install(&build("Notebook"), &InstallOptions::default())
+        .unwrap()
+        .clone();
+    assert_eq!(lib.import_match(&build("Notes")), (Some(&old), false));
+}
+
+#[test]
+fn a_dotted_filename_without_package_metadata_cannot_authorize_a_rename() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let path = env.downloads.join("org.example.Tool.AppImage");
+    Fixture::default().type1().write_to(&path).unwrap();
+    let info = appimage::inspect(&path).unwrap();
+    let old = lib
+        .install(&info, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let incoming = package(&env, "org.example.Tool", "Renamed", "1.0");
+    assert_eq!(lib.import_match(&incoming), (Some(&old), true));
+}
+
+#[test]
+fn removal_checks_the_packaged_identity_of_a_self_updating_sibling() {
+    let env = env();
+    let (mut lib, notebook) = install_first(&env);
+    let path = env.downloads.join("Player.AppImage");
+    let player_build = |name, version| {
+        Fixture::app("app", name, version).file("resources/app-update.yml", b"provider: github")
+    };
+    player_build("Player", "1.0").write_to(&path).unwrap();
+    let info = appimage::inspect(&path).unwrap();
+    let review = choice(&lib, &info, true);
+    let player = install_reviewed(&mut lib, &env, &path, review).unwrap();
+    player_build("Notebook", "2.0")
+        .write_to(&player.path)
+        .unwrap();
+    let plan = lib.removal_plan(&player.id, false).unwrap();
+    assert!(matches!(lib.remove(&plan), Err(LibraryError::Changed(_))));
+    player_build("Player", "2.0")
+        .write_to(&player.path)
+        .unwrap();
+    let plan = lib.removal_plan(&player.id, false).unwrap();
+    lib.remove(&plan).unwrap();
+    assert_regular_copy(&notebook.path, &notebook.sha256);
+}
+
+#[test]
+fn staged_replacement_cannot_gain_another_matching_candidate() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let build = |component: Option<&str>, file: &str| {
+        let path = env.downloads.join(file);
+        let mut package = Fixture::app("tool.bundle", "Reader", "1.0");
+        if let Some(id) = component {
+            package = package.file(
+                "usr/share/metainfo/tool.metainfo.xml",
+                format!("<component><id>{id}</id></component>").as_bytes(),
+            );
+        }
+        package.write_to(&path).unwrap();
+        appimage::inspect(&path).unwrap()
+    };
+    let first = build(Some("org.one.Reader"), "first.AppImage");
+    let original = lib
+        .install(&first, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let weak = build(None, "incoming.AppImage");
+    let (reviewed, ambiguous) = lib.import_match(&weak);
+    assert!(!ambiguous);
+    let review = review_of(&weak, reviewed, InstallMode::Copy);
+    let staged = stage(&env.paths, &weak.path, review).unwrap();
+
+    let second = build(Some("org.two.Reader"), "second.AppImage");
+    let keep = choice(&lib, &second, true);
+    install_reviewed(&mut lib, &env, &second.path, keep).unwrap();
+    assert_eq!(lib.import_match(&weak), (Some(&original), true));
+    assert!(matches!(
+        lib.install_reviewed(staged, 2),
+        Err(LibraryError::Changed(_))
+    ));
+    assert!(matches!(
+        lib.install_update(&original.id, &weak, 2),
+        Err(LibraryError::Changed(_))
+    ));
+    let keep = choice(&lib, &weak, true);
+    let saved = install_reviewed(&mut lib, &env, &weak.path, keep).unwrap();
+    assert_eq!(lib.import_match(&weak), (Some(&saved), false));
+}

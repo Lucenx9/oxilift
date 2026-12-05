@@ -424,7 +424,7 @@ impl Inner {
         entry: &HistoryEntry,
     ) -> Result<Option<(Installation, JobState)>, UpdateError> {
         let mut library = self.library.lock().map_err(|_| UpdateError::LibraryLock)?;
-        let id = &pending.info.app_id;
+        let id = &entry.app_id;
         let current = library
             .get(id)
             .ok_or_else(|| LibraryError::NotFound(id.clone()))?;
@@ -436,8 +436,8 @@ impl Inner {
         }
         require_sha256(cfg.require_checksum, pending.image.checksum.as_ref())?;
         if flags.needs_approval(cfg.policy) {
-            control.send_if_modified(Control::wait_for_approval);
             pending.stage(&self.paths, entry, false)?;
+            control.send_if_modified(Control::wait_for_approval);
             return Ok(Some((pending, JobState::AwaitingApproval)));
         }
         if launcher::is_running(&current.path) {
@@ -455,7 +455,7 @@ impl Inner {
         }
         let keep_versions = cfg.keep_versions;
         drop(cfg);
-        match library.install_update(&pending.info, keep_versions) {
+        match library.install_update(id, &pending.info, keep_versions) {
             Ok(()) => Ok(None),
             Err(LibraryError::Running(_)) => {
                 control.send_modify(|flags| flags.activity = Activity::Active);
@@ -482,10 +482,10 @@ impl Installation {
     ) -> Result<Self, UpdateError> {
         let info = appimage::inspect(image.path())?;
         image.verify_digest(&info.sha256)?;
-        if info.app_id != app.id {
+        if !app.matches_package(&info) {
             return Err(UpdateError::WrongApp {
-                expected: app.id.clone(),
-                actual: info.app_id,
+                expected: format!("{} ({})", app.id, app.name),
+                actual: format!("{} ({})", info.app_id, info.name),
             });
         }
         if info.arch != app.arch {
