@@ -149,8 +149,9 @@ impl SettingsPage {
             c.set_focusable(false);
             child = c.next_sibling();
         }
-        let (sidebar, nav) = sidebar(&sections, &emit);
         let (main, back, scroller, search, no_match) = main_area(&flow, &emit);
+        let (section_list, nav) = section_navigation(&sections, &scroller.vadjustment());
+        let sidebar = sidebar(&section_list, &emit);
         // Escape clears the search, then leaves Settings (GNOME convention).
         let e = emit.clone();
         search.connect_stop_search(move |s| {
@@ -193,8 +194,10 @@ impl SettingsPage {
             self.focus_search();
         } else if self.back.is_visible() {
             self.back.grab_focus();
-        } else if let Some(row) = self.nav.selected_row() {
+        } else if let Some(row) = self.nav.selected_row().filter(|row| row.is_mapped()) {
             row.grab_focus();
+        } else {
+            self.root.child_focus(gtk::DirectionType::TabForward);
         }
     }
 
@@ -372,8 +375,8 @@ fn install_shortcuts(root: &gtk::Box, emit: &Emit) {
     root.add_controller(keys);
 }
 
-/// Back link, section list, and the version at the bottom.
-fn sidebar(sections: &[Section], emit: &Emit) -> (gtk::Box, gtk::ListBox) {
+/// Back link, section navigation, and the version at the bottom.
+fn sidebar(section_list: &gtk::Stack, emit: &Emit) -> gtk::Box {
     let side = vbox(0);
     side.add_css_class("ox-sidebar");
     side.set_size_request(216, -1);
@@ -392,7 +395,15 @@ fn sidebar(sections: &[Section], emit: &Emit) -> (gtk::Box, gtk::ListBox) {
     head.add_css_class("ox-sidebar-head");
     head.append(&back);
     side.append(&head);
+    side.append(section_list);
+    side.append(&about());
+    side
+}
 
+fn section_navigation(
+    sections: &[Section],
+    scroll: &gtk::Adjustment,
+) -> (gtk::Stack, gtk::ListBox) {
     let nav = gtk::ListBox::new();
     nav.add_css_class("ox-nav");
     nav.set_selection_mode(gtk::SelectionMode::Single);
@@ -408,11 +419,23 @@ fn sidebar(sections: &[Section], emit: &Emit) -> (gtk::Box, gtk::ListBox) {
     nav.select_row(nav.row_at_index(0).as_ref());
     nav.set_margin_start(8);
     nav.set_margin_end(8);
-    nav.set_vexpand(true);
     nav.set_valign(gtk::Align::Start);
-    side.append(&nav);
-    side.append(&about());
-    (side, nav)
+
+    // Keep the sidebar width stable so toggling navigation cannot reflow the grid.
+    let stack = gtk::Stack::new();
+    stack.set_vexpand(true);
+    stack.set_vhomogeneous(false);
+    stack.add_named(&vbox(0), Some("empty"));
+    stack.add_named(&nav, Some("sections"));
+    let weak = stack.downgrade();
+    scroll.connect_changed(move |adjustment| {
+        if let Some(stack) = weak.upgrade() {
+            let page = adjustment.page_size();
+            let can_scroll = page > 0.0 && adjustment.upper() - adjustment.lower() > page;
+            stack.set_visible_child_name(if can_scroll { "sections" } else { "empty" });
+        }
+    });
+    (stack, nav)
 }
 
 fn about() -> gtk::Box {
