@@ -3,7 +3,7 @@
 //! before the updater can necessarily see the image in /proc.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::desktop_entry::MAIN_GROUP;
 use crate::library::AppRecord;
@@ -27,12 +27,20 @@ pub fn launch_managed(paths: &Paths, app: &AppRecord) -> io::Result<u32> {
     let arguments = keyfile.string(MAIN_GROUP, "Exec").map_err(invalid)?;
     let filename = || desktop_filename(paths, app, &entry);
     let argv = expand(&arguments, &keyfile, filename)?;
+    let directory = keyfile.string(MAIN_GROUP, "Path").ok();
+    let directory = directory
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .map(Path::new);
+    if keyfile.boolean(MAIN_GROUP, "Terminal").unwrap_or(false) {
+        // A terminal can dispatch asynchronously. Use the reviewed image's
+        // concrete path, which staged updates retain for desktop launches.
+        return super::terminal::launch(&exec.terminal_argv(&app.path, directory, argv));
+    }
     let launcher = paths.launcher(&app.id);
     let mut command = super::host_command(&launcher);
-    if let Ok(directory) = keyfile.string(MAIN_GROUP, "Path") {
-        if !directory.is_empty() {
-            command.current_dir(directory.as_str());
-        }
+    if let Some(directory) = directory {
+        command.current_dir(directory);
     }
     exec.configure(&mut command, argv)?;
     super::spawn(command)

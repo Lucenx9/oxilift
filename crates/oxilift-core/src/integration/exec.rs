@@ -67,6 +67,27 @@ impl DesktopExec {
         Ok(())
     }
 
+    /// Keep app-specific environment settings inside the terminal. The
+    /// emulator itself needs the host display, D-Bus and runtime environment.
+    pub(crate) fn terminal_argv(
+        &self,
+        image: &Path,
+        directory: Option<&Path>,
+        argv: Vec<OsString>,
+    ) -> Vec<OsString> {
+        let mut args = vec![OsString::from("/usr/bin/env")];
+        args.extend(self.environment.options(directory));
+        let mut operands = argv.into_iter().skip(1);
+        args.extend(operands.by_ref().take(self.environment.assignments.len()));
+        // env treats a program name containing '=' as another assignment.
+        if image.as_os_str().as_encoded_bytes().contains(&b'=') {
+            args.extend(["/bin/sh".into(), "-c".into(), r#"exec "$0" "$@""#.into()]);
+        }
+        args.push(image.into());
+        args.extend(operands);
+        args
+    }
+
     pub(super) fn render(&self, launcher: &Path) -> String {
         let launcher = launcher.to_string_lossy();
         let mut parts = self.environment.desktop_prefix();
@@ -229,17 +250,30 @@ impl Environment {
         Some(())
     }
 
-    fn desktop_prefix(&self) -> Vec<String> {
+    fn options(&self, directory: Option<&Path>) -> Vec<OsString> {
         let mut args = Vec::new();
         if self.clear {
             args.push("-i".into());
         }
         for key in &self.unset {
-            args.extend(["-u".into(), quote_arg(key)]);
+            args.extend(["-u".into(), key.into()]);
         }
-        if let Some(dir) = &self.directory {
-            args.extend(["-C".into(), quote_arg(dir)]);
+        let cwd = self
+            .directory
+            .as_ref()
+            .map(|dir| directory.map_or_else(|| Path::new(dir).to_owned(), |base| base.join(dir)));
+        if let Some(dir) = cwd.as_deref().or(directory) {
+            args.extend(["-C".into(), dir.into()]);
         }
+        args
+    }
+
+    fn desktop_prefix(&self) -> Vec<String> {
+        let mut args: Vec<_> = self
+            .options(None)
+            .into_iter()
+            .map(|arg| quote_arg(&arg.to_string_lossy()))
+            .collect();
         args.extend(self.assignments.iter().cloned());
         if !args.is_empty() {
             args.insert(0, "env".into());
@@ -258,5 +292,47 @@ impl Environment {
             let base = command.get_current_dir().unwrap_or_else(|| Path::new("."));
             command.current_dir(base.join(dir));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn terminal_command_applies_the_working_directory_and_environment_to_the_image() {
+        let tmp = tempfile::tempdir().unwrap();
+        let image = tmp.path().join("probe=terminal");
+        symlink("/bin/sh", &image).unwrap();
+        let subdir = tmp.path().join("project files");
+        std::fs::create_dir(&subdir).unwrap();
+        let exec = DesktopExec::new(
+            r#"env -i -C "project files" PROFILE=custom AppRun"#,
+            &LaunchOptions::default(),
+        );
+        let operands = [
+            "AppRun",
+            "PROFILE=custom",
+            "-c",
+            r#"printf '%s\n' "$PROFILE" "$PWD" "$1" "${UNRELATED-unset}""#,
+            "probe",
+            "two words;$HOME",
+        ];
+        let args = exec.terminal_argv(
+            &image,
+            Some(tmp.path()),
+            operands.map(OsString::from).to_vec(),
+        );
+        let output = Command::new(&args[0])
+            .args(&args[1..])
+            .env("UNRELATED", "outside")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!("custom\n{}\ntwo words;$HOME\nunset\n", subdir.display())
+        );
     }
 }

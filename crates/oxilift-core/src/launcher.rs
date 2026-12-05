@@ -11,6 +11,7 @@ use crate::library::LaunchOptions;
 use rustix::fs::{open, Mode, OFlags};
 
 mod managed;
+mod terminal;
 pub use managed::launch_managed;
 
 /// Starts `program` (normally an app's launcher link) detached from Oxilift,
