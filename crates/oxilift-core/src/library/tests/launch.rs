@@ -1,3 +1,5 @@
+use std::os::unix::fs::PermissionsExt;
+
 use super::*;
 use gio_unix::{prelude::AppInfoExt, DesktopAppInfo};
 
@@ -139,4 +141,53 @@ fn running_image_is_visible_to_staging_when_launch_returns() {
         .unwrap();
     let pid = launcher::launch_managed(&env.paths, lib.get(ID).unwrap()).unwrap();
     assert!(launcher::running_pids(&[image]).contains(&pid));
+}
+
+#[test]
+fn managed_terminal_dispatch_works_without_a_menu_entry() {
+    // Use a child test process so the fake terminal is never on another test's PATH.
+    const WORKER_HOME: &str = "OXILIFT_TEST_TERMINAL_HOME";
+    if let Some(home) = std::env::var_os(WORKER_HOME) {
+        let paths = Paths::under(std::path::Path::new(&home));
+        let lib = Library::open(paths.clone()).unwrap();
+        launcher::launch_managed(&paths, lib.get(ID).unwrap()).unwrap();
+        return;
+    }
+    let env = env();
+    let mut lib = install(&env);
+    let output = recorder(&env, &mut lib);
+    std::fs::write(
+        env.paths.app_meta_dir(ID).join("template.desktop"),
+        format!("{TEMPLATE}Terminal=true\n"),
+    )
+    .unwrap();
+    lib.update_settings(ID, |s| s.integration.menu_entry = false)
+        .unwrap();
+    drop(lib);
+
+    for (terminal, prefix) in [
+        ("xdg-terminal-exec", ""),
+        ("ptyxis", r#"[ "$1" = -- ] || exit 1; shift"#),
+    ] {
+        let emulator = env.downloads.join(terminal);
+        let marker = env.paths.home.join(terminal);
+        let script = format!("#!/bin/sh\n{prefix}\nexport PATH=/usr/bin:/bin OVERRIDE=terminal\n: > \"$EMULATOR_MARKER\"\nexec \"$@\"\n");
+        std::fs::write(&emulator, script).unwrap();
+        std::fs::set_permissions(&emulator, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("library::tests::launch::managed_terminal_dispatch_works_without_a_menu_entry")
+            .arg("--exact")
+            .env(WORKER_HOME, &env.paths.home)
+            .env("PATH", &env.downloads)
+            .env("EMULATOR_MARKER", &marker)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let args = recorded(&output);
+        assert!(marker.is_file());
+        assert_eq!(args[1], "user 100%");
+        assert!(args.contains(&"two words".to_owned()));
+        std::fs::remove_file(emulator).unwrap();
+    }
+    assert!(!env.paths.desktop_file(ID).exists());
 }

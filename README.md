@@ -58,13 +58,24 @@ The `.dc.html` files in `design/canvas` are the mockup sources from the Claude d
 From source, into `~/.local` (binary, desktop entry, metainfo, icons, translations):
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev gettext python3   # Debian/Ubuntu
+sudo apt install libgtk-4-dev libadwaita-1-dev gettext python3 curl xz-utils   # Debian/Ubuntu
 build-aux/install.sh            # or: build-aux/install.sh /usr/local
 ```
+
+The installer includes the checksum-pinned DwarFS readers in
+`libexec/oxilift` for native and AppImage builds. Source builds can point
+`OXILIFT_DWARFS_TOOLS` at an absolute directory containing DwarFS 0.15.10
+`dwarfsck` and `dwarfsextract`. Oxilift also checks the system bin directories.
+
+For native distribution packages, `build-aux/install.sh /usr --system-dwarfs`
+skips the reader download. Declare compatible `dwarfsck` and `dwarfsextract`
+tools as runtime dependencies. The AppImage build includes its own readers.
 
 ## Building
 
 ```sh
+build-aux/dwarfs-readers.sh "$PWD/target/readers"
+export OXILIFT_DWARFS_TOOLS="$PWD/target/readers"
 cargo test --workspace
 cargo run -p oxilift-gtk
 ```

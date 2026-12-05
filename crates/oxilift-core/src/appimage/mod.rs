@@ -1,7 +1,7 @@
 //! AppImage inspection.
 //!
 //! [`inspect`] is the whole interface: it parses the runtime ELF, reads the
-//! squashfs payload in place and returns an [`AppImageInfo`]. The AppImage is
+//! filesystem payload in place and returns an [`AppImageInfo`]. The AppImage is
 //! never executed and nothing is extracted to disk.
 
 mod payload;
@@ -148,7 +148,7 @@ pub struct AppImageInfo {
     pub size: u64,
     /// Lowercase hex SHA-256 of the whole file.
     pub sha256: String,
-    /// Squashfs compression (`zstd`, `xz`, `gzip`, …); `None` for type 1.
+    /// Squashfs codec, or `DwarFS` for a payload with per-block codecs.
     pub compression: Option<String>,
     /// Reverse-DNS id when the AppImage declares one, else a slug of the name.
     pub app_id: String,
@@ -187,19 +187,39 @@ pub fn inspect(path: &Path) -> Result<AppImageInfo, InspectError> {
     inspect_file(path, File::open(path)?)
 }
 
-pub(crate) fn inspect_file(path: &Path, mut file: File) -> Result<AppImageInfo, InspectError> {
+pub(crate) fn inspect_file(path: &Path, file: File) -> Result<AppImageInfo, InspectError> {
     let size = file.metadata()?.len();
-    let rt = runtime::read(&mut file, size)?;
+    let rt = runtime::read(&file, size)?;
     // The digest comes from the same open file as everything else, so a
     // file replaced at `path` meanwhile can't mix with these facts.
     let sha256 = sha256_at(&file)?;
 
-    let payload = match rt.kind {
-        AppImageKind::Type2 => payload::read(file, rt.payload_offset)?,
-        // ponytail: type 1 (ISO 9660) is obsolete; we report header facts only.
-        AppImageKind::Type1 => payload::Payload::default(),
-    };
+    let payload = read_payload(file, &rt.filesystem, payload::Scope::Full)?;
     Ok(assemble(path, FileFacts { size, sha256 }, rt, payload))
+}
+
+/// Reads the root desktop entry for a direct launch using the reviewed descriptor.
+pub(crate) fn requires_terminal(file: File) -> bool {
+    let read = || -> Result<_, InspectError> {
+        let rt = runtime::read(&file, file.metadata()?.len())?;
+        read_payload(file, &rt.filesystem, payload::Scope::Desktop)
+    };
+    read().ok().and_then(|p| p.desktop).is_some_and(|d| {
+        d.main("Terminal")
+            .is_some_and(|s| s.eq_ignore_ascii_case("true"))
+    })
+}
+
+fn read_payload(
+    file: File,
+    fs: &runtime::Filesystem,
+    scope: payload::Scope,
+) -> Result<payload::Payload, InspectError> {
+    match *fs {
+        runtime::Filesystem::Squashfs(offset) => payload::squashfs::read(file, offset, scope),
+        runtime::Filesystem::Dwarfs(offset) => payload::dwarfs::read(file, offset, scope),
+        runtime::Filesystem::Iso9660 => Ok(payload::Payload::default()),
+    }
 }
 
 struct FileFacts {

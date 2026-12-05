@@ -10,6 +10,7 @@ mod install;
 mod record;
 mod removal;
 mod reviewed;
+mod trash;
 
 use std::path::PathBuf;
 
@@ -26,6 +27,11 @@ pub enum LibraryError {
     #[error("{context}: {source}")]
     Io {
         context: String,
+        source: std::io::Error,
+    },
+    #[error("Trash is unavailable for {path}: {source}. Enable Trash on this volume or confirm permanent deletion.")]
+    TrashUnavailable {
+        path: PathBuf,
         source: std::io::Error,
     },
     #[error("corrupt library file {path}: {source}")]
@@ -83,6 +89,12 @@ impl Default for InstallOptions {
             keep_versions: 2,
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum ImageRemoval {
+    Trash,
+    Permanent,
 }
 
 #[derive(Debug)]
@@ -260,43 +272,90 @@ impl Library {
         ))
     }
 
-    /// Deletes the selected items of `plan` and forgets the app. Returns the
-    /// bytes freed. Refuses while the app runs.
+    /// Moves the active image to Trash, deletes the selected artifacts and forgets the app.
+    /// Returns only the size of permanently removed items.
     pub fn remove(&mut self, plan: &RemovalPlan) -> Result<u64> {
+        self.remove_with(plan, ImageRemoval::Trash)
+    }
+
+    /// Permanently deletes the reviewed image after separate, explicit confirmation.
+    pub fn remove_permanently(&mut self, plan: &RemovalPlan) -> Result<u64> {
+        self.remove_with(plan, ImageRemoval::Permanent)
+    }
+
+    fn remove_with(&mut self, plan: &RemovalPlan, mode: ImageRemoval) -> Result<u64> {
         let idx = self.index(&plan.id)?;
+        plan.verify(&self.paths, &self.apps[idx], &self.apps)?;
+        if plan.detached() {
+            // A fresh cleanup-only review never restores or moves either image.
+            return self.finish_removal(idx, plan);
+        }
+        let image_bytes = self.begin_removal(idx, plan, mode)?;
+        let outcome = self.finish_removal(idx, plan);
+        if outcome.is_err() {
+            if let Err(recovery) = self.recover_removals() {
+                tracing::warn!(%recovery, app_id = %plan.id, "could not save removal recovery");
+            }
+        }
+        outcome.map(|bytes| bytes + image_bytes)
+    }
+
+    fn begin_removal(&mut self, idx: usize, plan: &RemovalPlan, mode: ImageRemoval) -> Result<u64> {
+        let image = plan.reviewed_image(&self.apps[idx])?;
+        let original = self.record_removal(idx, mode, image)?;
         let app = &self.apps[idx];
-        // The (slow) process scan first, so the stamp is checked last.
-        if launcher::is_running(&app.path) {
-            return Err(LibraryError::Running(app.name.clone()));
-        }
-        if app.sha256 != plan.sha256 || removal::FileStamp::of(&app.path) != plan.file {
-            return Err(LibraryError::Changed(app.name.clone()));
-        }
-        if plan.overlaps_library_data(&self.paths, &self.apps) {
-            return Err(LibraryError::Changed(app.name.clone()));
-        }
-        let owns_image = removal::verify_current_image(app, true)?;
-        let started_without_image = std::mem::replace(
-            &mut self.apps[idx].removal_started_without_image,
-            !owns_image,
-        );
-        let was_removing = std::mem::replace(&mut self.apps[idx].removing, true);
-        if let Err(error) = self.save() {
-            self.apps[idx].removing = was_removing;
-            self.apps[idx].removal_started_without_image = started_without_image;
+        let moved = if app.pending_delete.is_some() {
+            plan.delete_image(app)
+        } else {
+            plan.move_to_trash(&self.paths, app).map(|()| 0)
+        };
+        if let Err(error) = moved {
+            restore_image(&self.paths, app)?;
+            let pending = std::mem::replace(&mut self.apps[idx], original);
+            if let Err(save_error) = self.save() {
+                self.apps[idx] = pending;
+                return Err(save_error);
+            }
             return Err(error);
         }
-        let freed = match remove_files(plan, &self.apps[idx], owns_image) {
-            Ok(freed) => freed,
-            Err(error) => {
-                if let Err(recovery) = self.recover_removals() {
-                    tracing::warn!(%recovery, app_id = %plan.id, "could not save removal recovery");
-                }
-                return Err(error);
+        moved
+    }
+
+    fn record_removal(
+        &mut self,
+        idx: usize,
+        mode: ImageRemoval,
+        image: Option<removal::FileStamp>,
+    ) -> Result<AppRecord> {
+        let app = &mut self.apps[idx];
+        let original = app.clone();
+        match mode {
+            ImageRemoval::Trash => {
+                app.pending_trash = image
+                    .map(|stamp| trash::PendingTrash::reserve(&self.paths, &app.path, stamp))
+                    .transpose()?;
             }
-        };
-        self.apps.remove(idx);
-        self.save()?;
+            ImageRemoval::Permanent => app.pending_delete = image,
+        }
+        app.removing = true;
+        app.removal_started_without_image = image.is_none();
+        if let Err(error) = self.save() {
+            let unsaved = std::mem::replace(&mut self.apps[idx], original);
+            if let Some(trash) = unsaved.pending_trash {
+                let _ = trash.discard_unused_info(&self.paths);
+            }
+            return Err(error);
+        }
+        Ok(original)
+    }
+
+    fn finish_removal(&mut self, idx: usize, plan: &RemovalPlan) -> Result<u64> {
+        let freed = plan.remove_selected_artifacts()?;
+        let removed = self.apps.remove(idx);
+        if let Err(error) = self.save() {
+            self.apps.insert(idx, removed);
+            return Err(error);
+        }
         integration::refresh_caches(&self.paths);
         Ok(freed)
     }
@@ -340,25 +399,21 @@ fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
     if !app.removing {
         return true;
     }
-    let missing = app
-        .path
-        .symlink_metadata()
-        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
-    if missing && !app.removal_started_without_image {
+    if let Err(error) = restore_image(paths, app) {
+        tracing::warn!(%error, app_id = %app.id, "could not restore AppImage after interrupted removal");
+        return true;
+    }
+    if app
+        .pending_delete
+        .is_some_and(|stamp| removal::FileStamp::of(&app.path) != Some(stamp))
+    {
+        // Keep the receipt for an explicit cleanup-only review.
+        return true;
+    }
+    if !keep_after_image_recovery(app) {
         return false;
     }
-    app.versions.retain(|version| {
-        !version
-            .path
-            .symlink_metadata()
-            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-    });
-    let restore = if app.removal_started_without_image && !app.path.is_file() {
-        Ok(())
-    } else {
-        restore_desktop(paths, app)
-    };
-    match restore {
+    match recover_artifacts(paths, app) {
         Ok(()) => {
             app.removing = false;
             app.removal_started_without_image = false;
@@ -368,6 +423,47 @@ fn recover_removal(paths: &Paths, app: &mut AppRecord) -> bool {
         }
     }
     true
+}
+
+/// Clear the completed image step and decide whether its record still needs cleanup.
+fn keep_after_image_recovery(app: &mut AppRecord) -> bool {
+    let had_receipt = app.pending_delete.is_some() || app.pending_trash.is_some();
+    app.pending_trash = None;
+    app.pending_delete = None;
+    let missing = app
+        .path
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    // Legacy removals committed by unlinking the image. Newer removals keep the
+    // entry for remaining cleanup even if the desktop has already emptied Trash.
+    app.removal_started_without_image |= missing && had_receipt;
+    !missing || app.removal_started_without_image
+}
+
+fn recover_artifacts(paths: &Paths, app: &mut AppRecord) -> Result<()> {
+    app.versions.retain(|version| {
+        !version
+            .path
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    });
+    if app.removal_started_without_image && !app.path.is_file() {
+        Ok(())
+    } else {
+        restore_desktop(paths, app)
+    }
+}
+
+fn restore_image(paths: &Paths, app: &AppRecord) -> Result<()> {
+    if let Some(trash) = &app.pending_trash {
+        trash
+            .restore(paths, &app.path)
+            .map_err(LibraryError::io(format!(
+                "restoring {} from Trash",
+                app.path.display()
+            )))?;
+    }
+    Ok(())
 }
 
 fn restore_desktop(paths: &Paths, app: &AppRecord) -> Result<()> {
@@ -384,19 +480,6 @@ fn restore_desktop(paths: &Paths, app: &AppRecord) -> Result<()> {
     )
     .and_then(|()| integration::apply(paths, app))
     .map_err(LibraryError::io("restoring desktop integration"))
-}
-
-fn remove_files(plan: &RemovalPlan, app: &AppRecord, owns_image: bool) -> Result<u64> {
-    let freed = plan.remove_selected_artifacts()?;
-    if removal::FileStamp::of(&app.path) != plan.file {
-        return Err(LibraryError::Changed(app.name.clone()));
-    }
-    if !owns_image {
-        return Ok(freed);
-    }
-    let image = fsutil::remove_file_counted(&app.path)
-        .map_err(LibraryError::io(format!("removing {}", app.path.display())))?;
-    Ok(freed + image)
 }
 
 #[cfg(test)]

@@ -255,7 +255,7 @@ fn can_keep_previous(old: &AppRecord, keep_path: bool) -> Result<bool> {
             Err(error) => Err(LibraryError::io("keeping previous version")(error)),
         };
     }
-    match super::removal::verify_current_image(old, false) {
+    match super::removal::verify_current_image(old, None) {
         Err(LibraryError::Changed(_)) => Ok(false),
         other => other,
     }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs a release build under a prefix:
-#   build-aux/install.sh [prefix]        (default ~/.local)
+#   build-aux/install.sh [prefix] [--system-dwarfs]  (default ~/.local)
 # Builds the native binary before installing.
 set -eu
 cd "$(dirname "$0")/.."
@@ -28,6 +28,9 @@ with open(sys.argv[1], encoding="utf-8") as messages:
 PY
 )
 
+if [ "$mode" != "--system-dwarfs" ]; then
+    build-aux/dwarfs-readers.sh "$prefix/libexec/oxilift"
+fi
 install -Dm755 "$binary" "$prefix/bin/oxilift"
 desktop="$prefix/share/applications/$id.desktop"
 if [ "$mode" = "--appdir" ]; then
