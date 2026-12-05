@@ -221,7 +221,7 @@ impl ImportPage {
         };
         let review = Review {
             sha256: info.sha256.clone(),
-            installed: existing.map(Seen::of),
+            installed: existing.map(|app| Seen::for_import(app, info, inspected.ambiguous)),
             keep_both: false,
             integration,
             menu_name,
@@ -367,7 +367,10 @@ impl ImportPage {
         let Some(keep_both) = review::choose_conflict(&self.root, &inspected).await else {
             return self.cancel();
         };
-        let installed = inspected.existing.as_ref().map(Seen::of);
+        let installed = inspected
+            .existing
+            .as_ref()
+            .map(|app| Seen::for_import(app, &inspected.info, inspected.ambiguous));
         let weak = self.weak.clone();
         let call = move |f: fn(&Self)| {
             let weak = weak.clone();
