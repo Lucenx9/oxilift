@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.lucenx9.Oxilift</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Oxilift</name>
+  <summary>Portable apps, native experience</summary>
+  <developer id="io.github.lucenx9">
+    <name>Lucenx9</name>
+  </developer>
+  <description>
+    <p>
+      Oxilift installs, integrates, updates and removes AppImages. It reads an
+      AppImage without running it, shows what it is before anything is
+      copied, and adds it to your app menu.
+    </p>
+    <ul>
+      <li>A library of your AppImages with search, filters, list and grid views</li>
+      <li>Desktop integration: menu entry, icon, URL handlers, optional command in PATH</li>
+      <li>Updates from GitHub Releases and zsync, with checksum checks, delta downloads and history</li>
+      <li>Updates for a running app wait until you quit it</li>
+      <li>Rollback to kept previous versions</li>
+      <li>Removal that lists every file and keeps your data unless you tick it</li>
+    </ul>
+    <p>Everything stays in your home folder; no administrator access is needed.</p>
+  </description>
+  <launchable type="desktop-id">io.github.lucenx9.Oxilift.desktop</launchable>
+  <url type="homepage">https://github.com/Lucenx9/oxilift</url>
+  <url type="bugtracker">https://github.com/Lucenx9/oxilift/issues</url>
+  <url type="vcs-browser">https://github.com/Lucenx9/oxilift</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Library</caption>
+      <image>https://raw.githubusercontent.com/Lucenx9/oxilift/main/docs/screenshots/library-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Updates</caption>
+      <image>https://raw.githubusercontent.com/Lucenx9/oxilift/main/docs/screenshots/updates-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Reviewing an AppImage before installing it</caption>
+      <image>https://raw.githubusercontent.com/Lucenx9/oxilift/main/docs/screenshots/import-light.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <provides>
+    <binary>oxilift</binary>
+    <mediatype>application/vnd.appimage</mediatype>
+    <mediatype>application/x-iso9660-appimage</mediatype>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-04">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

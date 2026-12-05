@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    name: Native build and tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev gettext desktop-file-utils appstream \
+            dbus-daemon python3-gi xauth xdotool xvfb
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: fmt
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: test
+        run: cargo test --workspace --locked
+      - name: Validate AppStream metadata
+        run: appstreamcli validate --no-net crates/oxilift-gtk/data/io.github.lucenx9.Oxilift.metainfo.xml
+      - name: Build and smoke-test the native installation
+        run: xvfb-run -a dbus-run-session -- /usr/bin/python3 build-aux/smoke-native.py
+      - name: Minimum supported Rust
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal
+          cargo +1.92.0 check --workspace --locked
+
+  audit:
+    name: Dependency and workflow audits
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Audit Rust dependencies
+        run: |
+          audit_dir=$(mktemp -d)
+          trap 'rm -rf "$audit_dir"' EXIT
+          asset=cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          curl --fail --silent --show-error --location \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$asset" \
+            --output "$audit_dir/$asset"
+          printf '%s  %s\n' f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c \
+            "$audit_dir/$asset" | sha256sum --check
+          tar -xzf "$audit_dir/$asset" -C "$audit_dir" --strip-components=1
+          "$audit_dir/cargo-deny" --locked check advisories licenses sources
+      - name: Audit GitHub Actions
+        uses: zizmorcore/zizmor-action@53290badfa369cb0bf7ad16342cb62c2fa47ac7b # v0.8.0
+        with:
+          advanced-security: false
+          inputs: .github/workflows
+          online-audits: false
+          version: 1.30.1
+
+  appimage:
+    name: Development AppImage
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev gettext desktop-file-utils appstream \
+            librsvg2-dev file
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Validate desktop entry and metainfo
+        run: |
+          desktop-file-validate crates/oxilift-gtk/data/io.github.lucenx9.Oxilift.desktop
+          appstreamcli validate --no-net crates/oxilift-gtk/data/io.github.lucenx9.Oxilift.metainfo.xml
+      - name: Build the AppImage
+        run: build-aux/appimage.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Oxilift-AppImage
+          path: dist/*

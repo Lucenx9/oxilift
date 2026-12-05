@@ -1,0 +1,611 @@
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use reqwest::{header, redirect, RequestBuilder, Response, StatusCode, Url};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use sha1::{Digest, Sha1};
+
+use super::{classify, source, zsync, Source, Support, Tag, UpdateError};
+use crate::{appimage, library::AppRecord};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Checksum {
+    Sha256(String),
+    Sha1(String),
+}
+
+/// An update found by a check. Serializable so a UI can keep what the
+/// last check found across restarts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Available {
+    pub app_id: String,
+    pub current_version: Option<String>,
+    pub new_version: Option<String>,
+    pub url: String,
+    #[serde(default)]
+    pub(super) filename: Option<String>,
+    pub size: Option<u64>,
+    pub checksum: Option<Checksum>,
+    pub zsync_url: Option<String>,
+    pub source_label: String,
+    pub(super) installed: Box<InstalledIdentity>,
+}
+
+impl Available {
+    /// Whether this was found for the app as it is installed now (same
+    /// file, same update source).
+    pub fn still_applies(&self, app: &AppRecord) -> bool {
+        self.installed.validate(app).is_ok()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledIdentity {
+    sha256: String,
+    source: Option<String>,
+}
+
+impl InstalledIdentity {
+    pub fn from_record(app: &AppRecord) -> Self {
+        Self {
+            sha256: app.sha256.clone(),
+            source: app.update_source().map(str::to_owned),
+        }
+    }
+
+    pub fn validate(&self, app: &AppRecord) -> Result<(), UpdateError> {
+        if app.self_updating {
+            return Err(UpdateError::SelfUpdating);
+        }
+        if self.sha256 != app.sha256 {
+            return Err(UpdateError::AppChanged(app.id.clone()));
+        }
+        if self.source.as_deref() != app.update_source() {
+            return Err(UpdateError::SourceChanged(app.id.clone()));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckOutcome {
+    UpToDate,
+    Available(Box<Available>),
+}
+
+#[derive(Debug, Clone)]
+pub struct Client {
+    http: reqwest::Client,
+    api_base: String,
+    authorization: Option<header::HeaderValue>,
+}
+
+const MAX_GITHUB_JSON: usize = 8 * 1024 * 1024;
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+    size: Option<u64>,
+    digest: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SearchResult {
+    items: Vec<Repository>,
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    full_name: String,
+}
+
+impl Client {
+    pub fn new(token: Option<String>) -> Result<Self, UpdateError> {
+        Self::with_read_timeout(token, READ_TIMEOUT)
+    }
+
+    pub(super) fn with_read_timeout(
+        token: Option<String>,
+        read_timeout: Duration,
+    ) -> Result<Self, UpdateError> {
+        let authorization = token
+            .filter(|token| !token.is_empty())
+            .map(|token| {
+                let mut value = header::HeaderValue::from_str(&format!("Bearer {token}"))
+                    .map_err(|_| UpdateError::InvalidSource("invalid GitHub token".into()))?;
+                value.set_sensitive(true);
+                Ok::<_, UpdateError>(value)
+            })
+            .transpose()?;
+        Ok(Self {
+            http: reqwest::Client::builder()
+                .user_agent(concat!("Oxilift/", env!("CARGO_PKG_VERSION")))
+                .connect_timeout(Duration::from_secs(15))
+                .read_timeout(read_timeout)
+                .redirect(redirect::Policy::custom(|attempt| {
+                    if secure_redirect(attempt.url(), attempt.previous()) {
+                        redirect::Policy::limited(10).redirect(attempt)
+                    } else {
+                        attempt.error("insecure update redirect")
+                    }
+                }))
+                .build()?,
+            api_base: "https://api.github.com".into(),
+            authorization,
+        })
+    }
+
+    pub fn with_api_base(mut self, base: impl Into<String>) -> Self {
+        self.api_base = base.into();
+        self
+    }
+
+    pub async fn check(&self, app: &AppRecord) -> Result<CheckOutcome, UpdateError> {
+        let source = match classify(app) {
+            Support::Supported(source) => source,
+            Support::Unavailable => return Err(UpdateError::SelfUpdating),
+            Support::Unknown => return Err(UpdateError::UnknownSource),
+        };
+        let with_zsync = matches!(source, Source::GithubReleases { zsync: true, .. });
+        let available = match source {
+            Source::GithubReleases {
+                owner,
+                repo,
+                tag,
+                pattern,
+                ..
+            }
+            | Source::GithubDirect {
+                owner,
+                repo,
+                tag,
+                pattern,
+            } => {
+                let release = self.release(&owner, &repo, &tag).await?;
+                self.github_update(
+                    app,
+                    release,
+                    AssetPattern {
+                        pattern: &pattern,
+                        with_zsync,
+                    },
+                )
+                .await?
+                .map(|mut available| {
+                    available.source_label = format!("GitHub · {owner}/{repo}");
+                    available
+                })
+            }
+            Source::Zsync { url } => self.direct_update(app, url).await?,
+        };
+        Ok(available.map_or(CheckOutcome::UpToDate, |update| {
+            CheckOutcome::Available(Box::new(update))
+        }))
+    }
+
+    /// Find a GitHub search result whose latest release ships a host AppImage.
+    pub async fn suggest_github(
+        &self,
+        app_name: &str,
+    ) -> Result<Option<(String, String)>, UpdateError> {
+        if app_name.trim().is_empty() {
+            return Ok(None);
+        }
+        let mut url = self.api_url(&["search", "repositories"])?;
+        url.query_pairs_mut()
+            .append_pair("q", &format!("{app_name} in:name"))
+            .append_pair("per_page", "10");
+        let matches: SearchResult = self.github_json(url).await?;
+        for repo in matches.items {
+            let Some((owner, name)) = repo.full_name.split_once('/') else {
+                continue;
+            };
+            let release = match self.release(owner, name, &Tag::Latest).await {
+                Err(UpdateError::Http(error)) if error.status() == Some(StatusCode::NOT_FOUND) => {
+                    continue;
+                }
+                result => result?,
+            };
+            if release
+                .assets
+                .iter()
+                .any(|asset| asset_for_arch(&asset.name, appimage::Arch::host()))
+            {
+                return Ok(Some((owner.into(), name.into())));
+            }
+        }
+        Ok(None)
+    }
+
+    fn api_url(&self, segments: &[&str]) -> Result<Url, UpdateError> {
+        let invalid = || UpdateError::InvalidSource("invalid GitHub API base".into());
+        let mut url = Url::parse(&self.api_base).map_err(|_| invalid())?;
+        if !source::secure_url(&url) {
+            return Err(invalid());
+        }
+        url.path_segments_mut()
+            .map_err(|_| invalid())?
+            .pop_if_empty()
+            .extend(segments);
+        Ok(url)
+    }
+
+    async fn github_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, UpdateError> {
+        let mut request = self
+            .http
+            .get(url)
+            .timeout(Duration::from_secs(30))
+            .header(header::ACCEPT, "application/vnd.github+json");
+        if let Some(value) = &self.authorization {
+            request = request.header(header::AUTHORIZATION, value);
+        }
+        let mut response = request.send().await?.error_for_status()?;
+        let too_large = || UpdateError::GithubResponseTooLarge {
+            limit: MAX_GITHUB_JSON,
+        };
+        if response
+            .content_length()
+            .is_some_and(|len| len > MAX_GITHUB_JSON as u64)
+        {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if chunk.len() > MAX_GITHUB_JSON - bytes.len() {
+                return Err(too_large());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    async fn release(&self, owner: &str, repo: &str, tag: &Tag) -> Result<Release, UpdateError> {
+        let base = ["repos", owner, repo, "releases"];
+        match tag {
+            Tag::Latest => {
+                self.github_json(self.api_url(&[&base[..], &["latest"]].concat())?)
+                    .await
+            }
+            Tag::Named(tag) => {
+                self.github_json(self.api_url(&[&base[..], &["tags", tag]].concat())?)
+                    .await
+            }
+            Tag::LatestPre => {
+                let releases: Vec<Release> = self.github_json(self.api_url(&base)?).await?;
+                releases.into_iter().find(|r| !r.draft).ok_or_else(|| {
+                    UpdateError::NoAsset(format!("{owner}/{repo} (no published release)"))
+                })
+            }
+        }
+    }
+
+    async fn github_update(
+        &self,
+        app: &AppRecord,
+        release: Release,
+        selection: AssetPattern<'_>,
+    ) -> Result<Option<Available>, UpdateError> {
+        let version = strip_v(release.tag_name.trim());
+        let new_version = (!version.is_empty()).then(|| version.to_owned());
+        let Some(asset) = selection.find(&release.assets, app.arch) else {
+            return if matching_versions(&app.version, &new_version) {
+                Ok(None)
+            } else {
+                Err(UpdateError::NoAsset(selection.pattern.into()))
+            };
+        };
+        secure_request_url(&asset.browser_download_url)?;
+        let control_name = format!("{}.zsync", asset.name);
+        let control = release.assets.iter().find(|a| a.name == control_name);
+        let zsync_url = control.map(|a| a.browser_download_url.clone());
+        let mut checksum = self.github_sha256(&release.assets, asset).await;
+        if let (None, Some(url)) = (&checksum, &zsync_url) {
+            checksum = self
+                .read_zsync_header(url)
+                .await
+                .and_then(|(bytes, _)| Ok(zsync::Header::parse(&bytes)?.sha1()))
+                .unwrap_or_else(|error| {
+                    tracing::debug!(%error, "could not read zsync checksum");
+                    None
+                })
+                .map(Checksum::Sha1);
+        }
+        let update = Available {
+            app_id: app.id.clone(),
+            current_version: app.version.clone(),
+            new_version,
+            url: asset.browser_download_url.clone(),
+            filename: Some(asset.name.clone()),
+            size: asset.size,
+            checksum,
+            zsync_url,
+            source_label: String::new(),
+            installed: Box::new(InstalledIdentity::from_record(app)),
+        };
+        different_content(app, update).await
+    }
+
+    async fn github_sha256(&self, assets: &[Asset], asset: &Asset) -> Option<Checksum> {
+        if let Some(hash) = asset
+            .digest
+            .as_deref()
+            .and_then(|digest| digest.strip_prefix("sha256:"))
+            .and_then(|hash| valid_hash(hash, 64))
+        {
+            return Some(Checksum::Sha256(hash));
+        }
+
+        let sibling = format!("{}.sha256", asset.name);
+        let candidates = assets.iter().filter(|a| a.name == sibling).chain(
+            assets
+                .iter()
+                .filter(|a| a.name.starts_with("SHA256SUMS") || a.name.ends_with(".sha256sum")),
+        );
+        for sums in candidates {
+            match self.read_checksum(sums, asset, sums.name == sibling).await {
+                Ok(Some(hash)) => return Some(Checksum::Sha256(hash)),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::debug!(%error, asset = %sums.name, "could not read checksums")
+                }
+            }
+        }
+        None
+    }
+
+    async fn read_checksum(
+        &self,
+        sums: &Asset,
+        asset: &Asset,
+        sidecar: bool,
+    ) -> Result<Option<String>, UpdateError> {
+        let mut response = self.metadata_request(&sums.browser_download_url).await?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if bytes.len() + chunk.len() > 1024 * 1024 {
+                return Ok(None);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(std::str::from_utf8(&bytes).ok().and_then(|text| {
+            text.lines()
+                .find_map(|line| checksum_line(line, &asset.name, sidecar))
+        }))
+    }
+
+    async fn direct_update(
+        &self,
+        app: &AppRecord,
+        url: String,
+    ) -> Result<Option<Available>, UpdateError> {
+        let (bytes, base) = self.read_zsync_header(&url).await?;
+        let header = zsync::Header::parse(&bytes)?;
+        let update = Available {
+            app_id: app.id.clone(),
+            current_version: app.version.clone(),
+            new_version: header
+                .get("Filename")
+                .and_then(|filename| Path::new(filename).file_stem()?.to_str())
+                .and_then(appimage::version_from_filename),
+            url: header.url(&base)?.into(),
+            filename: header
+                .get("Filename")
+                .filter(|name| super::valid_image_filename(Path::new(name)))
+                .map(str::to_owned),
+            size: header.length(),
+            checksum: header.sha1().map(Checksum::Sha1),
+            zsync_url: Some(url),
+            source_label: format!("zsync · {}", base.host_str().unwrap_or_default()),
+            installed: Box::new(InstalledIdentity::from_record(app)),
+        };
+        different_content(app, update).await
+    }
+
+    pub(super) fn get(&self, url: &str) -> Result<RequestBuilder, UpdateError> {
+        Ok(self.http.get(secure_request_url(url)?))
+    }
+
+    async fn metadata_request(&self, url: &str) -> Result<Response, UpdateError> {
+        Ok(self
+            .get(url)?
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await?
+            .error_for_status()?)
+    }
+
+    async fn read_zsync_header(&self, url: &str) -> Result<(Vec<u8>, Url), UpdateError> {
+        let mut response = self.metadata_request(url).await?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            let start = bytes.len().saturating_sub(3);
+            let take = chunk.len().min(zsync::MAX_HEADER - bytes.len());
+            bytes.extend_from_slice(&chunk[..take]);
+            let tail = &bytes[start..];
+            if tail.windows(2).any(|w| w == b"\n\n") || tail.windows(4).any(|w| w == b"\r\n\r\n") {
+                return Ok((bytes, response.url().clone()));
+            }
+            if bytes.len() == zsync::MAX_HEADER {
+                break;
+            }
+        }
+        Err(UpdateError::Zsync("missing header terminator"))
+    }
+}
+
+fn secure_request_url(url: &str) -> Result<Url, UpdateError> {
+    Url::parse(url)
+        .ok()
+        .filter(source::secure_url)
+        .ok_or_else(|| {
+            UpdateError::InvalidSource("update URL must use HTTPS without credentials".into())
+        })
+}
+
+fn secure_redirect(url: &Url, previous: &[Url]) -> bool {
+    source::secure_url(url)
+        && (url.scheme() == "https" || previous.iter().all(|url| url.scheme() == "http"))
+}
+
+fn appimage_asset(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("appimage"))
+}
+
+fn asset_for_arch(name: &str, arch: appimage::Arch) -> bool {
+    let aliases: &[&str] = match arch {
+        appimage::Arch::X86_64 => &["x86_64", "x86-64", "amd64", "x64"],
+        appimage::Arch::Aarch64 => &["aarch64", "arm64"],
+        appimage::Arch::Armhf => &["armhf", "armv7", "armv7l"],
+        appimage::Arch::I686 => &["i386", "i686", "x86"],
+        appimage::Arch::Other(_) => return false,
+    };
+    let name = name.to_ascii_lowercase();
+    appimage_asset(&name)
+        && aliases.iter().any(|alias| {
+            name.match_indices(alias).any(|(start, _)| {
+                let tail = &name[start + alias.len()..];
+                let word = |c: char| c.is_ascii_alphanumeric();
+                !name[..start].ends_with(word)
+                    && !tail.starts_with(word)
+                    && (*alias != "x86" || !(tail.starts_with("_64") || tail.starts_with("-64")))
+            })
+        })
+}
+
+struct AssetPattern<'a> {
+    pattern: &'a str,
+    with_zsync: bool,
+}
+
+impl AssetPattern<'_> {
+    fn find<'a>(&self, assets: &'a [Asset], arch: appimage::Arch) -> Option<&'a Asset> {
+        // Keep release ordering within each preference.
+        let prefer_arch = |asset: &&Asset| !asset_for_arch(&asset.name, arch);
+        if self.with_zsync {
+            assets
+                .iter()
+                .filter_map(|control| {
+                    let name = control.name.strip_suffix(".zsync")?;
+                    if appimage_asset(name) && source::glob(self.pattern, &control.name) {
+                        assets.iter().find(|asset| asset.name == name)
+                    } else {
+                        None
+                    }
+                })
+                .min_by_key(prefer_arch)
+        } else {
+            assets
+                .iter()
+                .filter(|a| appimage_asset(&a.name) && source::glob(self.pattern, &a.name))
+                .min_by_key(prefer_arch)
+        }
+    }
+}
+
+pub(super) fn valid_hash(hash: &str, digits: usize) -> Option<String> {
+    (hash.len() == digits && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| hash.to_ascii_lowercase())
+}
+
+fn checksum_line(line: &str, target: &str, sidecar: bool) -> Option<String> {
+    let line = line.trim();
+    if let Some(bsd) = line.strip_prefix("SHA256 (") {
+        let (name, hash) = bsd.rsplit_once(") = ")?;
+        return (name == target).then(|| valid_hash(hash, 64)).flatten();
+    }
+    let split = line.find(char::is_whitespace);
+    match split {
+        Some(i) => {
+            let name = line[i..].trim_start().trim_start_matches('*');
+            let name = name.strip_prefix("./").unwrap_or(name);
+            (name == target)
+                .then(|| valid_hash(&line[..i], 64))
+                .flatten()
+        }
+        None if sidecar => valid_hash(line, 64),
+        None => None,
+    }
+}
+
+fn strip_v(version: &str) -> &str {
+    version.strip_prefix(['v', 'V']).unwrap_or(version)
+}
+
+fn matching_versions(current: &Option<String>, next: &Option<String>) -> bool {
+    current
+        .as_deref()
+        .zip(next.as_deref())
+        .is_some_and(|(a, b)| same_version(a, b))
+}
+
+pub(super) fn same_version(a: &str, b: &str) -> bool {
+    let (a, b) = (strip_v(a.trim()), strip_v(b.trim()));
+    if a == b {
+        return true;
+    }
+    fn parts(version: &str) -> Option<(Vec<&str>, &str)> {
+        let end = version
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(version.len());
+        let mut numbers = version[..end].split('.').collect::<Vec<_>>();
+        if numbers.contains(&"") {
+            return None;
+        }
+        for number in &mut numbers {
+            *number = number.trim_start_matches('0');
+        }
+        while numbers.last() == Some(&"") {
+            numbers.pop();
+        }
+        Some((numbers, &version[end..]))
+    }
+    parts(a).zip(parts(b)).is_some_and(|(a, b)| a == b)
+}
+
+async fn different_content(
+    app: &AppRecord,
+    update: Available,
+) -> Result<Option<Available>, UpdateError> {
+    let equal = match &update.checksum {
+        Some(Checksum::Sha256(hash)) => hash.eq_ignore_ascii_case(&app.sha256),
+        Some(Checksum::Sha1(hash)) => {
+            let path = app.path.clone();
+            let local = tokio::task::spawn_blocking(move || sha1_file(&path)).await??;
+            hash.eq_ignore_ascii_case(&local)
+        }
+        None => matching_versions(&app.version, &update.new_version),
+    };
+    Ok((!equal).then_some(update))
+}
+
+fn sha1_file(path: &Path) -> io::Result<String> {
+    let mut digest = Sha1::new();
+    io::copy(&mut std::fs::File::open(path)?, &mut digest)?;
+    Ok(hex::encode(digest.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn https_redirect_cannot_downgrade_even_to_test_loopback() {
+        let origin = Url::parse("https://example.test/control.zsync").unwrap();
+        let loopback = Url::parse("http://127.0.0.1/control.zsync").unwrap();
+        assert!(source::secure_url(&loopback));
+        assert!(!secure_redirect(&loopback, std::slice::from_ref(&origin)));
+        assert!(secure_redirect(&origin, &[loopback]));
+    }
+}

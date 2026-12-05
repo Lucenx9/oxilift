@@ -1,0 +1,603 @@
+//! Import (`Import.dc.html`): Choose file → Inspect → Review & integrate →
+//! Install.
+//!
+//! Every way in (Add, drop, open-with, Adopt) calls [`ImportPage::start`].
+//! Files that arrive together queue up and are reviewed one at a time.
+//! Inspection reads the file; it never runs it.
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
+
+use adw::prelude::*;
+use gtk::{gdk, glib};
+use oxilift_core::library::{InstallMode, Integration, LibraryError, Review, Seen};
+
+use crate::backend::{Backend, Entry, Inspected};
+use crate::i18n::{fill, gettext, n_};
+use crate::widgets::{self, ellipsized, hbox, label, vbox, wrapped};
+
+mod checks;
+mod review;
+
+/// Steps as shown in the sidebar, 1-based.
+pub const STEPS: [&str; 4] = [
+    n_("Choose file"),
+    n_("Inspect"),
+    n_("Review & integrate"),
+    n_("Install"),
+];
+
+#[derive(Debug, Clone)]
+pub enum ImportAction {
+    /// The step changed (1–4; 5 when the install finished).
+    Step(usize),
+    /// Asks the window for the file chooser; `replace` swaps the chosen
+    /// files in for the current one (see [`ImportPage::replace`]).
+    ChooseFiles {
+        replace: bool,
+    },
+    /// Nothing left to import; go back to the library.
+    Close,
+    /// An app was installed; the library needs reloading.
+    Installed,
+    Launch(Entry),
+    Details(Entry),
+    OpenSettings,
+    Toast(String),
+    /// Files need the review screen: show the import page.
+    Review,
+}
+
+type Emit = Rc<dyn Fn(ImportAction)>;
+
+pub struct ImportPage {
+    root: adw::ToolbarView,
+    step_label: gtk::Label,
+    queue: RefCell<VecDeque<PathBuf>>,
+    /// (files finished or skipped, files in this batch)
+    progress: Cell<(usize, usize)>,
+    step: Cell<usize>,
+    /// The review on screen and its Install button, shown again when an
+    /// install fails for a reason other than the file changing.
+    review: RefCell<Option<review::View>>,
+    /// "Next file" / "Close" style button whose label depends on the queue.
+    next_button: RefCell<Option<(gtk::Button, String, String)>>,
+    backend: Rc<Backend>,
+    emit: Emit,
+    weak: Weak<Self>,
+}
+
+impl ImportPage {
+    pub fn new(backend: Rc<Backend>, emit: Emit) -> Rc<Self> {
+        Rc::new_cyclic(|weak: &Weak<Self>| {
+            let bar = crate::widgets::header_bar();
+            bar.set_show_start_title_buttons(false);
+            bar.set_title_widget(Some(&hbox(0)));
+            let title = hbox(10);
+            title.set_margin_start(8);
+            title.append(&label(&gettext("Import AppImage"), &["ox-title"]));
+            let step_label = label("", &["ox-subtle", "ox-label"]);
+            title.append(&step_label);
+            bar.pack_start(&title);
+            let root = adw::ToolbarView::new();
+            root.add_css_class("ox-content");
+            root.add_top_bar(&bar);
+            let page = Self {
+                root,
+                step_label,
+                queue: RefCell::new(VecDeque::new()),
+                progress: Cell::new((0, 0)),
+                step: Cell::new(1),
+                review: RefCell::default(),
+                next_button: RefCell::default(),
+                backend,
+                emit,
+                weak: weak.clone(),
+            };
+            page.install_shortcuts();
+            page.show_choose();
+            page
+        })
+    }
+
+    pub fn widget(&self) -> gtk::Widget {
+        self.root.clone().upcast()
+    }
+
+    /// Current step (1–4; 5 when done), for the sidebar.
+    pub fn step(&self) -> usize {
+        self.step.get()
+    }
+
+    pub fn refresh_location(&self) {
+        let Some(view) = self.review.borrow().clone().filter(|_| self.step() == 3) else {
+            return;
+        };
+        let backend = self.backend.clone();
+        let folder = backend.apps_dir();
+        view.set_destination(&backend, &folder);
+        glib::spawn_future_local(async move {
+            let target = folder.clone();
+            let free = crate::backend::blocking(move || crate::backend::free_space(&target))
+                .await
+                .ok()
+                .flatten();
+            if backend.apps_dir() == folder {
+                view.set_free_space(free);
+            }
+        });
+    }
+
+    /// Queues `paths`. Starts on the first one unless a file is already
+    /// being reviewed or installed.
+    pub fn start(&self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        // Busy: reviewing, installing, or showing a result with more files
+        // queued. A finished batch's result screen just gets replaced.
+        let busy = match self.step.get() {
+            2..=4 => true,
+            5 => !self.queue.borrow().is_empty(),
+            _ => false,
+        };
+        let (done, total) = if busy {
+            self.progress.get()
+        } else {
+            (0, self.queue.borrow().len())
+        };
+        self.progress.set((done, total + paths.len()));
+        self.queue.borrow_mut().extend(paths);
+        if busy {
+            self.update_header();
+            self.refresh_next();
+        } else {
+            self.next();
+        }
+    }
+
+    /// Settings → *New AppImages: Integrate automatically*: installs each
+    /// file with the default integration, without the review screen. A file
+    /// that can't be installed as is (wrong architecture, already installed,
+    /// unreadable, or the install fails) goes to the review screen instead.
+    pub fn integrate(&self, paths: Vec<PathBuf>) {
+        let Some(page) = self.weak.upgrade() else {
+            return;
+        };
+        glib::spawn_future_local(async move {
+            let mut review = Vec::new();
+            for path in paths {
+                match page.install_quietly(&path).await {
+                    Some(name) => {
+                        (page.emit)(ImportAction::Installed);
+                        (page.emit)(ImportAction::Toast(fill("{} is installed", &[&name])));
+                    }
+                    None => review.push(path),
+                }
+            }
+            if !review.is_empty() {
+                (page.emit)(ImportAction::Review);
+                page.start(review);
+            }
+        });
+    }
+
+    /// The app's name when installed; `None` when it needs a review.
+    async fn install_quietly(&self, path: &std::path::Path) -> Option<String> {
+        let inspected = self.backend.inspect(path.to_path_buf()).await.ok()?;
+        let info = &inspected.info;
+        let existing = inspected.existing.as_ref();
+        if checks::blocking(&checks::checks(info, &inspected.host)) || inspected.is_installed_copy()
+        {
+            return None;
+        }
+        let (integration, menu_name) = match existing {
+            Some(r) => (r.settings.integration, r.settings.menu_name.clone()),
+            None => {
+                let d = &self.backend.config.borrow().integration;
+                let integration = Integration {
+                    menu_entry: d.menu_entry,
+                    icon: d.icon,
+                    mime_handlers: d.mime_handlers,
+                    add_to_path: d.add_to_path,
+                };
+                (integration, None)
+            }
+        };
+        let mode = if path.parent() == Some(self.backend.apps_dir().as_path()) {
+            InstallMode::InPlace
+        } else if self.backend.config.borrow().storage.move_on_import {
+            InstallMode::Move
+        } else {
+            InstallMode::Copy
+        };
+        let review = Review {
+            sha256: info.sha256.clone(),
+            installed: existing.map(Seen::of),
+            integration,
+            menu_name,
+            mode,
+        };
+        let entry = self
+            .backend
+            .install_reviewed(path.to_path_buf(), review)
+            .await
+            .map_err(|e| tracing::warn!("{e:#}"))
+            .ok()?;
+        Some(entry.name)
+    }
+
+    /// Reviews `paths` instead of the current file (Change file, after the
+    /// chooser returned them).
+    pub fn replace(&self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let (done, total) = self.progress.get();
+        self.progress
+            .set((done, total.saturating_sub(1) + paths.len()));
+        let mut queue = self.queue.borrow_mut();
+        for p in paths.into_iter().rev() {
+            queue.push_front(p);
+        }
+        drop(queue);
+        self.next();
+    }
+
+    /// Keeps a button's label in step with what is left in the queue.
+    fn track_next(&self, button: &gtk::Button, more: String, last: String) {
+        *self.next_button.borrow_mut() = Some((button.clone(), more, last));
+        self.refresh_next();
+    }
+
+    fn refresh_next(&self) {
+        if let Some((b, more, last)) = self.next_button.borrow().as_ref() {
+            b.set_label(if self.queue.borrow().is_empty() {
+                last
+            } else {
+                more
+            });
+        }
+    }
+
+    fn set_step(&self, step: usize) {
+        self.step.set(step);
+        self.update_header();
+        (self.emit)(ImportAction::Step(step));
+    }
+
+    fn update_header(&self) {
+        let step = self.step.get().min(STEPS.len()).to_string();
+        let mut text = fill("Step {} of {}", &[&step, &STEPS.len().to_string()]);
+        let (done, total) = self.progress.get();
+        if total > 1 {
+            let current = (done + 1).min(total).to_string();
+            text.push_str(" · ");
+            text.push_str(&fill("File {} of {}", &[&current, &total.to_string()]));
+        }
+        self.step_label.set_text(&text);
+    }
+
+    fn set_content(&self, child: &impl IsA<gtk::Widget>) {
+        self.next_button.borrow_mut().take();
+        self.root.set_content(Some(child));
+    }
+
+    /// Takes the next queued file, or goes back to the start.
+    fn next(&self) {
+        let Some(path) = self.queue.borrow_mut().pop_front() else {
+            self.progress.set((0, 0));
+            self.show_choose();
+            return;
+        };
+        self.inspect(path);
+    }
+
+    /// Counts the current file as finished and moves on.
+    fn advance(&self) {
+        let (done, total) = self.progress.get();
+        self.progress.set((done + 1, total));
+        self.next();
+    }
+
+    /// Drops the current file. Leaves the page when nothing else is queued.
+    fn cancel(&self) {
+        let last = self.queue.borrow().is_empty();
+        self.advance();
+        if last {
+            (self.emit)(ImportAction::Close);
+        }
+    }
+
+    /// Opens the file chooser; the current file stays until it returns
+    /// something to review instead.
+    fn change_file(&self) {
+        (self.emit)(ImportAction::ChooseFiles { replace: true });
+    }
+
+    fn show_choose(&self) {
+        let choose = gtk::Button::with_label(&gettext("Choose file…"));
+        choose.add_css_class("suggested-action");
+        choose.add_css_class("pill");
+        choose.set_halign(gtk::Align::Center);
+        let emit = self.emit.clone();
+        choose.connect_clicked(move |_| emit(ImportAction::ChooseFiles { replace: false }));
+        let page = adw::StatusPage::new();
+        page.set_icon_name(Some("oxilift-import-symbolic"));
+        page.set_title(&gettext("Choose an AppImage"));
+        page.set_description(Some(&gettext(
+            "Oxilift reads the file to show you what it is; nothing is run.",
+        )));
+        page.set_child(Some(&choose));
+        page.add_css_class("ox-import-status");
+        page.add_css_class("compact");
+        self.set_content(&page);
+        self.set_step(1);
+    }
+
+    fn inspect(&self, path: PathBuf) {
+        self.review.borrow_mut().take();
+        self.set_content(&busy(
+            &fill("Reading {}…", &[&file_name(&path)]),
+            &gettext("Checking the format, architecture and contents. Nothing is run."),
+        ));
+        self.set_step(2);
+        let Some(page) = self.weak.upgrade() else {
+            return;
+        };
+        glib::spawn_future_local(async move {
+            match page.backend.inspect(path.clone()).await {
+                Ok(inspected) => page.show_review(path, inspected),
+                Err(e) => page.show_error(&path, &e),
+            }
+        });
+    }
+
+    fn show_review(&self, path: PathBuf, inspected: Inspected) {
+        let weak = self.weak.clone();
+        let call = move |f: fn(&Self)| {
+            let weak = weak.clone();
+            Rc::new(move || {
+                if let Some(page) = weak.upgrade() {
+                    f(&page);
+                }
+            })
+        };
+        let weak = self.weak.clone();
+        let p = path.clone();
+        let sha256 = inspected.info.sha256.clone();
+        let installed = inspected.existing.as_ref().map(Seen::of);
+        let handlers = review::Handlers {
+            install: Rc::new(move |choice: review::Reviewed| {
+                let review = Review {
+                    sha256: sha256.clone(),
+                    installed: installed.clone(),
+                    integration: choice.integration,
+                    menu_name: choice.menu_name,
+                    mode: choice.mode,
+                };
+                if let Some(page) = weak.upgrade() {
+                    page.install(p.clone(), review);
+                }
+            }),
+            cancel: call(Self::cancel),
+            change_file: call(Self::change_file),
+            open_settings: {
+                let emit = self.emit.clone();
+                Rc::new(move || emit(ImportAction::OpenSettings))
+            },
+        };
+        let subject = review::Subject {
+            path: &path,
+            inspected: &inspected,
+        };
+        let view = review::view(&self.backend, &subject, &handlers);
+        self.set_content(&view.widget);
+        // Cancelling one file of a batch moves on to the next.
+        self.track_next(&view.cancel, gettext("Skip file"), gettext("Cancel"));
+        *self.review.borrow_mut() = Some(view);
+        self.set_step(3);
+        if self.backend.apps_dir() != inspected.destination {
+            self.refresh_location();
+        }
+    }
+
+    /// Back to the review after a failed install, with the choices made.
+    fn show_review_again(&self) -> bool {
+        let Some(view) = self.review.borrow().clone() else {
+            return false;
+        };
+        view.primary.set_sensitive(true);
+        self.set_content(&view.widget);
+        self.track_next(&view.cancel, gettext("Skip file"), gettext("Cancel"));
+        self.set_step(3);
+        true
+    }
+
+    fn install(&self, path: PathBuf, review: Review) {
+        let name = file_name(&path);
+        self.set_content(&busy(
+            &fill("Installing {}…", &[&name]),
+            &gettext("Placing the file and adding it to your desktop."),
+        ));
+        self.set_step(4);
+        let Some(page) = self.weak.upgrade() else {
+            return;
+        };
+        glib::spawn_future_local(async move {
+            let result = page.backend.install_reviewed(path.clone(), review).await;
+            match result {
+                Ok(entry) => {
+                    (page.emit)(ImportAction::Installed);
+                    page.show_done(entry);
+                }
+                Err(e) => {
+                    let changed = matches!(
+                        e.downcast_ref::<LibraryError>(),
+                        Some(LibraryError::Changed(_))
+                    );
+                    let why = if changed {
+                        gettext("it changed since you reviewed it. Review it again.")
+                    } else {
+                        crate::widgets::error_text(&e)
+                    };
+                    (page.emit)(ImportAction::Toast(fill(
+                        "Couldn’t install {}: {}",
+                        &[&name, &why],
+                    )));
+                    // A changed file (or app) needs a fresh review; anything
+                    // else keeps the choices made.
+                    if changed || !page.show_review_again() {
+                        page.inspect(path);
+                    }
+                }
+            }
+        });
+    }
+
+    fn show_done(&self, entry: Entry) {
+        self.review.borrow_mut().take();
+        let card = vbox(12);
+        card.add_css_class("ox-import-done");
+        card.set_halign(gtk::Align::Center);
+        card.set_valign(gtk::Align::Center);
+        card.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 64));
+        let title = wrapped(&fill("{} is installed", &[&entry.name]), &["ox-display"]);
+        title.set_justify(gtk::Justification::Center);
+        title.set_xalign(0.5);
+        card.append(&title);
+        let where_ = ellipsized(
+            &self.backend.display(&entry.path),
+            &["ox-mono-small", "ox-muted"],
+        );
+        where_.set_xalign(0.5);
+        where_.set_selectable(true);
+        card.append(&where_);
+        let (buttons, next) = self.done_buttons(entry);
+        card.append(&buttons);
+        self.set_content(&card);
+        self.track_next(&next, gettext("Next file"), gettext("Import another"));
+        self.set_step(5);
+        if next.is_mapped() {
+            next.grab_focus();
+        }
+    }
+
+    fn done_buttons(&self, entry: Entry) -> (gtk::Box, gtk::Button) {
+        let buttons = hbox(8);
+        buttons.set_halign(gtk::Align::Center);
+        buttons.set_margin_top(8);
+        let next = gtk::Button::new();
+        let weak = self.weak.clone();
+        next.connect_clicked(move |_| {
+            if let Some(page) = weak.upgrade() {
+                page.advance();
+            }
+        });
+        let details = gtk::Button::with_label(&gettext("Show details"));
+        let (emit, e) = (self.emit.clone(), entry.clone());
+        details.connect_clicked(move |_| emit(ImportAction::Details(e.clone())));
+        let launch = gtk::Button::with_label(&gettext("Launch"));
+        launch.add_css_class("suggested-action");
+        let emit = self.emit.clone();
+        launch.connect_clicked(move |_| emit(ImportAction::Launch(entry.clone())));
+        buttons.append(&next);
+        buttons.append(&details);
+        buttons.append(&launch);
+        (buttons, next)
+    }
+
+    fn show_error(&self, path: &std::path::Path, error: &anyhow::Error) {
+        let page = adw::StatusPage::new();
+        page.set_icon_name(Some("dialog-warning-symbolic"));
+        page.set_title(&fill("Couldn’t read {}", &[&file_name(path)]));
+        page.set_description(Some(&glib::markup_escape_text(&widgets::error_text(error))));
+        page.add_css_class("ox-import-status");
+        page.add_css_class("compact");
+        let buttons = hbox(8);
+        buttons.set_halign(gtk::Align::Center);
+        let skip = gtk::Button::new();
+        skip.add_css_class("pill");
+        let weak = self.weak.clone();
+        skip.connect_clicked(move |_| {
+            if let Some(page) = weak.upgrade() {
+                page.cancel();
+            }
+        });
+        let choose = gtk::Button::with_label(&gettext("Choose another file…"));
+        choose.add_css_class("pill");
+        choose.add_css_class("suggested-action");
+        let weak = self.weak.clone();
+        choose.connect_clicked(move |_| {
+            if let Some(page) = weak.upgrade() {
+                page.change_file();
+            }
+        });
+        buttons.append(&skip);
+        buttons.append(&choose);
+        page.set_child(Some(&buttons));
+        self.set_content(&page);
+        self.track_next(&skip, gettext("Skip to next file"), gettext("Close"));
+        let next = if self.queue.borrow().is_empty() {
+            &choose
+        } else {
+            &skip
+        };
+        if next.is_mapped() {
+            next.grab_focus();
+        }
+    }
+
+    /// Escape skips the current file from review and read errors.
+    fn install_shortcuts(&self) {
+        let keys = gtk::EventControllerKey::new();
+        let weak = self.weak.clone();
+        keys.connect_key_pressed(move |_, key, _, _| {
+            let Some(page) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            if crate::widgets::typing(&page.root) {
+                return glib::Propagation::Proceed;
+            }
+            // A read error stays on step 2 but has a Skip or Close button.
+            let can_cancel =
+                page.step() == 3 || (page.step() == 2 && page.next_button.borrow().is_some());
+            if key == gdk::Key::Escape && can_cancel {
+                page.cancel();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        self.root.add_controller(keys);
+    }
+}
+
+/// Spinner with a title and a note, for the inspect and install steps.
+fn busy(title: &str, note: &str) -> gtk::Widget {
+    let b = vbox(10);
+    b.set_valign(gtk::Align::Center);
+    b.set_halign(gtk::Align::Center);
+    let spinner = gtk::Spinner::new();
+    spinner.set_spinning(true);
+    spinner.set_size_request(32, 32);
+    spinner.set_halign(gtk::Align::Center);
+    b.append(&spinner);
+    let t = label(title, &["ox-title"]);
+    t.set_halign(gtk::Align::Center);
+    b.append(&t);
+    let n = label(note, &["ox-muted"]);
+    n.set_halign(gtk::Align::Center);
+    n.set_wrap(true);
+    n.set_justify(gtk::Justification::Center);
+    b.append(&n);
+    b.update_property(&[gtk::accessible::Property::Label(title)]);
+    b.upcast()
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}

@@ -1,0 +1,359 @@
+# Decisions
+
+Choices made while implementing the design. Newest last.
+
+## D1 — Plain gtk-rs, widgets built in Rust (no Relm4, no `.ui` templates)
+Relm4 adds a second component model on top of GObject; for an app whose screens are
+mostly libadwaita stock widgets (`AdwNavigationSplitView`, `AdwPreferencesPage`,
+`GtkColumnView`) it buys little and makes `GtkColumnView` factories awkward.
+Composite templates need `.ui` XML (or blueprint-compiler at build time) that the
+type checker cannot see. Screens are therefore built in Rust with gtk-rs builders;
+GObject subclassing is used only where GTK requires it (list item model objects).
+
+## D2 — AppImage parsing never executes the file
+`appimage::inspect` reads the ELF header with goblin, finds the payload at the end
+of the furthest ELF structure (section table, sections, segments) and checks the
+`hsqs` magic there, then reads the squashfs with backhand.
+Type 1 (ISO 9660) images are obsolete: we report header facts (type, arch, size,
+hash, update info at the fixed ISO offset) and do not read their payload.
+
+## D3 — glibc requirement is a byte scan
+The highest `GLIBC_2.x` symbol-version string in the main binary (Exec target in
+`usr/bin`, else `AppRun`) is reported. It is a heuristic: it misses requirements
+of bundled libraries and reports nothing for static binaries.
+
+## D4 — Self-updating detection
+An AppImage is treated as self-updating when it contains
+`resources/app-update.yml` (electron-builder's auto-update config).
+
+## D5 — Signatures: presence only
+`.sha256_sig` / `.sig_key` are reported as present when non-zero. GPG validation is
+out of scope; the UI says "signature present", never "signature valid".
+
+## D6 — CodeScene: accepted "string-heavy arguments" in `desktop_entry`
+The `.desktop` reader/writer is a key/value API (`get(group, key)`,
+`set(group, key, value)`); string arguments are its domain, and wrapping them in
+newtypes would add ceremony without catching real bugs.
+
+## D7 — Installed layout
+- Current AppImage: `<apps dir>/<original file name>` (default `~/Applications`).
+- Stable launcher: `~/.local/share/oxilift/bin/<app-id>` → current AppImage. Menu
+  entries and PATH links point here, so updates/rollbacks only re-point one symlink.
+- Kept versions: `~/.local/share/oxilift/versions/<app-id>/<sha12>-<file name>`.
+- Saved `.desktop` template + icon: `~/.local/share/oxilift/apps/<app-id>/`, so
+  integration can be re-applied without re-reading the AppImage.
+- Library: `~/.local/share/oxilift/library.json` (JSON, atomic writes).
+
+## D8 — Library is the only writer
+`Library` methods do the filesystem work, re-apply integration and save before
+returning; integration is idempotent (`integration::apply` converges to the switches).
+`Library::install` refuses to replace a running app (`LibraryError::Running`); the
+updates module stages instead.
+
+## D9 — User-data detection is heuristic and opt-in
+The removal plan lists existing `~/.config|.local/share|.cache/<name|id>` and
+`~/.<name>` folders, unticked unless *Remove app data* is enabled in Settings.
+
+## D10 — Icon cache refresh
+`update-desktop-database` runs when present. `gtk-update-icon-cache` runs only if
+the user's hicolor folder has an `index.theme`; creating a cache without one can hide
+icons other tools install later.
+
+## D11 — CodeScene in tests
+"Large assertion blocks" in scenario tests are accepted: each test checks one
+end-to-end outcome whose facts belong together.
+
+## D12 — Window layout: Box + AdwBreakpoint, not AdwNavigationSplitView
+The design has a fixed 216 px sidebar that collapses to a 52 px icon rail below
+900 px — not a sidebar that turns into a separate navigation page. A plain
+horizontal box with an `AdwBreakpoint` (`max-width: 900sp`) that swaps sidebar ↔
+rail matches the mockups exactly; `AdwNavigationSplitView` would collapse to a
+stack with a back button instead.
+
+## D13 — App id and icons
+Application id `io.github.lucenx9.Oxilift`. The icon set from `assets/icons/` is
+copied under `crates/oxilift-gtk/data/icons/hicolor/` with that name; in
+development the binary adds that folder to the icon search path. The mockup's
+Updates (arrow up) and Import (arrow into tray) glyphs ship as
+`oxilift-updates-symbolic` / `oxilift-import-symbolic`, because Adwaita's
+`software-update-available-symbolic` reads as a second gear next to Settings.
+
+## D14 — Theme from tokens, styles from one stylesheet
+`design/tokens/tokens.json` is compiled into the binary; `theme::palette_css`
+generates `@define-color ox_*` for the active scheme, overrides libadwaita's named
+colors (and the `--accent-*` CSS variables on libadwaita ≥ 1.6) with copper, and is
+reloaded when the system scheme changes. Component styles live in
+`crates/oxilift-gtk/data/style.css`. Dev helpers: `OXILIFT_STYLE=<file>` loads a
+stylesheet from disk instead of the embedded one; `OXILIFT_DUMP_CSS=<file>` writes
+the generated palette.
+
+## D15 — Styling on top of libadwaita
+ColumnView row height is set on the cell (`44px`), and the list's side margins on
+the ColumnView itself (margins on rows overflow the header). libadwaita draws
+labels on buttons bold and pads text buttons to ~34 px; `style.css` sets weight
+500 (400 in tabs and filter chips) and drops the vertical padding so controls are
+the design's 30 px. Screenshots must run without `GTK_THEME` in the environment:
+even an empty value makes GTK load its fallback theme instead of libadwaita's.
+
+## D16 — CodeScene: accepted "string-heavy arguments" in `widgets`
+`widgets.rs` wraps GTK label/button construction (`label(text, css_classes)`);
+string arguments are the domain, same reasoning as D6. The same applies to
+`cards.rs` (card titles, captions, status lines), shared by Details and
+Import since Milestone 5.
+
+## D20 — Verify downloads before changing the library
+
+The updater streams into a private directory under the library's apps folder.
+A checksum mismatch or cancellation discards the temporary file. The updater
+moves a verified image into staging if the current app is running and checks
+again every three seconds or on request. The library still owns installation
+and rollback. The updater records the result in atomic, bounded JSON history.
+
+## D21 — Try zsync reconstruction before a full download
+
+For the legacy MD4 control format, the updater uses a rolling checksum to find
+reusable blocks in the installed file. It coalesces adjacent missing blocks and
+sends one HTTP Range request per span. It verifies the reconstructed SHA-1 and
+any published asset checksum before installation. Errors discard the partial
+image and restart with a full download. History counts payload bytes received
+during both attempts and marks successful delta transfers.
+
+## D17 — List and grid activation launch the selected app
+
+Enter and double-click launch the selected app in both Library views.
+Managed grid cards have a separate, focusable Details button.
+
+## D18 — Details page owns per-app changes
+The details page calls the backend directly for integration switches, launch
+options, update-source overrides and rollback, then asks the window to reload the
+library. Switches save on toggle and snap back with a toast if saving fails; the
+page re-renders only when what it shows changed, so keyboard focus stays put.
+Removal goes through one dialog (`remove_dialog`) shared by the page and the
+library's Delete key.
+
+## D19 — Launch options as text
+Arguments are edited as one shell-like line (quotes group words, backslash
+escapes; nothing is expanded) and the environment as `KEY=value` lines; both
+round-trip losslessly (`details/launch.rs` tests).
+## D22 — Bound update transport and prefer published content identity
+
+All update requests and redirects use HTTPS. Unit tests can use HTTP on
+loopback. Update downloads share a 16 GiB output limit and a 60-second
+read inactivity timeout. GitHub JSON is capped at 8 MiB. Full retries
+verify any whole-file digest already read from the zsync header. Release
+discovery prefers the installed architecture and compares available content
+digests before version labels.
+
+## D23 — Bind updates to the installed image and commit before pruning
+
+Discovery records the installed SHA-256 and effective source. Apply checks
+both, the current file, and the self-updater flag under the library mutex.
+Managed launches hold that mutex through process spawn. Updates retain the
+previous image at its original path for external launches. The library
+restores placement and integration on a save failure and prunes older,
+inactive versions only after the new record is saved.
+
+## D24 — Track verified bytes and enforce the checksum policy at apply
+
+Transfers and staged files live in private state directories. Downloads
+record their computed SHA-256 and the published checksum they verified.
+Apply rehashes the staged bytes and requires a verified published SHA-256
+when the live policy calls for it. It also checks the inspected ELF
+architecture against the installed record.
+
+## D25 — Persist verified jobs that wait for approval or an app exit
+
+A private staging record stores the installed and downloaded identities,
+transfer totals and explicit approval. Startup recovers the job, rechecks
+the image and removes abandoned partial transfers. The default policy emits
+an approval state before installation. Metered connections leave new jobs
+queued when metered downloads are disabled. The caller supplies the Tokio
+handle, so the updater can be constructed on the GTK thread.
+
+## D26 — One import path, re-checked at install
+Add, drop, open-with and Adopt all go through the four import steps; several
+files queue up and are reviewed one at a time. Review reads the file in a
+worker (never runs it) together with the installed app that has the same id,
+so the GTK thread never locks the library. Install inspects the file again
+and refuses if its SHA-256 differs from the one shown on the review screen.
+A file already in the apps folder (usually an adopted one) is managed where
+it is; anything else is moved or copied there.
+
+## D27 — Import checklist: what we can know offline
+The checklist reports format, architecture and glibc against this machine
+(`host::Host`, glibc from `getconf GNU_LIBC_VERSION`), signature presence,
+self-updating and the sandbox note. An architecture mismatch blocks the
+install; a newer glibc only warns, since the byte scan (D3) can overstate it.
+The design's "SHA-256 matches the GitHub release" needs a network lookup at
+import time; we show the digest for the user to compare instead, and the
+update engine verifies published checksums for updates (D24).
+
+## D28 — Install location is the apps folder
+The core installs into one apps folder (D7), so the review screen's
+*Change…* opens Settings, where the folder is set (Milestone 7), instead of
+choosing a per-install folder.
+
+## D29 — Install the reviewed bytes, not the path
+Re-inspecting the path at install time (D26) still left a window: the file
+could change between that check and the copy, or be a symlink retargeted.
+`library::stage` copies the file (following a symlink) into a private 0700
+folder and checks the copy's SHA-256 against the review, without holding the
+library lock; `Library::install_reviewed` then installs that copy under the
+lock. It refuses when the installed app's SHA-256 differs from the one the
+review compared against, and changes only what the review shows
+(integration, menu name), so edits made in Details meanwhile survive.
+Replacing an app keeps at least one version, as the review promises. After
+a Move, the user's original is deleted only if it is still the same inode and
+still holds the reviewed bytes, and only after the lock is released.
+
+The review records the installed app as it saw it (file SHA-256, integration,
+menu name); any difference at install time means *review again*. A removal
+plan is checked against the app's SHA-256 the same way.
+
+Not covered: a file already in the apps folder is managed in place, so a
+rewrite of it between staging and install isn't caught; and the installed
+file being replaced isn't re-hashed first (its record is trusted).
+
+## D30 — Updates UI: persisted finds, no restart button
+The last check's results (found updates and errors) are saved next to its
+time and reloaded at start, dropping apps whose file or source changed: a
+restart shouldn't look "up to date", and re-checking just to redraw spends
+GitHub's 60 anonymous requests an hour. Job states aren't saved beyond what
+the engine persists (D25); history records app ids and shows current names.
+The design's *Restart app* for a staged update isn't offered: Oxilift doesn't
+stop other apps, so the row says the update applies when the app quits.
+*Set source…* opens the app's Details, where the source is edited.
+
+## D31 — Settings apply at once, as their own screen
+Settings follows `Settings.dc.html`: it replaces the main sidebar instead of
+being a dialog, and there is no Save button: each control writes the config
+(through the sequenced writer) and the window applies it — theme and density
+restyle, update settings go to the updater, folders reload the library.
+Changing the apps folder affects new installs only; installed apps stay
+where they are, so nothing is moved behind the user's back.
+
+## D32 — Notify only when the window isn't watched
+Desktop notifications go out only when the window doesn't have focus; with
+focus, the same message is a toast (or just the badge, for found updates).
+*Updates available* fires for versions not seen before, so a periodic check
+doesn't repeat itself. Failed updates are always announced (the design's
+"Errors and failed checksums · Always on").
+
+## D33 — *New AppImages* applies to opened and dropped files
+*Ask every time* goes through the review (D26). *Integrate automatically*
+installs with the default integration, but sends a file to the review when
+it can't be installed as is (wrong architecture, the same file is already
+installed, an error). *Run once* starts the file without adding it.
+*Add AppImage* and *Adopt* are explicit imports and always show the review.
+
+
+## D34 — AppImage build for development and CI
+
+The initial PR targets the native install. The AppImage build remains
+available for development and CI. A packaged Oxilift instance cannot
+apply its own staged update after quitting, so its release is deferred.
+`build-aux/appimage.sh` installs into an AppDir with the same
+`install.sh` used for a plain install, then runs linuxdeploy with its GTK
+plugin (GTK 4 mode), which bundles GTK, libadwaita and their loaders and
+schemas. CI builds on Ubuntu 24.04, the oldest base with libadwaita 1.5, so
+the AppImage needs glibc 2.39 or newer. The embedded update information
+(`gh-releases-zsync|Lucenx9|oxilift|latest|…`) allows external
+AppImage updaters to use zsync. The build script pins linuxdeploy
+and the Type 2 runtime to releases and the GTK plugin to a commit. It
+verifies download and cache SHA-256 checksums before using them.
+
+## D35 — gettext without a Rust-aware xgettext
+`xgettext` before 0.24 has no Rust mode. Its C lexer reads Rust well enough
+once lifetimes (`'a`, `'static`) are blanked, which `update-pot.sh` does on
+copies that keep line numbers. Keywords: `gettext`, `fill` (format with `{}`
+filled in order, so translations keep placeholder order), `plural`/`ngettext`,
+`n_` (marks strings in tables that are translated later) and `pgettext`
+(context, where one English word needs two translations, e.g. a filter
+"Unmanaged" vs a status "Unmanaged"). Core error messages stay English
+(`thiserror`); the UI maps the error kinds people act on to translatable
+text (`widgets::error_text`, `widgets::update_error_text`).
+
+## D36 — The header's search field can shrink
+The mockup's 260 px search field, the window controls and *Add AppImage*
+needed 742 px in the Library header, so between 900 px (where the compact
+layout starts) and about 960 px the window couldn't fit its content, and
+longer languages overflowed even at 1100 px. The field now has a 160 px
+minimum and grows to its natural ≈ 260 px when there is room, which is
+what the mockup shows at its 1100 px size.
+
+## D37 — At least one previous version is kept
+An update keeps the version it replaces at its old path, so a launch the
+desktop started just before the update (outside the library lock) still
+finds its file. *Previous versions to keep* therefore starts at 1; a config
+with 0 is treated as 1.
+
+## D38 — The AppImage's GTK launch hook is trimmed
+linuxdeploy's GTK plugin writes `GDK_BACKEND=x11` (a workaround for older
+GTK on Wayland) and `GTK_THEME=Adwaita:<variant>` into the launch hook. The
+first stops Oxilift opening on Wayland-only sessions; the second overrides
+libadwaita, which handles light, dark and the app's own theme setting.
+`appimage.sh` deploys with the plugin, removes both lines, then packages.
+
+## D39 — Removal holds open Oxilift's per-app folders
+
+Removal opens each versions or metadata folder with `O_NOFOLLOW` and uses
+the open directory to inspect and unlink its immediate entries. Linux
+directory descriptors keep those operations tied to the opened folder
+if its pathname changes. The implementation uses `rustix`, already
+present in the lockfile through `tempfile`. Cleanup runs before deletion
+of the current AppImage so a cleanup error leaves the executable in place.
+
+## D40 — Diagnostic reports summarize update sources
+
+Reports include the update source type and a validated GitHub repository
+or HTTP(S) origin. GitHub tags and asset patterns can contain arbitrary
+text, and URL paths can contain credentials. Reports omit those fields,
+along with URL user info, queries, and fragments.
+
+## D41 — Launching an unmanaged AppImage in place
+
+Launching from the Library or through *Run once* checks the AppImage
+header and adds owner execute permission if the file has no execute bits.
+Keeping the original path preserves support for portable data stored
+next to the AppImage. When Oxilift runs from an AppImage, child processes
+inherit the host paths and any environment overrides configured for the
+child. Oxilift filters its own bundle paths from the inherited environment.
+
+## D42 — GTK font scaling and compact review layouts
+
+GTK text sizes use rem units calibrated to the design tokens at 10 pt.
+The visible page determines the window's size requirements. The Import
+review uses a single column when its content area is 720 px wide or less
+and keeps its actions below the scroll area.
+
+The window switches to compact controls earlier when the desktop font
+exceeds 10 pt. The Updates page measures its own content area before
+showing the side-by-side history. The versions and download size wrap
+as one label with the target version in bold.
+
+## D43 — Record pending removal before deleting files
+
+Removal saves the record as pending before deleting anything. The current
+AppImage is deleted last. If removal fails or Oxilift is interrupted, it
+restores desktop integration when the image is still present. If recovery
+fails, the record stays pending for the next startup. A recorded
+older version is eligible for deletion only while its SHA-256 matches.
+The versions directory is removed only when empty, so unrecorded files
+stay in place.
+
+## D44 — Validate the native install on every PR
+
+The Ubuntu CI smoke test installs Oxilift into a temporary prefix containing
+spaces and a percent sign. It starts the real GTK application through GIO,
+checks AppImage Open With registration, and verifies that the desktop entry
+forwards a complete file path. The development AppImage job is available
+through manual dispatch while the packaged release is deferred.
+
+CI uses cargo-deny for advisories, licenses, and dependency sources, and
+zizmor for workflow analysis. The GitHub Actions references are pinned to
+commits, checkout credentials are kept out of the worktree, and the token
+has read-only repository access. Oxilift sets its gettext locale on the
+main thread before starting GTK or Tokio.
+
+The Updates page displays the last check time. The Details source card
+shows the provider, channel, asset pattern and verification for that app.

@@ -1,0 +1,117 @@
+//! Stores update-check errors in a form that can be translated on display.
+
+use oxilift_core::updates::{FailureReason, UpdateError};
+use serde::{Deserialize, Serialize};
+
+use crate::i18n::{fill, gettext};
+use crate::widgets::update_failure_text;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum CheckMessage {
+    Reason(Reason),
+    Text(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub(super) enum Reason {
+    SelfUpdating,
+    UnknownSource,
+    NoAsset(String),
+    Failure(FailureReason),
+    Timeout(String),
+    Http { host: String, status: Option<u16> },
+    Cancelled,
+}
+
+impl From<&UpdateError> for CheckMessage {
+    fn from(error: &UpdateError) -> Self {
+        use UpdateError as E;
+        let reason = match error {
+            E::SelfUpdating => Reason::SelfUpdating,
+            E::UnknownSource => Reason::UnknownSource,
+            E::NoAsset(pattern) => Reason::NoAsset(pattern.clone()),
+            E::NoChecksum => Reason::Failure(FailureReason::NoChecksum),
+            E::ChecksumMismatch { .. } => Reason::Failure(FailureReason::ChecksumMismatch),
+            E::SizeMismatch { .. } => Reason::Failure(FailureReason::SizeMismatch),
+            E::HttpTimeout(error) => {
+                host(error).map_or(Reason::Failure(FailureReason::Timeout), Reason::Timeout)
+            }
+            E::Http(error) => host(error).map_or(Reason::Failure(FailureReason::Network), |host| {
+                Reason::Http {
+                    host,
+                    status: error.status().map(|status| status.as_u16()),
+                }
+            }),
+            E::AppChanged(_) | E::SourceChanged(_) => Reason::Failure(FailureReason::AppChanged),
+            E::Cancelled => Reason::Cancelled,
+            other => return Self::Text(other.to_string()),
+        };
+        Self::Reason(reason)
+    }
+}
+
+impl CheckMessage {
+    pub(super) fn text(&self) -> String {
+        match self {
+            Self::Text(text) => text.clone(),
+            Self::Reason(reason) => match reason {
+                Reason::SelfUpdating => gettext("This app updates itself."),
+                Reason::UnknownSource => gettext("No supported update source."),
+                Reason::NoAsset(pattern) => {
+                    fill("The latest release has no file matching {}.", &[pattern])
+                }
+                Reason::Failure(reason) => update_failure_text(*reason),
+                Reason::Timeout(host) => fill("{} didn’t answer in time.", &[host]),
+                Reason::Http { host, status } => http_text(host, *status),
+                Reason::Cancelled => gettext("Cancelled."),
+            },
+        }
+    }
+}
+
+fn host(error: &reqwest::Error) -> Option<String> {
+    error
+        .url()
+        .and_then(|url| url.host_str())
+        .map(str::to_owned)
+}
+
+fn http_text(host: &str, status: Option<u16>) -> String {
+    match status {
+        Some(403 | 429) if host == "api.github.com" => {
+            gettext("GitHub’s hourly request limit was reached. Try again later.")
+        }
+        Some(404 | 410) => fill(
+            "{} doesn’t have the update file. The app’s update source may be out of date.",
+            &[host],
+        ),
+        Some(500..=599) => fill("{} had a server error. Try again later.", &[host]),
+        Some(status) => fill("{} answered {}.", &[host, &status.to_string()]),
+        None => fill("Couldn’t reach {}.", &[host]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_old_failures_and_round_trips_the_reason_for_new_ones() {
+        let old: CheckMessage = serde_json::from_str(r#""Couldn’t reach the server.""#).unwrap();
+        assert_eq!(old.text(), "Couldn’t reach the server.");
+
+        let message = CheckMessage::Reason(Reason::Http {
+            host: "updates.example.com".into(),
+            status: Some(404),
+        });
+        let saved = serde_json::to_string(&message).unwrap();
+        let restored: CheckMessage = serde_json::from_str(&saved).unwrap();
+        let CheckMessage::Reason(Reason::Http { host, status }) = restored else {
+            panic!("expected a structured HTTP failure");
+        };
+        assert_eq!(host, "updates.example.com");
+        assert_eq!(status, Some(404));
+    }
+}
