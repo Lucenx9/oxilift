@@ -17,8 +17,8 @@ filesystem magic there. It reads SquashFS with backhand. For DwarFS, the upstrea
 readers receive the same open file descriptor and the exact ELF offset. Oxilift
 reads a size-limited directory index and selected files through memory-backed
 descriptors. Each inspection has a shared deadline and a maximum number of reads.
-Each helper has memory, CPU and output limits. Both installation layouts include
-the readers. The Rust `dwarfs` 0.2.1 crate depends on an affected `lru` 0.14
+Each helper has memory, CPU and output limits. It runs with the user's filesystem
+and network permissions. Both default installation layouts include the readers. The Rust `dwarfs` 0.2.1 crate depends on an affected `lru` 0.14
 release ([RustSec](https://rustsec.org/advisories/RUSTSEC-2026-0002.html)).
 Type 1 (ISO 9660) images are obsolete: we report header facts (type, arch, size,
 hash, update info at the fixed ISO offset) and do not read their payload.

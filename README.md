@@ -67,6 +67,10 @@ The installer includes the checksum-pinned DwarFS readers in
 `OXILIFT_DWARFS_TOOLS` at an absolute directory containing DwarFS 0.15.10
 `dwarfsck` and `dwarfsextract`. Oxilift also checks the system bin directories.
 
+For native distribution packages, `build-aux/install.sh /usr --system-dwarfs`
+skips the reader download. Declare compatible `dwarfsck` and `dwarfsextract`
+tools as runtime dependencies. The AppImage build includes its own readers.
+
 ## Building
 
 ```sh
