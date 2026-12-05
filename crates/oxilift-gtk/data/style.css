@@ -65,7 +65,8 @@ button.suggested-action { background-color: @ox_accent; color: @accent_fg_color;
 button.destructive-action { background-color: @ox_danger_fill; color: #FFFFFF; font-weight: 500; }
 button:active { transform: scale(0.97); transition: transform 100ms cubic-bezier(0.2, 0, 0, 1); }
 columnview > header > button:active, windowcontrols > button:active,
-.ox-rail button:active, .ox-segmented > button:active { transform: none; }
+.ox-rail button:active, .ox-segmented > button:active,
+.ox-stepper > button:active { transform: none; }
 entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 /* Keep the search entry usable when the title and header actions share space. */
 .ox-settings-search { background: @ox_surface; border: 1px solid @ox_border_strong; border-radius: 8px; }
@@ -270,11 +271,14 @@ button.text-button { padding: 0 12px; }
 .ox-steps { margin: 18px 8px 0 8px; }
 .ox-step { min-height: 34px; padding: 0 10px; color: @ox_text_muted; }
 .ox-step.current { color: @ox_text; font-weight: 500; }
-.ox-step-badge { border-radius: 11px; font-size: 0.825rem; font-weight: 600;
-  border: 1px solid @ox_border_strong; color: @ox_text_subtle; }
+.ox-step-badge {
+  min-width: 1.5rem; min-height: 1.5rem; border-radius: 9999px;
+  font-size: 0.825rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  border: 1px solid @ox_border_strong; color: @ox_text_subtle;
+}
 .ox-step.current .ox-step-badge { background: @ox_accent; border-color: @ox_accent; color: @accent_fg_color; }
 .ox-step.done .ox-step-badge { background: @ox_success_subtle; border-color: @ox_success; color: @ox_success; }
-.ox-step .ox-step-badge image { -gtk-icon-size: 12px; }
+.ox-step-badge image { -gtk-icon-size: 0.9rem; }
 .ox-import-columns { padding: 18px 20px; }
 .ox-file-head { padding: 14px; margin: 0 0 0 0; border-bottom: 1px solid @ox_border; }
 .ox-file-head .ox-large { font-size: 1.125rem; }
@@ -286,6 +290,7 @@ button.text-button { padding: 0 12px; }
 .ox-name-entry { background: @ox_surface; border: 1px solid @ox_border_strong; }
 .ox-import-banner { background: @ox_accent_subtle; color: @ox_accent_text; border-radius: 10px; padding: 12px 14px; }
 .ox-import-footer { padding: 12px 20px; border-top: 1px solid @ox_border; background: @ox_bg_window; }
+.ox-import-footer button { min-height: 32px; }
 checkbutton.ox-check { min-height: 34px; }
 check:checked, radio:checked { background: @ox_accent; color: @accent_fg_color; border-color: @ox_accent; }
 .ox-import-done { padding: 24px; }
@@ -328,8 +333,21 @@ dropdown.ox-select > button, button.ox-select {
   min-height: 28px; padding: 0 10px; font-size: 0.9rem; border-radius: 7px;
   border: 1px solid @ox_border_strong; background: @ox_surface; box-shadow: none;
 }
+dropdown.ox-select > button:hover:not(:disabled), button.ox-select:hover:not(:disabled) {
+  background-color: mix(@ox_surface, @ox_text, 0.06);
+}
+dropdown.ox-select > button:active:not(:disabled), button.ox-select:active:not(:disabled),
+dropdown.ox-select > button:checked:not(:disabled) {
+  background-color: mix(@ox_surface, @ox_text, 0.10);
+}
 .ox-stepper { border: 1px solid @ox_border_strong; border-radius: 7px; background: @ox_surface; }
-.ox-stepper > button { min-height: 26px; min-width: 28px; padding: 0; border: none; background: none; box-shadow: none; border-radius: 6px; }
+.ox-stepper > button {
+  min-height: 28px; min-width: 30px; padding: 0;
+  border: none; background: none; box-shadow: none; border-radius: 6px;
+}
+.ox-stepper > button:hover:not(:disabled) { background: alpha(@ox_text, 0.06); }
+.ox-stepper > button:active { background: alpha(@ox_text, 0.10); }
+.ox-stepper > button:focus-visible { outline-offset: -2px; }
 .ox-library-filters > button { padding: 0 8px; }
 .ox-theme-card { padding: 4px; font-size: 0.9rem; color: @ox_text_muted; }
 .ox-theme-card:checked { background: transparent; color: @ox_accent_text; }
@@ -342,8 +360,10 @@ dropdown.ox-select > button, button.ox-select {
 .ox-swatch { min-width: 10px; min-height: 10px; padding: 0; border-radius: 9999px; border: 1px solid @ox_border_strong; }
 .ox-swatch.copper { background: #b35a24; border-color: #b35a24; }
 .ox-swatch.system { background: linear-gradient(135deg, #3d7be0 50%, #2f9e6e 50%); }
-.ox-folder-chip { padding: 1px 2px 1px 7px; border-radius: 5px; background: alpha(@ox_text, 0.06); }
-.ox-folder-chip button.ox-icon { min-width: 18px; min-height: 18px; }
+.ox-folder-chip { padding: 2px 2px 2px 8px; border-radius: 7px; background: alpha(@ox_text, 0.06); }
+.ox-folder-chip:dir(rtl) { padding: 2px 8px 2px 2px; }
+.ox-folder-chip > button.ox-icon { min-width: 24px; min-height: 24px; border-radius: 5px; }
+.ox-folder-chip > button:focus-visible { outline-offset: -2px; }
 flowbox > flowboxchild { padding: 0; }
 
 /* Density: Compact */

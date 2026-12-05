@@ -383,6 +383,7 @@ fn sidebar(section_list: &gtk::Stack, emit: &Emit) -> gtk::Box {
     let back = gtk::Button::new();
     back.add_css_class("flat");
     back.add_css_class("ox-back");
+    back.set_valign(gtk::Align::Center);
     let content = hbox(8);
     content.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
     content.append(&label(&gettext("Back"), &["ox-title"]));

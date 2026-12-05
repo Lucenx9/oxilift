@@ -510,7 +510,6 @@ fn build_steps() -> (gtk::Box, Vec<gtk::Box>) {
             let badge = gtk::Stack::new();
             badge.add_css_class("ox-step-badge");
             badge.set_valign(gtk::Align::Center);
-            badge.set_size_request(22, 22);
             let number = label(&(i + 1).to_string(), &[]);
             number.set_xalign(0.5);
             badge.add_named(&number, Some("number"));
@@ -532,8 +531,9 @@ fn build_footer(on_action: &OnAction) -> (gtk::Box, gtk::Label, (gtk::Box, gtk::
     let footer = vbox(10);
     footer.add_css_class("ox-sidebar-footer");
     footer.set_valign(gtk::Align::End);
-    let storage_row = hbox(0);
-    let storage_title = label(&gettext("Storage"), &["ox-label", "ox-muted"]);
+    let storage_row = hbox(8);
+    let storage_title = widgets::ellipsized(&gettext("Storage"), &["ox-label", "ox-muted"]);
+    storage_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     storage_title.set_hexpand(true);
     let storage_label = label("", &["ox-mono-small", "ox-muted"]);
     storage_row.append(&storage_title);
