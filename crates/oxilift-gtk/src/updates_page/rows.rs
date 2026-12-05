@@ -15,21 +15,68 @@ use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
 /// The parts of a downloading row that change with progress.
 pub(super) struct Live {
+    row: gtk::Box,
     bar: gtk::ProgressBar,
     amount: gtk::Label,
     eta: gtk::Label,
 }
 
 impl Live {
+    pub fn widget(&self) -> &gtk::Box {
+        &self.row
+    }
+
+    pub fn restore_focus(&self, action: Option<&str>) {
+        if action
+            .and_then(|name| find_action(self.row.upcast_ref(), name))
+            .is_some_and(|button| button.grab_focus())
+        {
+            return;
+        }
+        // Keep the app in focus when its old action has changed, without
+        // making a different action the target of a repeated Space/Enter.
+        self.row.set_focusable(true);
+        if !self.row.grab_focus() {
+            self.row.set_focusable(false);
+        }
+    }
+
     pub fn set_progress(&self, pending: &Pending) {
         let Some(p) = pending.progress else {
             return;
         };
         let (amount, eta, fraction) = describe(&p);
+        let amount = if p.delta_saved > 0 {
+            fill(
+                "{} · {} saved by delta",
+                &[&amount, &widgets::human_size(p.delta_saved)],
+            )
+        } else {
+            amount
+        };
         self.amount.set_text(&amount);
         self.eta.set_text(&eta);
         self.bar.set_fraction(fraction);
     }
+}
+
+pub(super) fn action_name(widget: &gtk::Widget) -> Option<glib::GString> {
+    let button = widget.downcast_ref::<gtk::Button>()?;
+    button.label().or_else(|| button.tooltip_text())
+}
+
+fn find_action(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+    if action_name(widget).as_deref() == Some(name) {
+        return Some(widget.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        if let Some(action) = find_action(&widget, name) {
+            return Some(action);
+        }
+        child = widget.next_sibling();
+    }
+    None
 }
 
 /// "77.4 MB / 121 MB · 8.2 MB/s", "5 s left", fraction done.
@@ -49,7 +96,7 @@ fn describe(p: &Progress) -> (String, String, f64) {
     (amount, eta, (p.done() as f64 / total as f64).min(1.0))
 }
 
-/// Tile, name and a mono subtitle on the left of every row.
+/// Tile, name and subtitle on the left of every row.
 fn lead(entry: &Entry, subtitle: &gtk::Widget) -> gtk::Box {
     let lead = hbox(12);
     lead.set_hexpand(true);
@@ -66,6 +113,7 @@ fn lead(entry: &Entry, subtitle: &gtk::Widget) -> gtk::Box {
 fn row_box() -> gtk::Box {
     let row = vbox(8);
     row.add_css_class("ox-update-row");
+    row.set_accessible_role(gtk::AccessibleRole::ListItem);
     row
 }
 
@@ -100,7 +148,7 @@ fn row_heading(
     heading
 }
 
-/// A single label lets versions and download size wrap together.
+/// Version, size, and source share a line when there is room.
 fn versions(pending: &Pending, entry: &Entry) -> gtk::Widget {
     let a = pending.available.as_ref();
     let from = a
@@ -117,26 +165,32 @@ fn versions(pending: &Pending, entry: &Entry) -> gtk::Widget {
             widgets::human_size(size).replace(' ', "\u{a0}")
         ));
     }
-    let line = widgets::wrapped("", &["ox-mono-small", "ox-muted"]);
+    if let Some(a) = a {
+        markup.push_str(&format!(" · {}", glib::markup_escape_text(&a.source_label)));
+    }
+    let line = widgets::wrapped("", &["ox-label", "ox-muted"]);
     line.set_markup(&markup);
     line.upcast()
 }
 
-pub(super) fn available(entry: &Entry, pending: &Pending, page: &UpdatesPage) -> (gtk::Box, Live) {
+pub(super) fn available(
+    entry: &Entry,
+    pending: &Pending,
+    checking: bool,
+    page: &UpdatesPage,
+) -> Live {
     let row = row_box();
-    let subtitle = vbox(2);
-    subtitle.append(&versions(pending, entry));
-    if let Some(a) = &pending.available {
-        let source = ellipsized(&a.source_label, &["ox-muted", "ox-label"]);
-        source.set_wrap(true);
-        source.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        source.set_lines(2);
-        subtitle.append(&source);
-    }
-    let id = entry.id().unwrap_or_default().to_owned();
+    row.update_property(&[gtk::accessible::Property::Label(&entry.name)]);
+    row.connect_has_focus_notify(|row| {
+        if !row.is_focus() {
+            row.set_focusable(false);
+        }
+    });
+    let lead = lead(entry, &versions(pending, entry));
+    let id = entry.id().unwrap_or_default();
     row.append(&row_heading(
-        &lead(entry, &subtitle.upcast()),
-        controls(&id, pending, &page.center),
+        &lead,
+        controls(id, pending, checking, &page.center),
         &page.adaptive,
     ));
 
@@ -145,17 +199,20 @@ pub(super) fn available(entry: &Entry, pending: &Pending, page: &UpdatesPage) ->
     let amount = widgets::wrapped("", &["ox-mono-small", "ox-subtle"]);
     amount.set_hexpand(true);
     let eta = label("", &["ox-mono-small", "ox-subtle"]);
-    let live = Live { bar, amount, eta };
+
     if matches!(pending.job, Some(JobState::Downloading | JobState::Paused)) {
+        bar.update_property(&[gtk::accessible::Property::Label(&fill(
+            "Download progress for {}",
+            &[&entry.name],
+        ))]);
         let progress = vbox(6);
         progress.set_margin_start(44);
-        progress.append(&live.bar);
+        progress.append(&bar);
         let line = hbox(8);
-        line.append(&live.amount);
-        line.append(&live.eta);
+        line.append(&amount);
+        line.append(&eta);
         progress.append(&line);
         row.append(&progress);
-        live.set_progress(pending);
     }
     match &pending.job {
         Some(JobState::Failed(failure)) if failure.reason == FailureReason::ChecksumMismatch => {
@@ -167,7 +224,14 @@ pub(super) fn available(entry: &Entry, pending: &Pending, page: &UpdatesPage) ->
             }
         }
     }
-    (row, live)
+    let live = Live {
+        row,
+        bar,
+        amount,
+        eta,
+    };
+    live.set_progress(pending);
+    live
 }
 
 fn checksum_note(detail: &str, emit: &Emit) -> gtk::Box {
@@ -186,23 +250,14 @@ fn checksum_note(detail: &str, emit: &Emit) -> gtk::Box {
 }
 
 /// State label and action buttons for a job.
-fn controls(id: &str, pending: &Pending, center: &Rc<UpdateCenter>) -> Vec<gtk::Widget> {
-    let act = |icon: &str, name: &str, f: fn(&UpdateCenter, &str)| -> gtk::Widget {
-        let b = icon_button(icon, name);
-        let (c, id) = (center.clone(), id.to_owned());
-        b.connect_clicked(move |_| f(&c, &id));
-        b.upcast()
-    };
-    let text_button = |text: &str, f: fn(&UpdateCenter, &str)| -> gtk::Widget {
-        let b = gtk::Button::with_label(text);
-        b.add_css_class("ox-small");
-        let (c, id) = (center.clone(), id.to_owned());
-        b.connect_clicked(move |b| {
-            b.set_sensitive(false);
-            f(&c, &id);
-        });
-        b.upcast()
-    };
+fn controls(
+    id: &str,
+    pending: &Pending,
+    checking: bool,
+    center: &Rc<UpdateCenter>,
+) -> Vec<gtk::Widget> {
+    let act = |icon: &str, name: &str, f| job_button(icon_button(icon, name), center, id, f);
+    let text_button = |text: &str, f| job_button(crate::cards::small_button(text), center, id, f);
     let state =
         |text: &str, class: &str| -> gtk::Widget { label(text, &[class, "ox-label"]).upcast() };
     match pending.job.as_ref() {
@@ -247,13 +302,30 @@ fn controls(id: &str, pending: &Pending, center: &Rc<UpdateCenter>) -> Vec<gtk::
             checked(pending),
             text_button(&gettext("Install"), UpdateCenter::update),
         ],
-        Some(JobState::Staged) => vec![checked(pending)],
+        Some(JobState::Staged) => vec![
+            state(&gettext("Waiting for app to quit"), "ox-row-state"),
+            checked(pending),
+        ],
         Some(JobState::Installed) => vec![state(&gettext("Installed"), "ox-ok")],
+        Some(JobState::Failed(_)) if checking && pending.available.is_none() => {
+            vec![state(&gettext("Checking again…"), "ox-muted")]
+        }
         Some(JobState::Failed(failure)) => vec![
             state(&gettext("Failed"), "ox-error-text"),
             text_button(&retry_label(failure.reason), UpdateCenter::update),
         ],
     }
+}
+
+fn job_button(
+    button: gtk::Button,
+    center: &Rc<UpdateCenter>,
+    id: &str,
+    action: fn(&UpdateCenter, &str),
+) -> gtk::Widget {
+    let (center, id) = (center.clone(), id.to_owned());
+    button.connect_clicked(move |_| action(&center, &id));
+    button.upcast()
 }
 
 /// Both look for the release again first; a failure that would repeat
@@ -309,14 +381,11 @@ fn wrapped(text: &str) -> gtk::Label {
     l
 }
 
-pub(super) fn check_failed(apps: &[&Entry], reason: &str, emit: &Emit) -> gtk::Widget {
-    let row = hbox(12);
-    row.add_css_class("ox-update-row");
-    let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
-    icon.add_css_class("ox-warn");
-    icon.set_valign(gtk::Align::Start);
-    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
-    row.append(&icon);
+pub(super) fn check_failed(
+    apps: &[&Entry],
+    reason: &str,
+    change_source: Option<&UpdatesPage>,
+) -> gtk::Widget {
     let text = vbox(3);
     text.set_hexpand(true);
     let names = apps
@@ -326,22 +395,21 @@ pub(super) fn check_failed(apps: &[&Entry], reason: &str, emit: &Emit) -> gtk::W
         .join(", ");
     text.append(&widgets::wrapped(&names, &["ox-row-title"]));
     text.append(&wrapped(reason));
-    row.append(&text);
-    if let [entry] = apps {
-        row.append(&source_button(entry, emit, &gettext("Change source…")));
+    let row = row_box();
+    match (apps, change_source) {
+        ([app], Some(page)) => {
+            let action = source_button(app, &page.emit, &gettext("Change source…"));
+            row.append(&row_heading(&text, vec![action.upcast()], &page.adaptive));
+        }
+        _ => row.append(&text),
     }
     row.upcast()
 }
 
 pub(super) fn in_app(entry: &Entry) -> gtk::Widget {
     let row = row_box();
-    let top = hbox(10);
     let sub = wrapped(&gettext("Updates itself from inside the app"));
-    top.append(&lead(entry, &sub.upcast()));
-    let chip = label(&gettext("In-app"), &["ox-chip", "unavailable"]);
-    chip.set_valign(gtk::Align::Center);
-    top.append(&chip);
-    row.append(&top);
+    row.append(&lead(entry, &sub.upcast()));
     row.upcast()
 }
 
@@ -362,9 +430,8 @@ pub(super) fn unknown(
                 &["ox-mono-small"],
             ));
         }
-        None => sub.append(&wrapped(&gettext("No update info and no known source"))),
+        None => sub.append(&wrapped(&gettext("No update source"))),
     }
-    let chip = label(&gettext("Unknown"), &["ox-chip", "unknown"]);
     let button = match suggestion {
         Some((owner, repo)) => {
             let b = gtk::Button::with_label(&gettext("Use GitHub"));
@@ -382,11 +449,8 @@ pub(super) fn unknown(
         None => source_button(entry, &page.emit, &gettext("Set source…")),
     };
     button.add_css_class("ox-small");
-    row.append(&row_heading(
-        &lead(entry, &sub.upcast()),
-        vec![chip.upcast(), button.upcast()],
-        &page.adaptive,
-    ));
+    let lead = lead(entry, &sub.upcast());
+    row.append(&row_heading(&lead, vec![button.upcast()], &page.adaptive));
     row.upcast()
 }
 

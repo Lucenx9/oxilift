@@ -171,14 +171,14 @@ impl Sidebar {
         self.updates_badge.set_visible(n > 0);
         self.updates_badge
             .update_property(&[gtk::accessible::Property::Label(&plural(
-                "{n} update available",
-                "{n} updates available",
+                "{n} update to handle",
+                "{n} updates to handle",
                 n,
             ))]);
         self.rail_dot.set_visible(n > 0);
         // The rail shows only a dot; say the count in words.
         let rail_label = if n > 0 {
-            plural("Updates, {n} available", "Updates, {n} available", n)
+            plural("Updates, {n} to handle", "Updates, {n} to handle", n)
         } else {
             gettext("Updates")
         };

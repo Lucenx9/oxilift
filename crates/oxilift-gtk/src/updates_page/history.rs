@@ -1,4 +1,4 @@
-//! Right pane: what was updated, newest first.
+//! Update history, newest first, in the same scroll area as the updates.
 
 use adw::prelude::*;
 use oxilift_core::updates::{FailureReason, HistoryEntry};
@@ -6,108 +6,74 @@ use oxilift_core::updates::{FailureReason, HistoryEntry};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, label, vbox};
 
+const RECENT: usize = 3;
 const SHOWN: usize = 50;
 
 pub(super) struct Pane {
     root: gtk::Box,
-    list: gtk::Box,
-    side: gtk::Box,
-    below: gtk::Box,
+    empty: gtk::Label,
+    recent: gtk::Box,
+    earlier: gtk::Expander,
+    older: gtk::Box,
 }
 
 impl Pane {
-    pub fn new(side: &gtk::Box, below: &gtk::Box) -> Self {
-        let pane = vbox(0);
-        pane.add_css_class("ox-history");
-        pane.set_size_request(248, -1);
-        pane.set_hexpand(false);
+    pub fn new() -> Self {
+        let root = vbox(8);
+        root.add_css_class("ox-history");
+        let head = hbox(12);
         let title = label(&gettext("History"), &["ox-section-title"]);
-        title.set_valign(gtk::Align::Start);
-        pane.append(&title);
-        let list = vbox(0);
-        let scroller = gtk::ScrolledWindow::new();
-        scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-        scroller.set_vexpand(true);
-        scroller.set_hexpand(true);
-        scroller.set_propagate_natural_height(true);
-        scroller.set_max_content_height(260);
-        scroller.set_child(Some(&list));
-        pane.append(&scroller);
-        side.append(&pane);
+        title.set_accessible_role(gtk::AccessibleRole::Heading);
+        head.append(&title);
+        let empty = widgets::wrapped(&gettext("No activity recorded."), &["ox-muted", "ox-label"]);
+        head.append(&empty);
+        root.append(&head);
+
+        let recent = vbox(0);
+        recent.set_accessible_role(gtk::AccessibleRole::List);
+        root.append(&recent);
+        let older = vbox(0);
+        older.set_accessible_role(gtk::AccessibleRole::List);
+        let earlier = gtk::Expander::new(Some(&gettext("Earlier activity")));
+        earlier.add_css_class("ox-update-disclosure");
+        earlier.set_child(Some(&older));
+        root.append(&earlier);
         Self {
-            root: pane,
-            list,
-            side: side.clone(),
-            below: below.clone(),
+            root,
+            empty,
+            recent,
+            earlier,
+            older,
         }
     }
 
-    pub fn show(
-        &self,
-        history: &[HistoryEntry],
-        narrow: bool,
-        name_of: impl Fn(&str) -> Option<String>,
-    ) {
-        let stacked = narrow || history.is_empty();
-        if self.root.has_css_class("stacked") != stacked {
-            stack(&self.root, &self.side, &self.below, stacked);
+    pub fn widget(&self) -> &gtk::Box {
+        &self.root
+    }
+
+    pub fn show(&self, history: &[HistoryEntry], name_of: impl Fn(&str) -> Option<String>) {
+        super::clear(&self.recent);
+        super::clear(&self.older);
+        self.empty.set_visible(history.is_empty());
+        self.recent.set_visible(!history.is_empty());
+        self.earlier.set_visible(history.len() > RECENT);
+        let now = widgets::now();
+        for (index, h) in history.iter().take(SHOWN).enumerate() {
+            let name = name_of(&h.app_id).unwrap_or_else(|| h.name.clone());
+            let list = if index < RECENT {
+                &self.recent
+            } else {
+                &self.older
+            };
+            list.append(&item(h, &name, now));
         }
-        let empty = history.is_empty();
-        self.root.set_orientation(if empty {
-            gtk::Orientation::Horizontal
-        } else {
-            gtk::Orientation::Vertical
-        });
-        self.root.set_spacing(if empty { 12 } else { 8 });
-        show(&self.list, history, name_of);
-    }
-}
-
-/// Compact: History moves under the lists, into their scroller, so the
-/// lists keep the height and there is one scrollbar. Wide: back to the side.
-fn stack(pane: &gtk::Box, side_by_side: &gtk::Box, lists: &gtk::Box, stacked: bool) {
-    let (from, to) = if stacked {
-        (side_by_side, lists)
-    } else {
-        (lists, side_by_side)
-    };
-    pane.set_size_request(if stacked { -1 } else { 248 }, -1);
-    from.remove(pane);
-    to.append(pane);
-    if let Some(scroller) = pane.last_child().and_downcast::<gtk::ScrolledWindow>() {
-        scroller.set_vscrollbar_policy(if stacked {
-            gtk::PolicyType::Never
-        } else {
-            gtk::PolicyType::Automatic
-        });
-    }
-    if stacked {
-        pane.add_css_class("stacked");
-    } else {
-        pane.remove_css_class("stacked");
-    }
-}
-
-/// `name_of` maps an app id to its current name (the history stores ids).
-fn show(list: &gtk::Box, history: &[HistoryEntry], name_of: impl Fn(&str) -> Option<String>) {
-    while let Some(c) = list.first_child() {
-        list.remove(&c);
-    }
-    if history.is_empty() {
-        let empty = label(&gettext("Nothing updated yet."), &["ox-muted", "ox-label"]);
-        list.append(&empty);
-        return;
-    }
-    let now = widgets::now();
-    for h in history.iter().take(SHOWN) {
-        let name = name_of(&h.app_id).unwrap_or_else(|| h.name.clone());
-        list.append(&item(h, &name, now));
     }
 }
 
 fn item(h: &HistoryEntry, name: &str, now: u64) -> gtk::Widget {
     let row = hbox(10);
     row.add_css_class("ox-history-item");
+    row.set_accessible_role(gtk::AccessibleRole::ListItem);
     let (icon, class, outcome) = if h.ok {
         ("object-select-symbolic", "ox-ok", gettext("Updated"))
     } else if h.note == "cancelled" {
@@ -118,21 +84,21 @@ fn item(h: &HistoryEntry, name: &str, now: u64) -> gtk::Widget {
     let image = gtk::Image::from_icon_name(icon);
     image.add_css_class(class);
     image.set_valign(gtk::Align::Start);
-    image.update_property(&[gtk::accessible::Property::Label(&outcome)]);
+    image.set_accessible_role(gtk::AccessibleRole::Presentation);
     row.append(&image);
     let text = vbox(2);
     text.set_hexpand(true);
     text.append(&ellipsized(name, &["ox-label", "ox-row-title"]));
     let from = h.from.as_deref().unwrap_or("—");
     let to = h.to.as_deref().unwrap_or("—");
-    let mut change = format!("{from} → {to}");
+    let mut change = format!("{outcome} · {from} → {to}");
     if h.delta && h.bytes_downloaded > 0 {
         change.push_str(&fill(
             " · delta {}",
             &[&widgets::human_size(h.bytes_downloaded).replace(' ', "\u{a0}")],
         ));
     }
-    text.append(&widgets::wrapped(&change, &["ox-mono-small", "ox-muted"]));
+    text.append(&widgets::wrapped(&change, &["ox-label", "ox-muted"]));
     if let Some(note) = history_note(h) {
         text.append(&widgets::wrapped(&note, &["ox-label", "ox-subtle"]));
     }

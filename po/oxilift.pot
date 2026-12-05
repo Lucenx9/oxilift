@@ -105,7 +105,6 @@ msgid "Data"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/files.rs:65
-#: crates/oxilift-gtk/src/updates_page/mod.rs:227
 msgid "{} · {}"
 msgstr ""
 
@@ -334,11 +333,12 @@ msgid "This AppImage has no update information. Set a source to get updates."
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/overview.rs:191
-#: crates/oxilift-gtk/src/updates_page/rows.rs:323
+#: crates/oxilift-gtk/src/updates_page/rows.rs:449
 msgid "Set source…"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/overview.rs:193
+#: crates/oxilift-gtk/src/updates_page/rows.rs:401
 msgid "Change source…"
 msgstr ""
 
@@ -407,8 +407,8 @@ msgstr ""
 #: crates/oxilift-gtk/src/import_page/mod.rs:414
 #: crates/oxilift-gtk/src/import_page/review.rs:508
 #: crates/oxilift-gtk/src/remove_dialog.rs:26
-#: crates/oxilift-gtk/src/updates_page/rows.rs:187
-#: crates/oxilift-gtk/src/updates_page/rows.rs:208
+#: crates/oxilift-gtk/src/updates_page/rows.rs:282
+#: crates/oxilift-gtk/src/updates_page/rows.rs:303
 msgid "Cancel"
 msgstr ""
 
@@ -470,7 +470,7 @@ msgstr[1] ""
 #: crates/oxilift-gtk/src/details/versions.rs:25
 #: crates/oxilift-gtk/src/import_page/mod.rs:29
 #: crates/oxilift-gtk/src/import_page/review.rs:86
-#: crates/oxilift-gtk/src/updates_page/rows.rs:197
+#: crates/oxilift-gtk/src/updates_page/rows.rs:314
 msgid "Install"
 msgstr ""
 
@@ -807,7 +807,7 @@ msgid "Add AppImage (Ctrl+O)"
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/chrome.rs:61
-#: crates/oxilift-gtk/src/updates_page/mod.rs:311
+#: crates/oxilift-gtk/src/updates_page/mod.rs:397
 msgid "Check for updates (Ctrl+U)"
 msgstr ""
 
@@ -844,8 +844,9 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/chrome.rs:160
 #: crates/oxilift-gtk/src/settings_page/sections.rs:116
-#: crates/oxilift-gtk/src/sidebar.rs:50 crates/oxilift-gtk/src/sidebar.rs:183
-#: crates/oxilift-gtk/src/updates_page/mod.rs:343
+#: crates/oxilift-gtk/src/sidebar.rs:183
+#: crates/oxilift-gtk/src/sidebar.rs:50
+#: crates/oxilift-gtk/src/updates_page/mod.rs:429
 msgid "Updates"
 msgstr ""
 
@@ -890,9 +891,7 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/mod.rs:247
 #: crates/oxilift-gtk/src/library_page/mod.rs:447
-#: crates/oxilift-gtk/src/updates_page/mod.rs:229
-#: crates/oxilift-gtk/src/updates_page/mod.rs:260
-#: crates/oxilift-gtk/src/updates_page/mod.rs:282
+#: crates/oxilift-gtk/src/updates_page/mod.rs:364
 msgid "{n} app"
 msgid_plural "{n} apps"
 msgstr[0] ""
@@ -996,7 +995,7 @@ msgid "Nothing was changed on disk."
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/views.rs:407
-#: crates/oxilift-gtk/src/updates_page/rows.rs:214
+#: crates/oxilift-gtk/src/updates_page/rows.rs:337
 msgid "Retry"
 msgstr ""
 
@@ -1408,9 +1407,8 @@ msgid "Export report…"
 msgstr ""
 
 #: crates/oxilift-gtk/src/settings_page/system.rs:363
-#: crates/oxilift-gtk/src/updates_page/mod.rs:167
-#: crates/oxilift-gtk/src/updates_page/mod.rs:224
-#: crates/oxilift-gtk/src/updates_page/mod.rs:326
+#: crates/oxilift-gtk/src/updates_page/mod.rs:226
+#: crates/oxilift-gtk/src/updates_page/mod.rs:412
 msgid "Checking…"
 msgstr ""
 
@@ -1485,7 +1483,9 @@ msgstr ""
 msgid "Update sources"
 msgstr ""
 
-#: crates/oxilift-gtk/src/sidebar.rs:174 crates/oxilift-gtk/src/window.rs:608
+#: crates/oxilift-gtk/src/sidebar.rs:174
+#: crates/oxilift-gtk/src/updates_page/mod.rs:520
+#: crates/oxilift-gtk/src/window.rs:608
 #: crates/oxilift-gtk/src/window.rs:678
 msgid "{n} update available"
 msgid_plural "{n} updates available"
@@ -1493,8 +1493,8 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/oxilift-gtk/src/sidebar.rs:181
-msgid "Updates, {n} available"
-msgid_plural "Updates, {n} available"
+msgid "Updates, {n} to handle"
+msgid_plural "Updates, {n} to handle"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -1510,7 +1510,6 @@ msgstr ""
 msgid "No apps in the library"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:305
 #: crates/oxilift-gtk/src/widgets.rs:247
 msgid "Unknown"
 msgstr ""
@@ -1536,7 +1535,7 @@ msgid "{} of {}"
 msgstr ""
 
 #: crates/oxilift-gtk/src/sidebar.rs:477
-#: crates/oxilift-gtk/src/updates_page/rows.rs:38
+#: crates/oxilift-gtk/src/updates_page/rows.rs:85
 msgid "{}/s"
 msgstr ""
 
@@ -1568,169 +1567,133 @@ msgstr ""
 msgid "new version"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:17
+#: crates/oxilift-gtk/src/updates_page/history.rs:25
 msgid "History"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:65
-msgid "Nothing updated yet."
-msgstr ""
-
-#: crates/oxilift-gtk/src/updates_page/history.rs:80
+#: crates/oxilift-gtk/src/updates_page/history.rs:78
 msgid "Updated"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:82
+#: crates/oxilift-gtk/src/updates_page/history.rs:80
 msgid "Cancelled"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:84
-#: crates/oxilift-gtk/src/updates_page/rows.rs:202
+#: crates/oxilift-gtk/src/updates_page/history.rs:82
+#: crates/oxilift-gtk/src/updates_page/rows.rs:325
 msgid "Failed"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:99
+#: crates/oxilift-gtk/src/updates_page/history.rs:97
 msgid " · delta {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:122
-#: crates/oxilift-gtk/src/updates_page/rows.rs:223
+#: crates/oxilift-gtk/src/updates_page/history.rs:120
+#: crates/oxilift-gtk/src/updates_page/rows.rs:346
 msgid "Not verified"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:52
-msgid "Available"
-msgstr ""
-
-#: crates/oxilift-gtk/src/updates_page/mod.rs:53
-msgid "Couldn’t check"
-msgstr ""
-
-#: crates/oxilift-gtk/src/updates_page/mod.rs:54
+#: crates/oxilift-gtk/src/updates_page/mod.rs:64
 msgid "Not checked automatically"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:171
-#: crates/oxilift-gtk/src/updates_page/mod.rs:234
+#: crates/oxilift-gtk/src/updates_page/mod.rs:230
 #: crates/oxilift-gtk/src/window.rs:653
 msgid "Not checked yet"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:188
-msgid "Update all ({n})"
-msgid_plural "Update all ({n})"
-msgstr[0] ""
-msgstr[1] ""
-
-#: crates/oxilift-gtk/src/updates_page/mod.rs:236
-msgid "Everything is up to date"
-msgstr ""
-
-#: crates/oxilift-gtk/src/updates_page/mod.rs:238
+#: crates/oxilift-gtk/src/updates_page/mod.rs:489
 msgid "No updates found"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:242
-msgid ", {} saved by delta updates"
-msgstr ""
-
-#: crates/oxilift-gtk/src/updates_page/mod.rs:303
-#: crates/oxilift-gtk/src/updates_page/mod.rs:328
+#: crates/oxilift-gtk/src/updates_page/mod.rs:389
+#: crates/oxilift-gtk/src/updates_page/mod.rs:414
 msgid "Check now"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:353
-msgid "Update all"
-msgstr ""
-
-#: crates/oxilift-gtk/src/updates_page/rows.rs:46
+#: crates/oxilift-gtk/src/updates_page/rows.rs:93
 msgid "{} s left"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:47
+#: crates/oxilift-gtk/src/updates_page/rows.rs:94
 msgid "{} min left"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:159
+#: crates/oxilift-gtk/src/updates_page/rows.rs:276
 msgid "Update"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:162
+#: crates/oxilift-gtk/src/updates_page/rows.rs:279
 msgid "Queued"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:170
+#: crates/oxilift-gtk/src/updates_page/rows.rs:287
 msgid "Downloading"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:173
+#: crates/oxilift-gtk/src/updates_page/rows.rs:290
 msgid "Pause"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:178
+#: crates/oxilift-gtk/src/updates_page/rows.rs:295
 msgid "Paused"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:181
+#: crates/oxilift-gtk/src/updates_page/rows.rs:298
 msgid "Resume"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:193
+#: crates/oxilift-gtk/src/updates_page/rows.rs:310
 msgid "Verifying"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:200
+#: crates/oxilift-gtk/src/updates_page/rows.rs:320
 msgid "Installed"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:212
+#: crates/oxilift-gtk/src/updates_page/rows.rs:335
 msgid "Check again"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:224
+#: crates/oxilift-gtk/src/updates_page/rows.rs:347
 msgid "Downloaded"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:229
+#: crates/oxilift-gtk/src/updates_page/rows.rs:352
 msgid "Verified"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:237
+#: crates/oxilift-gtk/src/updates_page/rows.rs:360
 msgid ""
 "{} is running. The new version is staged and will replace the old one when "
 "you quit it."
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:241
+#: crates/oxilift-gtk/src/updates_page/rows.rs:364
 msgid "Downloaded and verified. Install when you’re ready."
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:243
+#: crates/oxilift-gtk/src/updates_page/rows.rs:366
 msgid "Downloaded. Install when you’re ready."
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:244
+#: crates/oxilift-gtk/src/updates_page/rows.rs:367
 msgid "Update failed: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:275
+#: crates/oxilift-gtk/src/updates_page/rows.rs:411
 msgid "Updates itself from inside the app"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:277
 #: crates/oxilift-gtk/src/widgets.rs:246
 msgid "In-app"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:295
+#: crates/oxilift-gtk/src/updates_page/rows.rs:426
 msgid "No update info embedded. Found a likely match:"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:302
-msgid "No update info and no known source"
-msgstr ""
-
-#: crates/oxilift-gtk/src/updates_page/rows.rs:310
+#: crates/oxilift-gtk/src/updates_page/rows.rs:437
 msgid "Use GitHub"
 msgstr ""
 
@@ -1836,15 +1799,15 @@ msgid ""
 "incomplete."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:60
+#: crates/oxilift-gtk/src/update_center/check_message.rs:74
 msgid "This app updates itself."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:61
+#: crates/oxilift-gtk/src/update_center/check_message.rs:75
 msgid "No supported update source."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:63
+#: crates/oxilift-gtk/src/update_center/check_message.rs:77
 msgid "The latest release has no file matching {}."
 msgstr ""
 
@@ -1861,33 +1824,25 @@ msgstr ""
 msgid "The download has the wrong size; it was discarded."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:66
-msgid "{} didn’t answer in time."
-msgstr ""
-
 #: crates/oxilift-gtk/src/widgets.rs:366
 msgid "The server didn’t answer in time."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:84
+#: crates/oxilift-gtk/src/update_center/check_message.rs:100
 msgid "GitHub’s hourly request limit was reached. Try again later."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:87
+#: crates/oxilift-gtk/src/update_center/check_message.rs:103
 msgid ""
 "{} doesn’t have the update file. The app’s update source may be out of date."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:90
+#: crates/oxilift-gtk/src/update_center/check_message.rs:106
 msgid "{} had a server error. Try again later."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:91
+#: crates/oxilift-gtk/src/update_center/check_message.rs:107
 msgid "{} answered {}."
-msgstr ""
-
-#: crates/oxilift-gtk/src/update_center/check_message.rs:92
-msgid "Couldn’t reach {}."
 msgstr ""
 
 #: crates/oxilift-gtk/src/widgets.rs:365
@@ -1898,7 +1853,7 @@ msgstr ""
 msgid "The app changed since the check; check again."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:68
+#: crates/oxilift-gtk/src/update_center/check_message.rs:84
 msgid "Cancelled."
 msgstr ""
 
@@ -1967,6 +1922,7 @@ msgstr ""
 msgid "Couldn’t update {}"
 msgstr ""
 
+#: crates/oxilift-gtk/src/updates_page/mod.rs:481
 #: crates/oxilift-gtk/src/window.rs:650
 msgid "Checking for updates…"
 msgstr ""
@@ -1989,7 +1945,7 @@ msgid_plural "{n} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:150
+#: crates/oxilift-gtk/src/updates_page/rows.rs:243
 msgid "View log"
 msgstr ""
 
@@ -2011,4 +1967,85 @@ msgid "No update info embedded"
 msgstr ""
 
 msgid "SHA-256 copied"
+msgstr ""
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:81
+msgid "{} didn’t answer in time. Try checking again."
+msgstr ""
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:108
+msgid "Couldn’t reach {}. Try checking again."
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:28
+msgid "No activity recorded."
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:37
+msgid "Earlier activity"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:109
+msgid "Update activity"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:341
+msgid "Couldn’t check {n} app"
+msgid_plural "Couldn’t check {n} apps"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:483
+msgid "No update check yet"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:485
+msgid "Update check incomplete"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:487
+msgid "Checked apps are up to date"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:521
+msgid "Update {n} app"
+msgid_plural "Update {n} apps"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/oxilift-gtk/src/sidebar.rs:174
+#: crates/oxilift-gtk/src/updates_page/mod.rs:525
+msgid "{n} update to handle"
+msgid_plural "{n} updates to handle"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:526
+msgid "Continue {n} update"
+msgid_plural "Continue {n} updates"
+msgstr[0] ""
+msgstr[1] ""
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:536
+msgid "{} estimated download"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:51
+msgid "{} · {} saved by delta"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:205
+msgid "Download progress for {}"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:317
+msgid "Waiting for app to quit"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:433
+msgid "No update source"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:322
+msgid "Checking again…"
 msgstr ""
