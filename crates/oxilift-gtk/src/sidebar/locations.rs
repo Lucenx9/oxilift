@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use adw::prelude::*;
 
-use super::{nav_list, OnAction, SidebarAction};
+use super::{mark_active, nav_list, OnAction, SidebarAction};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{hbox, label};
 
@@ -57,12 +57,7 @@ impl Locations {
         let mut any = false;
         for row in self.rows() {
             let on = name == Some(row.widget_name().as_str());
-            if on {
-                row.add_css_class("active");
-            } else {
-                row.remove_css_class("active");
-            }
-            row.update_state(&[gtk::accessible::State::Selected(Some(on))]);
+            mark_active(&row, on);
             any |= on;
         }
         any

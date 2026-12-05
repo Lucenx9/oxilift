@@ -16,7 +16,7 @@ use oxilift_core::library::{InstallMode, Integration, LibraryError, Review, Seen
 
 use crate::backend::{Backend, Entry, Inspected};
 use crate::i18n::{fill, gettext, n_};
-use crate::widgets::{self, hbox, label, vbox};
+use crate::widgets::{self, ellipsized, hbox, label, vbox, wrapped};
 
 mod checks;
 mod review;
@@ -465,14 +465,15 @@ impl ImportPage {
         card.set_halign(gtk::Align::Center);
         card.set_valign(gtk::Align::Center);
         card.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 64));
-        let title = label(&fill("{} is installed", &[&entry.name]), &["ox-display"]);
-        title.set_halign(gtk::Align::Center);
+        let title = wrapped(&fill("{} is installed", &[&entry.name]), &["ox-display"]);
+        title.set_justify(gtk::Justification::Center);
+        title.set_xalign(0.5);
         card.append(&title);
-        let where_ = label(
+        let where_ = ellipsized(
             &self.backend.display(&entry.path),
             &["ox-mono-small", "ox-muted"],
         );
-        where_.set_halign(gtk::Align::Center);
+        where_.set_xalign(0.5);
         where_.set_selectable(true);
         card.append(&where_);
         let (buttons, next) = self.done_buttons(entry);
@@ -480,6 +481,9 @@ impl ImportPage {
         self.set_content(&card);
         self.track_next(&next, gettext("Next file"), gettext("Import another"));
         self.set_step(5);
+        if next.is_mapped() {
+            next.grab_focus();
+        }
     }
 
     fn done_buttons(&self, entry: Entry) -> (gtk::Box, gtk::Button) {

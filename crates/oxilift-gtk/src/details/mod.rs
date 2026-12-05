@@ -40,10 +40,12 @@ type Emit = Rc<dyn Fn(DetailsAction)>;
 
 pub struct DetailsPage {
     root: adw::ToolbarView,
+    back: gtk::Button,
+    section: gtk::Label,
     crumb: gtk::Label,
     hero: gtk::Box,
     tab_buttons: Vec<(&'static str, gtk::ToggleButton)>,
-    columns: gtk::Box,
+    columns: gtk::Grid,
     left: gtk::Box,
     right: gtk::Box,
     versions: gtk::Box,
@@ -58,14 +60,18 @@ pub struct DetailsPage {
 impl DetailsPage {
     pub fn new(backend: Rc<Backend>, emit: Emit) -> Rc<Self> {
         Rc::new_cyclic(|weak: &Weak<Self>| {
-            let (header, crumb) = header(&emit);
+            let (header, back, section, crumb) = header(&emit);
             let hero = hbox(16);
             hero.add_css_class("ox-hero");
-            let columns = hbox(14);
-            columns.set_homogeneous(true);
+            let columns = gtk::Grid::new();
+            columns.set_column_spacing(14);
+            columns.set_row_spacing(14);
+            columns.set_column_homogeneous(true);
             let (left, right) = (vbox(14), vbox(14));
-            columns.append(&left);
-            columns.append(&right);
+            left.set_hexpand(true);
+            right.set_hexpand(true);
+            columns.attach(&left, 0, 0, 1, 1);
+            columns.attach(&right, 1, 0, 1, 1);
             let (versions, launch, files) = (vbox(14), vbox(14), vbox(14));
 
             let tabs = gtk::Stack::new();
@@ -73,10 +79,10 @@ impl DetailsPage {
             tabs.set_vexpand(true);
             tabs.set_transition_type(gtk::StackTransitionType::None);
             for (child, name) in [
-                (&columns, "overview"),
-                (&versions, "versions"),
-                (&launch, "launch"),
-                (&files, "files"),
+                (columns.upcast_ref::<gtk::Widget>(), "overview"),
+                (versions.upcast_ref(), "versions"),
+                (launch.upcast_ref(), "launch"),
+                (files.upcast_ref(), "files"),
             ] {
                 tabs.add_named(&tab_scroller(child), Some(name));
             }
@@ -93,6 +99,8 @@ impl DetailsPage {
 
             Self {
                 root,
+                back,
+                section,
                 crumb,
                 hero,
                 tab_buttons,
@@ -112,6 +120,13 @@ impl DetailsPage {
 
     pub fn widget(&self) -> gtk::Widget {
         self.root.clone().upcast()
+    }
+
+    pub fn set_back_target(&self, section: &str, action: &str) {
+        self.section.set_text(section);
+        self.back.set_tooltip_text(Some(action));
+        self.back
+            .update_property(&[gtk::accessible::Property::Label(action)]);
     }
 
     /// The app on screen, if any.
@@ -235,12 +250,11 @@ impl DetailsPage {
             Some(&gtk::Orientation::Vertical.to_value()),
         );
         bp.add_setter(&self.hero, "spacing", Some(&8i32.to_value()));
-        bp.add_setter(
-            &self.columns,
-            "orientation",
-            Some(&gtk::Orientation::Vertical.to_value()),
-        );
-        bp.add_setter(&self.columns, "homogeneous", Some(&false.to_value()));
+        if let Some(layout) = self.columns.layout_manager() {
+            let right = layout.layout_child(&self.right);
+            bp.add_setter(&right, "column", Some(&0i32.to_value()));
+            bp.add_setter(&right, "row", Some(&1i32.to_value()));
+        }
     }
 
     /// Builds the page for `ctx`. `full: false` (a quiet save) leaves the
@@ -334,7 +348,7 @@ fn fill_box(target: &gtk::Box, children: impl IntoIterator<Item = gtk::Widget>) 
 }
 
 /// A tab's page: a tab panel (role set at construction), scrolling.
-fn tab_scroller(child: &gtk::Box) -> gtk::Box {
+fn tab_scroller(child: &gtk::Widget) -> gtk::Box {
     child.set_margin_start(24);
     child.set_margin_end(24);
     child.set_margin_top(16);
@@ -351,7 +365,7 @@ fn tab_scroller(child: &gtk::Box) -> gtk::Box {
     panel
 }
 
-fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Label) {
+fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Button, gtk::Label, gtk::Label) {
     let bar = crate::widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
@@ -360,15 +374,16 @@ fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Label) {
     back.connect_clicked(move |_| e(DetailsAction::Back));
     let crumbs = hbox(8);
     crumbs.append(&back);
-    crumbs.append(&label(&gettext("Library"), &["ox-subtle"]));
+    let section = label("", &["ox-subtle"]);
+    crumbs.append(&section);
     crumbs.append(&label("/", &["ox-subtle"]));
     let crumb = ellipsized("", &["ox-label"]);
     crumbs.append(&crumb);
     bar.pack_start(&crumbs);
-    (bar, crumb)
+    (bar, back, section, crumb)
 }
 
-/// Escape and Alt+Left go back to the library.
+/// Escape and Alt+Left return to the screen that opened the details.
 fn install_shortcuts(root: &adw::ToolbarView, emit: &Emit) {
     let keys = gtk::EventControllerKey::new();
     let e = emit.clone();

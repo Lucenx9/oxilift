@@ -86,7 +86,7 @@ impl Sidebar {
         root.append(&footer);
 
         let (rail, rail_buttons, rail_dot) = build_rail(on_action);
-        let sidebar = Rc::new(Self {
+        Rc::new(Self {
             root,
             rail,
             nav: nav.list,
@@ -102,9 +102,7 @@ impl Sidebar {
             storage_label,
             storage_bar,
             rail_buttons,
-        });
-        sidebar.select(Page::Library);
-        sidebar
+        })
     }
 
     /// Download queue summary; shown on the Updates page while something
@@ -116,41 +114,40 @@ impl Sidebar {
             .set_visible(self.on_updates.get() && queue.is_some());
     }
 
-    pub fn select(&self, page: Page) {
+    pub fn select(&self, page: Page, location: Option<&std::path::Path>) {
         self.on_updates.set(page == Page::Updates);
         self.queue
             .root
             .set_visible(page == Page::Updates && self.queue.has_jobs.get());
-        let row = NAV
-            .iter()
-            .position(|(p, _, _)| *p == page)
-            .and_then(|i| i32::try_from(i).ok())
-            .and_then(|i| self.nav.row_at_index(i));
+        let folder_active = self.locations.mark_dir(location);
         let had_focus = self.nav.focus_child().is_some();
-        self.nav.select_row(row.as_ref());
-        // A shortcut changed pages: keep the focus ring on the selection.
-        if let Some(row) = row.filter(|_| had_focus) {
-            row.grab_focus();
+        for (row, (item, _, _)) in self.nav_rows().zip(NAV) {
+            let active = !folder_active && item == page;
+            mark_active(&row, active);
+            if active && had_focus {
+                row.grab_focus();
+            }
         }
         for (p, b) in &self.rail_buttons {
             mark_active(b, *p == page);
         }
-        if page != Page::Library {
-            self.locations.mark_dir(None);
-        }
     }
 
-    /// Marks the folder filtering the library (`None`: no filter). While
-    /// one is marked, Library isn't selected: the folder row stands for it.
-    pub fn set_location(&self, dir: Option<&std::path::Path>) {
-        if self.locations.mark_dir(dir) {
-            self.nav.unselect_all();
-        }
+    fn nav_rows(&self) -> impl Iterator<Item = gtk::ListBoxRow> + '_ {
+        (0..).map_while(|i| self.nav.row_at_index(i))
     }
 
     /// Keyboard focus on the selected page's row.
     pub fn focus_current(&self) {
-        if let Some(row) = self.nav.selected_row() {
+        if self.rail.is_visible() {
+            if let Some((_, b)) = self
+                .rail_buttons
+                .iter()
+                .find(|(_, b)| b.has_css_class("active"))
+            {
+                b.grab_focus();
+            }
+        } else if let Some(row) = self.nav_rows().find(|row| row.has_css_class("active")) {
             row.grab_focus();
         }
     }
@@ -290,17 +287,19 @@ fn caption(text: &str) -> gtk::Label {
     l
 }
 
-fn mark_active(button: &gtk::Button, active: bool) {
+fn mark_active(widget: &impl IsA<gtk::Widget>, active: bool) {
+    let widget = widget.as_ref();
     if active {
-        button.add_css_class("active");
+        widget.add_css_class("active");
     } else {
-        button.remove_css_class("active");
+        widget.remove_css_class("active");
     }
-    button.update_state(&[gtk::accessible::State::Selected(Some(active))]);
+    widget.update_state(&[gtk::accessible::State::Selected(Some(active))]);
 }
 
 fn nav_row(icon: &str, text: &str, trailing: Option<&gtk::Label>) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
+    row.update_property(&[gtk::accessible::Property::Label(text)]);
     let b = hbox(10);
     b.append(&gtk::Image::from_icon_name(icon));
     let l = gtk::Label::new(Some(text));
@@ -380,6 +379,7 @@ fn nav_list(name: &str) -> gtk::ListBox {
 
 fn build_nav(on_action: &OnAction) -> Nav {
     let list = nav_list(&gettext("Main"));
+    list.set_selection_mode(gtk::SelectionMode::None);
     list.set_margin_top(4);
     let library_count = label("", &["ox-mono-small", "ox-subtle"]);
     let updates_badge = label("", &["ox-badge"]);

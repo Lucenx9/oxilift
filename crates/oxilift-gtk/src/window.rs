@@ -30,6 +30,7 @@ pub struct Ui {
     /// The main split, or Settings with its own sidebar.
     shell: gtk::Stack,
     stack: gtk::Stack,
+    details_origin: std::cell::Cell<Page>,
     settings_return_focus: glib::WeakRef<gtk::Widget>,
     /// Timers and monitors are set up once, on the first `present`.
     started: std::cell::Cell<bool>,
@@ -93,6 +94,7 @@ impl Ui {
                 toasts,
                 shell,
                 stack,
+                details_origin: std::cell::Cell::new(Page::Library),
                 settings_return_focus: glib::WeakRef::new(),
                 started: std::cell::Cell::new(false),
                 settings,
@@ -110,8 +112,6 @@ impl Ui {
             ui.install_actions(weak.clone());
             let view = ui.backend.config.borrow().appearance.view;
             ui.library.set_view(view);
-            ui.window
-                .set_help_overlay(Some(&crate::shortcuts::window()));
             ui.apply_appearance();
             ui
         })
@@ -145,6 +145,7 @@ impl Ui {
         }
         self.reload();
         // GTK's own pick lands on the Settings row at the bottom.
+        self.select_page(Page::Library);
         self.sidebar.focus_current();
         self.watch_network();
         self.schedule_checks();
@@ -334,9 +335,7 @@ impl Ui {
                 self.details.show(entry);
             }
             None if self.stack.visible_child_name().as_deref() == Some("details") => {
-                self.details.forget();
-                self.stack.set_visible_child_name("library");
-                self.select_page(Page::Library);
+                self.navigate(self.details_origin.get());
             }
             None => {}
         }
@@ -345,27 +344,34 @@ impl Ui {
     /// Selects `page` in the sidebar; on Library, the filtering folder's
     /// row stands in for it.
     fn select_page(&self, page: Page) {
-        self.sidebar.select(page);
-        if page == Page::Library {
-            self.sidebar
-                .set_location(self.library.location().as_deref());
-        }
+        let location = (page == Page::Library)
+            .then(|| self.library.location())
+            .flatten();
+        self.sidebar.select(page, location.as_deref());
     }
 
-    fn show_details(&self, entry: Entry) {
+    fn show_details(&self, entry: Entry, origin: Page) {
         if entry.record.is_none() {
             return;
         }
+        self.details_origin.set(origin);
+        let (section, action) = if origin == Page::Import {
+            (gettext("Import"), gettext("Back to Import"))
+        } else {
+            (gettext("Library"), gettext("Back to Library"))
+        };
+        self.details.set_back_target(&section, &action);
         self.details.show(entry);
         self.stack.set_visible_child_name("details");
-        self.select_page(Page::Library);
-        self.sidebar.set_import_step(None);
+        self.select_page(origin);
+        self.sidebar
+            .set_import_step((origin == Page::Import).then(|| self.import.step()));
         self.details.focus();
     }
 
     fn on_details(self: &Rc<Self>, action: DetailsAction) {
         match action {
-            DetailsAction::Back => self.navigate(Page::Library),
+            DetailsAction::Back => self.navigate(self.details_origin.get()),
             DetailsAction::Launch(entry) => self.launch(entry),
             DetailsAction::Remove(entry) => self.confirm_remove(entry),
             DetailsAction::Update(id) => {
@@ -433,12 +439,12 @@ impl Ui {
             Action::Add => self.choose_files(false),
             Action::Adopt(paths) => self.import(paths),
             Action::Reload => self.reload(),
-            Action::FiltersReset => self.sidebar.set_location(None),
+            Action::FiltersReset => self.select_page(Page::Library),
             Action::ViewChanged(view) => {
                 self.backend.config.borrow_mut().appearance.view = view;
                 self.backend.save_config();
             }
-            Action::Details(entry) => self.show_details(entry),
+            Action::Details(entry) => self.show_details(entry, Page::Library),
             Action::Remove(entry) => self.confirm_remove(entry),
             Action::CheckUpdates => self.check_updates(),
         }
@@ -691,7 +697,7 @@ impl Ui {
             ImportAction::Close => self.navigate(Page::Library),
             ImportAction::Installed => self.reload(),
             ImportAction::Launch(entry) => self.launch(entry),
-            ImportAction::Details(entry) => self.show_details(entry),
+            ImportAction::Details(entry) => self.show_details(entry, Page::Import),
             ImportAction::OpenSettings => {
                 self.navigate(Page::Settings);
                 self.settings.show_section("storage");
@@ -825,6 +831,7 @@ fn build_window(app: &adw::Application) -> adw::ApplicationWindow {
     window.set_icon_name(Some(crate::APP_ID));
     window.set_default_size(1100, 750);
     window.set_size_request(640, 480);
+    window.set_help_overlay(Some(&crate::shortcuts::window()));
     window
 }
 

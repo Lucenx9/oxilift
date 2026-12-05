@@ -232,15 +232,20 @@ mod tests {
         let script = dir.path().join("app");
         std::fs::write(
             &script,
-            format!("#!/bin/sh\necho \"$FOO $*\" > {}\n", out.display()),
+            "out=$1\nshift\nprintf '%s\\n' \"$FOO $*\" > \"$out\"\n",
         )
         .unwrap();
-        crate::fsutil::set_executable(&script).unwrap();
+        // An overlapping process spawn can briefly inherit the fixture's
+        // writable descriptor. Execute the shell and let it read the script.
         let opts = LaunchOptions {
-            args: vec!["--a".into()],
+            args: vec![
+                script.to_str().unwrap().into(),
+                out.to_str().unwrap().into(),
+                "--a".into(),
+            ],
             env: vec![("FOO".into(), "bar".into())],
         };
-        launch(&script, &opts, &["file.txt".into()]).unwrap();
+        launch(Path::new("/bin/sh"), &opts, &["file.txt".into()]).unwrap();
         assert!(wait_until(
             || std::fs::read_to_string(&out).is_ok_and(|s| s == "bar --a file.txt\n")
         ));
