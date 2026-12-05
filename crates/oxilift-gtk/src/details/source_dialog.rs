@@ -6,7 +6,7 @@ use gtk::glib;
 use oxilift_core::{library::AppRecord, updates::Source};
 
 use crate::i18n::{fill, gettext};
-use crate::widgets::{hbox, label, vbox};
+use crate::widgets::{hbox, text_scale, vbox, wrapped};
 
 pub(crate) fn source_dialog<F: Future<Output = anyhow::Result<()>> + 'static>(
     parent: &impl IsA<gtk::Widget>,
@@ -14,7 +14,7 @@ pub(crate) fn source_dialog<F: Future<Output = anyhow::Result<()>> + 'static>(
     on_save: impl Fn(Option<String>) -> F + 'static,
     on_saved: impl Fn() + 'static,
 ) {
-    let editor = SourceEditor::new(record);
+    let editor = SourceEditor::new(parent, record);
     editor.connect_save(on_save, on_saved);
     editor.dialog.present(Some(parent));
     editor.dialog.set_focus(Some(&editor.entry));
@@ -29,12 +29,20 @@ struct SourceEditor {
 }
 
 impl SourceEditor {
-    fn new(record: &AppRecord) -> Self {
+    fn new(parent: &impl IsA<gtk::Widget>, record: &AppRecord) -> Self {
         let current = record.settings.update_source.as_deref();
         let embedded = record.update_info.as_deref();
-        let body = source_dialog_body(current, embedded);
-        let dialog = adw::AlertDialog::new(Some(&gettext("Update source")), Some(&body));
+        let dialog = adw::AlertDialog::new(Some(&gettext("Update source")), None);
         dialog.add_css_class("ox-dialog");
+        dialog.set_follows_content_size(true);
+
+        let instructions = wrapped(&source_dialog_body(current, embedded), &[]);
+        let scroll = gtk::ScrolledWindow::new();
+        scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        scroll.set_overlay_scrolling(false);
+        scroll.set_propagate_natural_height(true);
+        scroll.set_max_content_height(112);
+        scroll.set_child(Some(&instructions));
 
         let entry = gtk::Entry::new();
         entry.add_css_class("ox-mono");
@@ -42,8 +50,8 @@ impl SourceEditor {
         entry.set_placeholder_text(embedded);
         entry.set_activates_default(true);
         entry.update_property(&[gtk::accessible::Property::Label(&gettext("Update string"))]);
-        let error = label("", &["ox-error-text"]);
-        error.set_wrap(true);
+        let error = wrapped("", &["ox-error-text"]);
+        error.set_max_width_chars(32);
         error.set_visible(false);
         error.set_accessible_role(gtk::AccessibleRole::Alert);
 
@@ -56,6 +64,9 @@ impl SourceEditor {
         actions.append(&cancel);
         actions.append(&save);
         let body = vbox(8);
+        let width = (320.0 * text_scale(&parent.settings())).min(492.0) as i32;
+        body.set_width_request(width);
+        body.append(&scroll);
         body.append(&entry);
         body.append(&error);
         body.append(&actions);

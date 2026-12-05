@@ -77,8 +77,11 @@ impl ImportPage {
             bar.set_title_widget(Some(&hbox(0)));
             let title = hbox(10);
             title.set_margin_start(8);
-            title.append(&label(&gettext("Import AppImage"), &["ox-title"]));
+            let heading = label(&gettext("Import"), &["ox-title"]);
+            heading.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            title.append(&heading);
             let step_label = label("", &["ox-subtle", "ox-label"]);
+            step_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
             title.append(&step_label);
             bar.pack_start(&title);
             let root = adw::ToolbarView::new();
@@ -278,6 +281,7 @@ impl ImportPage {
             text.push_str(&fill("File {} of {}", &[&current, &total.to_string()]));
         }
         self.step_label.set_text(&text);
+        self.step_label.set_tooltip_text(Some(&text));
     }
 
     fn set_content(&self, child: &impl IsA<gtk::Widget>) {
