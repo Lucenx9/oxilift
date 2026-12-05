@@ -326,9 +326,11 @@ button.ox-back .ox-title { font-size: 1.05rem; }
 .ox-about-name { font-size: 0.9rem; font-weight: 500; }
 .ox-settings-main { padding: 16px 28px; }
 flowbox.ox-settings-grid > flowboxchild { padding: 0; }
-/* Section wrappers only position the panels. The controls provide pointer feedback. */
+/* These wrappers only position content. The controls provide pointer feedback. */
 flowbox.ox-settings-grid > flowboxchild:hover,
-flowbox.ox-settings-grid > flowboxchild:active {
+flowbox.ox-settings-grid > flowboxchild:active,
+flowbox.ox-watch-folders > flowboxchild:hover,
+flowbox.ox-watch-folders > flowboxchild:active {
   background-color: transparent;
   box-shadow: none;
 }
