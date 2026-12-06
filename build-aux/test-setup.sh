@@ -82,6 +82,9 @@ echo "a truncated piped download runs nothing"
 cut=$(grep -n 'rm -rf -- "\$root"/\.tmp' "$setup" | cut -d: -f1)
 head -n "$cut" "$setup" | sed '$ s|/\.tmp\.\*$||' | sh -s -- --prefix "$prefix" 2>/dev/null || true
 [ "$(active)" = releases/0.1.0 ] && [ -x "$root/releases/0.1.0/bin/oxilift" ] || fail "ran a truncated script"
+# Cut right after the call's name: dash would run main without its arguments.
+sed '$ s|main .*|main|' "$setup" | HOME=$work/home sh -s -- --prefix "$work/cut" 2>/dev/null || true
+[ ! -e "$work/cut" ] && [ ! -e "$work/home" ] || fail "ran main from a truncated call"
 sh -s -- --prefix "$prefix" <"$setup" 2>/dev/null || fail "piped install"
 
 echo "an old glibc is refused before downloading"

@@ -132,16 +132,20 @@ main() {
         done <"$tmp/integration"
     }
 
-    # A regular file written after `current` switches: menus that watch the
-    # folder skip a link created before its target exists, and see no event
-    # when only the target changes.
-    publish_desktop_entry() {
-        source=$root/current/share/$desktop_file
+    # A regular file that appears after `current` switches: menus that watch
+    # the folder skip a link created before its target exists, and see no
+    # event when only the target changes. It is staged before the switch, so
+    # a folder that cannot be written fails the run while the old release is
+    # still active.
+    stage_desktop_entry() { # release
+        staged=
+        source=$1/share/$desktop_file
         path=$share/$desktop_file
         [ -L "$path" ] || [ "$(cat -- "$path" 2>/dev/null)" != "$(cat -- "$source")" ] || return 0
         mkdir -p "$share/applications" &&
-            cp -- "$source" "$path.tmp" &&
-            mv -fT -- "$path.tmp" "$path"
+            cp --remove-destination -- "$source" "$path.tmp" &&
+            chmod 644 -- "$path.tmp" || return 1
+        staged=$path.tmp
     }
 
     refresh_menus() {
@@ -185,16 +189,20 @@ main() {
     install_runtime() { # binary
         [ "$mode" = install ] && ldd "$1" 2>/dev/null | grep -q 'not found' || return 1
         packages=$(runtime_packages)
-        [ -n "$packages" ] && (exec </dev/tty) 2>/dev/null || return 1
+        [ -n "$packages" ] && (exec </dev/tty >/dev/tty) 2>/dev/null || return 1
+        sudo=
         if [ "$(id -u)" -ne 0 ]; then
             command -v sudo >/dev/null || return 1
-            packages="sudo $packages"
+            sudo="sudo "
         fi
-        printf 'Oxilift needs GTK 4 and libadwaita. Install them now with "%s"? [Y/n] ' "$packages" >&2
+        refresh= # fresh APT systems have no package lists yet
+        case $packages in apt-get*) refresh="${sudo}apt-get update" ;; esac
+        printf 'Oxilift needs GTK 4 and libadwaita. Install them now with "%s%s"? [Y/n] ' \
+            "${refresh:+$refresh && }" "$sudo$packages" >/dev/tty
         read -r answer </dev/tty || return 1
-        case $answer in [Nn]*) return 1 ;; esac
-        # shellcheck disable=SC2086 # the command is split into words on purpose
-        $packages </dev/tty
+        case $answer in "" | [Yy] | [Yy][Ee][Ss]) ;; *) return 1 ;; esac
+        # shellcheck disable=SC2086 # the commands are split into words on purpose
+        { [ -z "$refresh" ] || $refresh; } </dev/tty && $sudo$packages </dev/tty
     }
 
     is_executable() {
@@ -228,7 +236,8 @@ main() {
             [ -f "$root/current/share/$desktop_file" ]; then
             ensure_launcher
             ensure_integration "$root/current"
-            publish_desktop_entry || die "the Oxilift desktop entry could not be installed"
+            stage_desktop_entry "$root/current" || die "the Oxilift desktop entry could not be installed"
+            [ -z "$staged" ] || mv -fT -- "$staged" "$share/$desktop_file"
             refresh_menus
             touch "$root/.last-check"
             say "Oxilift $current is up to date"
@@ -283,9 +292,10 @@ main() {
         rm -rf -- "${destination:?}"
         mv -T -- "$new" "$destination"
     fi
+    stage_desktop_entry "$destination" || die "the Oxilift desktop entry could not be installed"
     ln -s "releases/$version" "$tmp/current"
     mv -T -- "$tmp/current" "$root/current"
-    publish_desktop_entry || die "the Oxilift desktop entry could not be installed"
+    [ -z "$staged" ] || mv -fT -- "$staged" "$share/$desktop_file"
     refresh_menus
     touch "$root/.last-check"
 
@@ -312,4 +322,4 @@ main() {
     done
 }
 
-main "$@" </dev/null
+{ main "$@" </dev/null; }
