@@ -1,4 +1,39 @@
 # Agent instructions
 
+Oxilift is a native Linux AppImage manager built with Rust, GTK 4 and libadwaita.
+
+## Work in the right place
+
+- Keep AppImage inspection, library state, desktop integration and update logic in [`oxilift-core`](crates/oxilift-core). Keep it independent of GTK.
+- Read the [design spec](docs/DESIGN.md) before changing [`oxilift-gtk`](crates/oxilift-gtk) UI behavior or layout. Build widgets in Rust and follow the existing libadwaita patterns.
+- Read the relevant [design decisions](docs/DECISIONS.md) before changing inspection, installation, updates, rollback or removal. Inspect AppImages without executing them, verify downloads before changing the library, and keep `Library` as the owner of library writes.
+- Use the existing gettext helpers for user-facing strings. After changing translatable strings, regenerate the catalog and update affected translations using the [translation workflow](README.md#translations).
+
+## Verify APIs and tools
+
+Your training data can be old. Before you use an API, a tool option or version-specific behavior, read the current primary source for the version in use.
+
+- Rust and Cargo. Check [`Cargo.toml`](Cargo.toml) for the minimum Rust version and [`Cargo.lock`](Cargo.lock) for resolved dependencies. Read the [Cargo reference](https://doc.rust-lang.org/cargo/) or the crate's versioned documentation on [docs.rs](https://docs.rs/).
+- GTK and libadwaita. Check the [GTK crate manifest](crates/oxilift-gtk/Cargo.toml) for enabled features and API floors. Read the [gtk-rs](https://gtk-rs.org/) or [libadwaita](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/) documentation and check when the API was introduced.
+- Tools and workflows. Read the installed tool's `--help` or MCP schema for options. Check [GitHub Actions documentation](https://docs.github.com/en/actions) and read each action's documentation at the revision pinned in the workflow.
+
+## Verify the change
+
+- Read the [build instructions](README.md#building) for setup and use [CI](.github/workflows/ci.yml) as the source for check commands and dependencies.
+- Rust changes. Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and the workspace tests with the DwarFS reader setup from CI.
+- User-visible changes. Exercise the affected flow in the running GTK app. For layout or input changes, check the relevant compact layout, large fonts and keyboard interaction described in the design spec.
+- Installer or desktop integration changes. Run the relevant installer tests and native smoke test from CI. Use temporary install and XDG directories for tests that write user state. Check the [release workflow](.github/workflows/release.yml) for changes to release packaging.
+- Documentation-only changes. Check the diff and affected links. Run `git diff --check`.
+
 ## CodeScene
-After changing code, run `code_health_review` on the changed files. If Code Health drops, fix the issues, run the review again, and use `code_health_score` to confirm the result. Before finishing, run `pre_commit_code_health_safeguard` and only stop when it passes.
+
+After changing code, run `code_health_review` on the changed source files. If Code Health drops, fix the issues, run the review again, and use `code_health_score` to confirm the result. Before finishing, run `pre_commit_code_health_safeguard` and finish only after it passes.
+
+## Open a pull request
+
+- **Branch.** Name each new branch `type/short-description`. Use lowercase words separated by hyphens, as in `fix/popup-focus`.
+- **Title.** Use `type(scope): description`, as in `fix(widget): restore keyboard focus`. Start the description with an English verb.
+- **Type.** Use the same type in the branch name and the title. Choose `fix`, `feat`, `docs`, `test`, `refactor`, or `chore`.
+- **Scope.** Use `audio`, `engine`, `presets`, `widget`, or `release` when the PR focuses on that component. Use `type: description` if no single listed component is the focus.
+- **Body.** Use the [pull request template](https://github.com/Lucenx9/milkdrop-plasma/blob/main/.github/pull_request_template.md) for the Summary and Verification sections. Explain the change and list the Oxilift checks you ran with their results. Give the reason for any relevant check you skipped.
+- **CodeScene results.** In Verification, report any remaining Code Health regression or a safeguard run that checked zero files.
