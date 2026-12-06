@@ -25,7 +25,7 @@ See the [installation guide](#installing) for system requirements and other ways
   <img src="docs/screenshots/import-demo.gif" alt="Oxilift filters the library to find Upscayl, shows its AppImage details and SHA-256 checksum, then installs it and opens its overview.">
 </picture>
 
-<sub>Importing an AppImage from a watched folder in a demo library.</sub>
+<sub>Importing Upscayl from Downloads into the app menu. Recorded with a demo library at <a href="https://github.com/Lucenx9/oxilift/commit/ddeb993834fa1ee70a9f1aba8889ff133c7f79cc">ddeb993</a>.</sub>
 
 <details>
 <summary>Screenshots</summary>
