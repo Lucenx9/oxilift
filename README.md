@@ -10,6 +10,16 @@ It installs, integrates, updates and removes AppImages — a modern alternative 
 
 > **Status:** in development. Native installation is available from source. Verification and remaining work are tracked in [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/import-demo.png">
+  <img src="docs/screenshots/import-demo.gif" alt="Oxilift filters the library to find Upscayl, shows its AppImage details and SHA-256 checksum, then installs it and opens its overview.">
+</picture>
+
+<sub>Importing an AppImage from a watched folder in a demo library.</sub>
+
+<details>
+<summary>Screenshots</summary>
+
 <p align="center">
   <img src="docs/screenshots/library-dark.png" width="49%" alt="Library, dark">
   <img src="docs/screenshots/import-light.png" width="49%" alt="Reviewing an AppImage before installing it, light">
@@ -19,7 +29,7 @@ It installs, integrates, updates and removes AppImages — a modern alternative 
   <img src="docs/screenshots/details-dark.png" width="49%" alt="App details, dark">
 </p>
 
-<sub>Screenshots from the running app with a demo library.</sub>
+</details>
 
 ## Features
 
