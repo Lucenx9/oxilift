@@ -220,11 +220,15 @@ pub(super) struct Location {
 
 impl Location {
     pub fn new(backend: &Backend, source: &Path, open_settings: &Rc<dyn Fn()>) -> Self {
-        let change = gtk::Button::with_label(&gettext("Open storage settings"));
+        let change_label = gettext("Open storage settings");
+        let change = gtk::Button::new();
+        change.set_child(Some(&wrapped(&change_label, &[])));
+        change.update_property(&[gtk::accessible::Property::Label(&change_label)]);
         change.add_css_class("link");
+        change.set_halign(gtk::Align::Start);
         let open_settings = open_settings.clone();
         change.connect_clicked(move |_| open_settings());
-        let (card, body) = panel(&gettext("Destination"), Some(change.upcast_ref()), false);
+        let (card, body) = panel(&gettext("Destination"), None, false);
         card.add_css_class("ox-import-location");
         card.set_valign(gtk::Align::Start);
         body.set_spacing(4);
@@ -239,6 +243,7 @@ impl Location {
         ));
         paths.append(&path_row(&gettext("App folder"), &folder));
         body.append(&paths);
+        body.append(&change);
 
         let note = wrapped(
             &gettext("Already in the apps folder; it stays where it is."),
