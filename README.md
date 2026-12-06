@@ -114,9 +114,10 @@ To uninstall, run the following. Your settings in `~/.config/oxilift` and the
 AppImages in your apps folder are kept.
 
 ```sh
+share=${XDG_DATA_HOME:-$HOME/.local/share}
 rm -rf ~/.local/lib/oxilift ~/.local/bin/oxilift \
-    ~/.local/share/applications/io.github.lucenx9.Oxilift.desktop
-find ~/.local/share/icons ~/.local/share/metainfo -lname '*/lib/oxilift/current/*' -delete
+    "$share/applications/io.github.lucenx9.Oxilift.desktop"
+find "$share/icons" "$share/metainfo" -lname '*/lib/oxilift/current/*' -delete
 ```
 
 ### From source

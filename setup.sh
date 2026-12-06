@@ -150,7 +150,7 @@ main() {
         fi
         # GTK rescans icons when the theme folder changes. Same rule as the app
         # (D10): refresh only a cache that a theme index allows.
-        touch -c -- "$share/icons/hicolor"
+        touch -c -- "$share/icons/hicolor" || true
         if [ -f "$share/icons/hicolor/index.theme" ] && command -v gtk-update-icon-cache >/dev/null; then
             gtk-update-icon-cache -q -t "$share/icons/hicolor" || true
         fi
