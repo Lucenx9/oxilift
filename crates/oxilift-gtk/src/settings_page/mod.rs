@@ -119,6 +119,7 @@ pub struct SettingsPage {
     results_title: gtk::Label,
     no_match: gtk::Label,
     search: gtk::SearchEntry,
+    search_area: adw::Clamp,
 }
 
 impl SettingsPage {
@@ -155,12 +156,17 @@ impl SettingsPage {
         )));
         split.set_show_content(true);
 
-        let categories_back = back_button(&gettext("All categories"));
+        let categories_back =
+            widgets::icon_button("go-previous-symbolic", &gettext("All categories"));
         categories_back.set_visible(false);
         let search = search_entry();
+        let search_area = adw::Clamp::new();
+        search_area.set_maximum_size(260);
+        search_area.set_tightening_threshold(260);
+        search_area.set_child(Some(&search));
         let root = adw::ToolbarView::new();
         root.add_css_class("ox-content");
-        root.add_top_bar(&header(&categories_back, &search));
+        root.add_top_bar(&header(&categories_back, &search_area));
         root.set_content(Some(&split));
         let page = Rc::new(Self {
             root,
@@ -175,6 +181,7 @@ impl SettingsPage {
             results_title,
             no_match,
             search,
+            search_area,
         });
         page.connect(&emit);
         page.connect_search_capture(window);
@@ -223,6 +230,7 @@ impl SettingsPage {
 
     pub fn add_compact_setters(&self, bp: &adw::Breakpoint) {
         bp.add_setter(&self.split, "collapsed", Some(&true.to_value()));
+        bp.add_setter(&self.search_area, "maximum-size", Some(&192_i32.to_value()));
     }
 
     fn connect(self: &Rc<Self>, emit: &Emit) {
@@ -518,15 +526,16 @@ fn about() -> gtk::Box {
     foot
 }
 
-fn header(back: &gtk::Button, search: &gtk::SearchEntry) -> adw::HeaderBar {
+fn header(back: &gtk::Button, search_area: &adw::Clamp) -> adw::HeaderBar {
     let bar = widgets::header_bar();
     bar.set_show_start_title_buttons(false);
     bar.set_title_widget(Some(&hbox(0)));
     bar.pack_start(back);
-    let title = label(&gettext("Settings"), &["ox-title"]);
+    let title = widgets::ellipsized(&gettext("Settings"), &["ox-title"]);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_margin_start(8);
     bar.pack_start(&title);
-    bar.pack_end(search);
+    bar.pack_end(search_area);
     bar
 }
 
@@ -537,7 +546,7 @@ fn search_entry() -> gtk::SearchEntry {
     search.update_property(&[gtk::accessible::Property::Label(&gettext(
         "Search settings",
     ))]);
-    search.set_width_chars(10);
+    search.set_width_chars(6);
     search.set_max_width_chars(25);
     search.set_valign(gtk::Align::Center);
     search
