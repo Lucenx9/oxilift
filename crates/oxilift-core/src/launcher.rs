@@ -5,7 +5,9 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use crate::library::LaunchOptions;
 
@@ -13,9 +15,42 @@ mod managed;
 mod terminal;
 pub use managed::launch_managed;
 
+const STARTUP_GRACE: Duration = Duration::from_secs(1);
+
+/// A detached process whose exit status is available during startup.
+pub struct Launch {
+    pid: u32,
+    started: Instant,
+    exit: Receiver<(Duration, io::Result<ExitStatus>)>,
+}
+
+impl Launch {
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// Report a failure during startup. An app that stays open or exits
+    /// successfully has launched. Wait outside the library lock.
+    pub fn check_startup(self) -> io::Result<()> {
+        let remaining = STARTUP_GRACE.saturating_sub(self.started.elapsed());
+        match self.exit.recv_timeout(remaining) {
+            Ok((elapsed, status)) if elapsed <= STARTUP_GRACE => {
+                let status = status?;
+                if status.success() {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(status.to_string()))
+                }
+            }
+            Ok(_) | Err(RecvTimeoutError::Timeout) => Ok(()),
+            Err(error) => Err(io::Error::other(error)),
+        }
+    }
+}
+
 /// Starts `program` (normally an app's launcher link) detached from Oxilift,
-/// with the app's launch options plus `extra` arguments. Returns the PID.
-pub fn launch(program: &Path, opts: &LaunchOptions, extra: &[OsString]) -> io::Result<u32> {
+/// with the app's launch options plus `extra` arguments.
+pub fn launch(program: &Path, opts: &LaunchOptions, extra: &[OsString]) -> io::Result<Launch> {
     let mut command = host_command(program);
     command
         .args(&opts.args)
@@ -34,32 +69,36 @@ fn host_command(program: &Path) -> Command {
     command
 }
 
-fn spawn(mut command: Command) -> io::Result<u32> {
+fn spawn(mut command: Command) -> io::Result<Launch> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()?;
+    let started = Instant::now();
     let pid = child.id();
+    let (send, exit) = mpsc::channel();
     // Reap the child when it exits so it never lingers as a zombie.
-    std::thread::spawn(move || child.wait());
-    Ok(pid)
+    std::thread::spawn(move || {
+        let status = child.wait();
+        let _ = send.send((started.elapsed(), status));
+    });
+    Ok(Launch { pid, started, exit })
 }
 
 /// Starts a supported, unmanaged AppImage in place. A file without
 /// execute bits needs the owner's bit before it can be launched.
-pub fn launch_unmanaged(path: &Path) -> io::Result<bool> {
+pub fn launch_unmanaged(path: &Path) -> io::Result<Option<Launch>> {
     let Some(file) = prepare_unmanaged(path)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let path = std::path::absolute(path)?;
     if crate::appimage::requires_terminal(file) {
-        terminal::launch(&[path.into_os_string()])?;
+        terminal::launch(&[path.into_os_string()]).map(Some)
     } else {
-        launch(&path, &LaunchOptions::default(), &[])?;
+        launch(&path, &LaunchOptions::default(), &[]).map(Some)
     }
-    Ok(true)
 }
 
 fn prepare_unmanaged(path: &Path) -> io::Result<Option<std::fs::File>> {
@@ -282,14 +321,30 @@ mod tests {
     }
 
     #[test]
+    fn launch_reports_a_child_that_fails_during_startup() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "exit 17"]);
+        let error = spawn(command).unwrap().check_startup().unwrap_err();
+        assert_eq!(error.to_string(), "exit status: 17");
+    }
+
+    #[test]
+    fn launch_accepts_a_successful_short_lived_child() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "exit 0"]);
+        spawn(command).unwrap().check_startup().unwrap();
+    }
+
+    #[test]
     fn launch_unmanaged_accepts_bare_relative_filename() {
         const WORKER_NAME: &str = "OXILIFT_TEST_RELATIVE_IMAGE";
         if let Some(name) = std::env::var_os(WORKER_NAME) {
             match launch_unmanaged(Path::new(&name)) {
-                Ok(true) => {}
+                Ok(Some(_)) => {}
                 // Fake ELF header fails exec with ENOEXEC/InvalidInput, never NotFound (PATH lookup).
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {}
-                other => panic!("unexpected launch_unmanaged outcome: {other:?}"),
+                Ok(None) => panic!("the relative AppImage was not found"),
+                Err(error) => panic!("unexpected launch error: {error}"),
             }
             return;
         }

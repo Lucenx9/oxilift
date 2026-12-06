@@ -90,6 +90,11 @@ For native distribution packages, `build-aux/install.sh /usr --system-dwarfs`
 skips the reader download. Declare compatible `dwarfsck` and `dwarfsextract`
 tools as runtime dependencies. The AppImage build includes its own readers.
 
+Some older AppImages need FUSE 2 to launch. On Ubuntu 24.04 and Debian 13,
+install `libfuse2t64` if an AppImage reports a missing `libfuse.so.2`.
+See [AppImage’s FUSE instructions](https://github.com/AppImage/AppImageKit/wiki/FUSE)
+for other distributions.
+
 ## Building
 
 ```sh

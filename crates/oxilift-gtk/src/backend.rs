@@ -407,17 +407,23 @@ impl Backend {
                 Some(id) => {
                     // Resolve the current version and spawn under the update lock.
                     // Terminal emulators receive this version's retained image path.
+                    let launch = {
+                        let library = lock(&library);
+                        let current = library
+                            .get(&id)
+                            .ok_or_else(|| LibraryError::NotFound(id.clone()))?;
+                        launcher::launch_managed(&paths, current)?
+                    };
+                    launch.check_startup()?;
                     let mut library = lock(&library);
-                    let current = library
-                        .get(&id)
-                        .ok_or_else(|| LibraryError::NotFound(id.clone()))?;
-                    launcher::launch_managed(&paths, current)?;
-                    library.mark_launched(&id)?;
+                    if library.get(&id).is_some() {
+                        library.mark_launched(&id)?;
+                    }
                 }
                 None => {
-                    if !launcher::launch_unmanaged(&path)? {
-                        return Err(anyhow!("the file is not a readable AppImage"));
-                    }
+                    launcher::launch_unmanaged(&path)?
+                        .ok_or_else(|| anyhow!("the file is not a readable AppImage"))?
+                        .check_startup()?;
                 }
             }
             Ok(())

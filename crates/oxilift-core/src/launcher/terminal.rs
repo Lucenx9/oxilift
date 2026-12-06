@@ -2,7 +2,7 @@
 
 use std::{ffi::OsString, io, path::Path};
 
-pub(super) fn launch(argv: &[OsString]) -> io::Result<u32> {
+pub(super) fn launch(argv: &[OsString]) -> io::Result<super::Launch> {
     // Prefer the desktop's configured terminal, then the distribution
     // alternative. Older systems may only provide the emulator itself.
     for (program, execute) in [

@@ -37,7 +37,9 @@ def isolate_desktop(root, prefix):
     config = root / "config" / "oxilift"
     config.mkdir()
     (config / "config.toml").write_text(
-        f"[storage]\napps_dir = {json.dumps(str(root / 'Café Applications'), ensure_ascii=False)}\n",
+        f"[storage]\napps_dir = {json.dumps(str(root / 'Café Applications'), ensure_ascii=False)}\n"
+        # Keep the footer stable while the smoke test uses it as a click target.
+        '[updates]\ncheck = "never"\n',
         encoding="utf-8",
     )
 
