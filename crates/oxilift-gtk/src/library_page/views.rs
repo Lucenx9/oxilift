@@ -394,14 +394,17 @@ fn grid_card(entry: &Entry, emit: Emit) -> gtk::Widget {
     identity.append(&title);
     card.append(&identity);
     card.append(&rows::version(entry, false));
-    card.append(&rows::status(entry));
+
+    let footer = vbox(4);
+    footer.set_vexpand(true);
+    footer.set_valign(gtk::Align::End);
+    footer.append(&rows::status(entry));
 
     let actions = hbox(4);
-    actions.set_vexpand(true);
-    actions.set_valign(gtk::Align::End);
     actions.append(&rows::launch(entry, &emit));
     actions.append(&rows::inspect(entry, &emit));
-    card.append(&actions);
+    footer.append(&actions);
+    card.append(&footer);
     card.upcast()
 }
 

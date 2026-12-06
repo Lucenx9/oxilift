@@ -27,7 +27,9 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
     identity.append(&info);
 
     let actions = hbox(8);
+    actions.add_css_class("ox-hero-actions");
     actions.set_halign(gtk::Align::End);
+    actions.set_valign(gtk::Align::Center);
     actions.append(&launch_button(ctx));
     if let Some(next) = &ctx.entry.update {
         let update = gtk::Button::new();
@@ -38,7 +40,6 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
         update.set_tooltip_text(Some(&title));
         update.add_css_class("suggested-action");
         update.add_css_class("text-button");
-        update.set_valign(gtk::Align::Center);
         let emit = ctx.emit.clone();
         let id = ctx.record.id.clone();
         update.connect_clicked(move |_| emit(DetailsAction::Update(id.clone())));
@@ -119,7 +120,6 @@ fn launch_button(ctx: &Ctx) -> gtk::Widget {
     } else {
         "suggested-action"
     });
-    b.set_valign(gtk::Align::Center);
     b.set_tooltip_text(Some(&fill("Launch {}", &[&ctx.record.name])));
     b.set_sensitive(!ctx.entry.missing);
     let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
@@ -142,7 +142,6 @@ fn more_menu(ctx: &Ctx) -> gtk::Widget {
     button.set_icon_name("view-more-symbolic");
     button.set_menu_model(Some(&menu));
     button.add_css_class("ox-more");
-    button.set_valign(gtk::Align::Center);
     button.set_tooltip_text(Some(&gettext("More actions")));
     button.update_property(&[gtk::accessible::Property::Label(&gettext("More actions"))]);
 
