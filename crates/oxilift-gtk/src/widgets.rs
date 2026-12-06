@@ -76,6 +76,16 @@ pub fn typing(widget: &impl IsA<gtk::Widget>) -> bool {
         .is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>())
 }
 
+/// A libadwaita breakpoint can hide its content for a frame when it changes layout.
+pub fn hidden_by_breakpoint(widget: &impl IsA<gtk::Widget>) -> bool {
+    std::iter::successors(widget.parent(), |parent| parent.parent()).any(|parent| {
+        !parent.is_child_visible()
+            && parent
+                .parent()
+                .is_some_and(|bin| bin.is::<adw::BreakpointBin>())
+    })
+}
+
 pub fn hbox(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Horizontal, spacing)
 }

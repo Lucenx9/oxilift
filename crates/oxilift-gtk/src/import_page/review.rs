@@ -148,7 +148,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     } else {
         space_summary(info.size, inspected.free)
     };
-    let usage = wrapped(&note, &["ox-muted"]);
+    let usage = wrapped(&note, &["ox-muted", "ox-import-usage"]);
     let (bar, cancel) = footer(&usage, &primary, handlers);
     View {
         widget: adaptive_panel(&content, &columns, &bar),
@@ -184,41 +184,33 @@ fn install_button(
     primary
 }
 
-fn adaptive_panel(content: &gtk::Box, columns: &gtk::Box, footer: &gtk::Box) -> gtk::Widget {
+fn adaptive_panel(content: &gtk::Box, columns: &gtk::Box, footer: &gtk::FlowBox) -> gtk::Widget {
     let clamp = adw::Clamp::new();
     clamp.set_maximum_size(1060);
     clamp.set_tightening_threshold(960);
     clamp.set_child(Some(content));
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-    scroller.set_vexpand(true);
     scroller.set_child(Some(&clamp));
 
-    let page = vbox(0);
-    page.append(&scroller);
-    page.append(footer);
     let adaptive = adw::BreakpointBin::new();
     adaptive.set_size_request(460, 120);
-    let settings = columns.settings();
-    let narrow = widgets::width_breakpoint(720.0, &settings);
-    let tight = widgets::width_breakpoint(520.0, &settings);
-    for breakpoint in [&narrow, &tight] {
-        breakpoint.add_setter(
-            columns,
-            "orientation",
-            Some(&gtk::Orientation::Vertical.to_value()),
-        );
-        breakpoint.add_setter(columns, "homogeneous", Some(&false.to_value()));
-    }
-    tight.add_setter(
-        footer,
+    adaptive.set_vexpand(true);
+    let narrow = widgets::width_breakpoint(720.0, &columns.settings());
+    narrow.add_setter(
+        columns,
         "orientation",
         Some(&gtk::Orientation::Vertical.to_value()),
     );
-    adaptive.set_child(Some(&page));
+    narrow.add_setter(columns, "homogeneous", Some(&false.to_value()));
+    adaptive.set_child(Some(&scroller));
     adaptive.add_breakpoint(narrow);
-    adaptive.add_breakpoint(tight);
-    adaptive.upcast()
+
+    // Breakpoint changes briefly unmap the scroller. Keep footer focus outside it.
+    let page = vbox(0);
+    page.append(&adaptive);
+    page.append(footer);
+    page.upcast()
 }
 
 fn file_head(
@@ -422,13 +414,16 @@ fn footer(
     usage: &gtk::Label,
     primary: &gtk::Button,
     handlers: &Handlers,
-) -> (gtk::Box, gtk::Button) {
-    let bar = hbox(8);
+) -> (gtk::FlowBox, gtk::Button) {
+    let bar = gtk::FlowBox::new();
     bar.add_css_class("ox-import-footer");
+    bar.set_accessible_role(gtk::AccessibleRole::Group);
+    bar.set_selection_mode(gtk::SelectionMode::None);
+    bar.set_max_children_per_line(2);
+    bar.set_column_spacing(8);
+    bar.set_row_spacing(8);
     primary.add_css_class("suggested-action");
-    usage.set_hexpand(true);
     usage.set_valign(gtk::Align::Center);
-    bar.append(usage);
     let cancel = gtk::Button::with_label(&gettext("Cancel"));
     let h = handlers.cancel.clone();
     cancel.connect_clicked(move |_| h());
@@ -437,12 +432,40 @@ fn footer(
     actions.set_valign(gtk::Align::Center);
     actions.append(&cancel);
     actions.append(primary);
-    bar.append(&actions);
-    let action = primary.downgrade();
-    bar.connect_map(move |_| {
-        if let Some(action) = action.upgrade() {
-            action.grab_focus();
+    for widget in [usage.upcast_ref::<gtk::Widget>(), actions.upcast_ref()] {
+        let child = gtk::FlowBoxChild::new();
+        child.set_accessible_role(gtk::AccessibleRole::Generic);
+        child.set_focusable(false);
+        child.set_child(Some(widget));
+        bar.append(&child);
+    }
+    focus_footer(&bar, primary, &cancel);
+    (bar, cancel)
+}
+
+fn focus_footer(bar: &gtk::FlowBox, primary: &gtk::Button, cancel: &gtk::Button) {
+    let restore_cancel = Rc::new(std::cell::Cell::new(false));
+    let restore = restore_cancel.clone();
+    let cancel = cancel.downgrade();
+    let previous = cancel.clone();
+    bar.connect_unmap(move |bar| {
+        if widgets::hidden_by_breakpoint(bar) {
+            restore.set(previous.upgrade().is_some_and(|button| button.is_focus()));
         }
     });
-    (bar, cancel)
+    let primary = primary.downgrade();
+    bar.connect_map(move |bar| {
+        if restore_cancel.replace(false) {
+            // GTK can still clear the old focus in the frame that remaps the review.
+            let cancel = cancel.clone();
+            bar.add_tick_callback(move |_, _| {
+                if let Some(button) = cancel.upgrade() {
+                    button.grab_focus();
+                }
+                glib::ControlFlow::Break
+            });
+        } else if let Some(button) = primary.upgrade() {
+            button.grab_focus();
+        }
+    });
 }

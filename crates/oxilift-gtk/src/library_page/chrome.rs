@@ -97,16 +97,7 @@ fn keep_search_focus(search: &gtk::SearchEntry) {
         if !previous.contains(focused) || search.state_flags().contains(focused) {
             return;
         }
-        // Libadwaita hides its content for one frame when a breakpoint changes.
-        // Track that focus loss separately from Tab or clicking away.
-        let hidden_by_breakpoint = std::iter::successors(search.parent(), |widget| widget.parent())
-            .any(|widget| {
-                !widget.is_child_visible()
-                    && widget
-                        .parent()
-                        .is_some_and(|parent| parent.is::<adw::BreakpointBin>())
-            });
-        if hidden_by_breakpoint {
+        if crate::widgets::hidden_by_breakpoint(search) {
             restore_on_next_layout(search);
         }
     });
