@@ -300,3 +300,8 @@ From an external review of the import flow (15 findings), all fixed:
 - Keyboard focus starts on the selected sidebar page and follows it when a shortcut changes pages; a library reload keeps focus on the same folder. *Available* says *Checking…* during a check. Dragging a file reads its size asynchronously. The compact sort button's accessible name is *Sort*.
 - A failed update that would fail the same way again (no published checksum, wrong app or architecture, too large) offers *Check again* instead of *Retry*. *Update all* and automatic checks leave it alone until the publisher changes the release, so periodic checks no longer re-download it or add a failure to the history each time.
 - The in-app updater chip reads *In-app*. A missing checksum explains that the download can't be verified. GitHub's hourly API limit is named instead of showing *answered 403*. README screenshots were retaken from the current app.
+
+**First release**
+
+- The README documents the one-line installer, the supported distributions, the runtime packages per distribution, going back to the previous release, and uninstalling (D45).
+- `setup.sh` survives a truncated piped download, rejects non-glibc systems before downloading, and names the missing runtime requirements. It honors `XDG_DATA_HOME`, writes the desktop entry as a regular file after each switch, and refreshes GTK's icon lookup. The release archive includes the license.

@@ -8,7 +8,7 @@
 Oxilift is a fast, lightweight, native AppImage manager for Linux, written in Rust.
 It installs, integrates, updates and removes AppImages — a modern alternative to Gear Lever and AppImageLauncher.
 
-> **Status:** in development. Native installation is available from source. Verification and remaining work are tracked in [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Status:** early release for x86_64. Verification and remaining work are tracked in [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/import-demo.png">
@@ -64,11 +64,31 @@ Read [`docs/DESIGN.md`](docs/DESIGN.md) first.
 
 ### From a binary release
 
-Once the first stable release is published, download `setup.sh` from
-[GitHub Releases](https://github.com/Lucenx9/oxilift/releases) and run it with
-`sh setup.sh`. It installs the verified native archive into `~/.local` without
-sudo or a Rust toolchain. The initial target is Ubuntu 24.04 on x86_64, with
-GTK 4.14 and libadwaita 1.5 or newer.
+```sh
+curl -fsSL https://github.com/Lucenx9/oxilift/releases/latest/download/setup.sh | sh
+```
+
+The installer downloads the latest release, verifies its SHA-256 checksum and
+installs it into `~/.local` without sudo or a Rust toolchain. Oxilift then
+appears in your application menu. To run `oxilift` from a terminal, or from
+launchers that search `PATH` such as `dmenu_run`, add `~/.local/bin` to `PATH`.
+To install elsewhere, append `-s -- --prefix DIR` to `sh`.
+
+Releases need an x86_64 distribution based on glibc, with GTK 4.14 and
+libadwaita 1.5 or newer. Ubuntu 24.04, Debian 13, Fedora 40, Linux Mint 22,
+openSUSE Tumbleweed, Arch Linux and later releases qualify. Debian 12 and
+Ubuntu 22.04 are too old. Alpine and NixOS need a build from source. If the
+installer reports missing libraries, install them and run it again:
+
+| Distribution | Command |
+| --- | --- |
+| Debian, Ubuntu, Linux Mint | `sudo apt install libgtk-4-1 libadwaita-1-0` |
+| Fedora | `sudo dnf install gtk4 libadwaita` |
+| Arch Linux and derivatives | `sudo pacman -S --needed gtk4 libadwaita` |
+| openSUSE | `sudo zypper install libgtk-4-1 libadwaita-1-0` |
+
+For Oxilift to appear under **Open With** for AppImage files, install
+`desktop-file-utils` if your distribution lacks it.
 
 While Oxilift is open, it checks for newer stable releases at the interval in
 **Settings → Updates** and respects the metered connection setting. It verifies
@@ -77,7 +97,25 @@ When it is ready, hover over or Tab to **Restart to update** next to Settings
 to read the release notes. Use the arrow keys to scroll. Activate the button
 to reopen Oxilift immediately. You can turn off
 automatic updates under **Update Oxilift automatically**. These controls are
-available for installations created by `setup.sh`.
+available for installations created by `setup.sh`. Running the install command
+again also updates Oxilift, or repairs a damaged installation.
+
+To go back to the previous version after an update, turn off
+**Update Oxilift automatically**, quit Oxilift, and switch the active release:
+
+```sh
+ls ~/.local/lib/oxilift/releases
+ln -sfn releases/X.Y.Z ~/.local/lib/oxilift/current   # a version from the list
+```
+
+To uninstall, run the following. Your settings in `~/.config/oxilift` and the
+AppImages in your apps folder are kept.
+
+```sh
+rm -rf ~/.local/lib/oxilift ~/.local/bin/oxilift \
+    ~/.local/share/applications/io.github.lucenx9.Oxilift.desktop
+find ~/.local/share/icons ~/.local/share/metainfo -lname '*/lib/oxilift/current/*' -delete
+```
 
 ### From source
 

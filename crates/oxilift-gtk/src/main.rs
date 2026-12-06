@@ -46,6 +46,8 @@ fn main() -> gtk::glib::ExitCode {
     unsafe { gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "") };
     i18n::init();
     logging::init();
+    // X11 window class, matched against the desktop entry's StartupWMClass.
+    gtk::glib::set_prgname(Some(APP_ID));
     app::run()
 }
 

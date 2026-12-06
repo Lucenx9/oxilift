@@ -361,3 +361,21 @@ main thread before starting GTK or Tokio.
 
 The Updates page displays the last check time. The Details source card
 shows the provider, channel, asset pattern and verification for that app.
+
+## D45 — One-line installer and menu integration
+
+The README installs with `curl … | sh`. `setup.sh` runs from a `main`
+function called on its last line, so a truncated download defines nothing
+and runs nothing. It checks for glibc before downloading and, when the new
+binary cannot start, names the GTK and libadwaita floors and the package
+command for the detected distribution.
+
+Icons and metainfo are links into the active release. The desktop entry is
+a regular file written atomically after `current` switches. Menus that watch
+`applications/` skip a link created before its target exists and see no
+event when only a link's target changes. Its `Exec` stays on the stable
+launcher. For the default prefix, desktop integration goes to
+`$XDG_DATA_HOME`, matching where the app integrates AppImages. After
+integration changes, the installer and the app touch the user's `hicolor`
+folder so GTK rescans icons. Oxilift sets its program name to the app ID, so
+the X11 window class matches `StartupWMClass`.

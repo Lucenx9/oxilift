@@ -16,222 +16,265 @@
 set -eu
 umask 022
 
-repo=https://github.com/Lucenx9/oxilift
-id=io.github.lucenx9.Oxilift
-arch=x86_64
-check_minutes=60 # Share a check across repeated launches within an hour.
+# Everything runs from main, so `curl … | sh` only starts once the whole
+# script has arrived: a cut-off download cannot run a partial command.
+main() {
+    repo=https://github.com/Lucenx9/oxilift
+    id=io.github.lucenx9.Oxilift
+    arch=x86_64
+    check_minutes=60 # Share a check across repeated launches within an hour.
 
-mode=install
-quiet=
-prefix=
+    mode=install
+    quiet=
+    prefix=
 
-die() {
-    printf 'Oxilift setup: %s\n' "$*" >&2
-    exit 1
-}
-say() {
-    [ -n "$quiet" ] || printf '%s\n' "$*" >&2
-}
+    die() {
+        printf 'Oxilift setup: %s\n' "$*" >&2
+        exit 1
+    }
+    say() {
+        [ -n "$quiet" ] || printf '%s\n' "$*" >&2
+    }
 
-while [ $# -gt 0 ]; do
-    case $1 in
-        --prefix | --update)
-            [ $# -ge 2 ] || die "$1 needs a directory"
-            [ -n "$2" ] || die "$1 needs a directory"
-            [ "$1" = --prefix ] || { mode=update; quiet=1; }
-            prefix=$2
-            shift 2
-            ;;
-        *) die "unknown argument: $1 (use --prefix DIR or --update PREFIX)" ;;
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --prefix | --update)
+                [ $# -ge 2 ] || die "$1 needs a directory"
+                [ -n "$2" ] || die "$1 needs a directory"
+                [ "$1" = --prefix ] || { mode=update; quiet=1; }
+                prefix=$2
+                shift 2
+                ;;
+            *) die "unknown argument: $1 (use --prefix DIR or --update PREFIX)" ;;
+        esac
+    done
+    [ -n "$prefix" ] || prefix=${HOME:?}/.local
+    case $prefix in
+        /*) ;;
+        *) [ "$mode" = install ] || die "--update needs an absolute prefix" ;;
     esac
-done
-[ -n "$prefix" ] || prefix=${HOME:?}/.local
-case $prefix in
-    /*) ;;
-    *) [ "$mode" = install ] || die "--update needs an absolute prefix" ;;
-esac
-[ "$(uname -s)" = Linux ] && [ "$(uname -m)" = "$arch" ] ||
-    die "releases are built for Linux $arch only; build Oxilift from source"
-for tool in curl flock realpath sha256sum tar; do
-    command -v "$tool" >/dev/null || die "$tool is required"
-done
+    [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = "$arch" ] ||
+        die "releases are built for Linux $arch only; build Oxilift from source"
+    getconf GNU_LIBC_VERSION >/dev/null 2>&1 ||
+        die "releases need a distribution based on glibc; build Oxilift from source"
+    for tool in curl flock realpath sha256sum tar; do
+        command -v "$tool" >/dev/null || die "$tool is required"
+    done
 
-prefix=$(realpath -m -- "$prefix")
-root=$prefix/lib/oxilift
-link=$prefix/bin/oxilift
-link_target=../lib/oxilift/current/bin/oxilift
-share=$prefix/share
-desktop_file=applications/$id.desktop
-# Restore the launcher binary last so the helpers are ready when it can run.
-release_executables='libexec/oxilift/setup.sh libexec/oxilift/dwarfsck libexec/oxilift/dwarfsextract bin/oxilift'
-
-# Never take over a build-aux/install.sh or packaged installation.
-if [ -e "$link" ] || [ -L "$link" ]; then
-    [ "$(readlink -- "$link")" = "$link_target" ] ||
-        die "$link belongs to another Oxilift installation; remove it first"
-elif [ "$mode" = update ]; then
-    die "Oxilift was not installed in $prefix by setup.sh"
-fi
-
-mkdir -p "$root/releases" || die "cannot write to $prefix"
-exec 9>>"$root/.lock"
-if [ "$mode" = update ]; then
-    flock -n 9 || exit 75 # another update is already running
-    [ -z "$(find "$root/.last-check" -mmin "-$check_minutes" 2>/dev/null)" ] || exit 75
-else
-    flock 9
-fi
-
-current=
-if [ -L "$root/current" ]; then
-    target=$(readlink -- "$root/current")
-    printf '%s\n' "$target" | grep -Eqx 'releases/[0-9]+\.[0-9]+\.[0-9]+' ||
-        die "unexpected current release link in $root"
-    current=${target#releases/}
-elif [ "$mode" = update ] || [ -e "$root/current" ]; then
-    die "no managed release is active in $root"
-fi
-
-ensure_launcher() {
-    if [ "$(readlink -- "$link" 2>/dev/null)" = "$link_target" ]; then
-        return
+    prefix=$(realpath -m -- "$prefix")
+    root=$prefix/lib/oxilift
+    link=$prefix/bin/oxilift
+    link_target=../lib/oxilift/current/bin/oxilift
+    share=$prefix/share
+    # Menus look in the user's data directory, which XDG_DATA_HOME can move.
+    if [ -n "${HOME:-}" ] && [ "$prefix" = "$(realpath -m -- "$HOME/.local")" ]; then
+        case ${XDG_DATA_HOME:-} in /*) share=$(realpath -m -- "$XDG_DATA_HOME") ;; esac
     fi
-    mkdir -p "$prefix/bin"
-    ln -sT -- "$link_target" "$link"
-}
+    desktop_file=applications/$id.desktop
+    # Restore the launcher binary last so the helpers are ready when it can run.
+    release_executables='libexec/oxilift/setup.sh libexec/oxilift/dwarfsck libexec/oxilift/dwarfsextract bin/oxilift'
 
-# Holding the lock: any temporary directory left behind is stale.
-rm -rf -- "$root"/.tmp.*
-tmp=$(mktemp -d "$root/.tmp.XXXXXX")
-trap 'rm -rf -- "$tmp"' EXIT
-trap 'exit 1' HUP INT TERM
-
-ensure_integration() {
-    (cd "$1/share" && find icons metainfo -type f) >"$tmp/integration"
-    printf '%s\n' "$desktop_file" >>"$tmp/integration"
-    while IFS= read -r file; do
-        target=$root/current/share/$file
-        path=$share/$file
-        [ "$(readlink -- "$path" 2>/dev/null)" != "$target" ] || continue
-        mkdir -p "$(dirname "$path")"
-        ln -sfnT -- "$target" "$path"
-    done <"$tmp/integration"
-}
-
-refresh_desktop_database() {
-    if command -v update-desktop-database >/dev/null; then
-        update-desktop-database -q "$share/applications" || true
+    # Never take over a build-aux/install.sh or packaged installation.
+    if [ -e "$link" ] || [ -L "$link" ]; then
+        [ "$(readlink -- "$link")" = "$link_target" ] ||
+            die "$link belongs to another Oxilift installation; remove it first"
+    elif [ "$mode" = update ]; then
+        die "Oxilift was not installed in $prefix by setup.sh"
     fi
-}
 
-is_executable() {
-    [ -f "$1" ] && [ -x "$1" ]
-}
+    mkdir -p "$root/releases" || die "cannot write to $prefix"
+    exec 9>>"$root/.lock"
+    if [ "$mode" = update ]; then
+        flock -n 9 || exit 75 # another update is already running
+        [ -z "$(find "$root/.last-check" -mmin "-$check_minutes" 2>/dev/null)" ] || exit 75
+    else
+        flock 9
+    fi
 
-release_has_executables() {
-    for executable in $release_executables; do
-        is_executable "$1/$executable" || return 1
+    current=
+    if [ -L "$root/current" ]; then
+        target=$(readlink -- "$root/current")
+        printf '%s\n' "$target" | grep -Eqx 'releases/[0-9]+\.[0-9]+\.[0-9]+' ||
+            die "unexpected current release link in $root"
+        current=${target#releases/}
+    elif [ "$mode" = update ] || [ -e "$root/current" ]; then
+        die "no managed release is active in $root"
+    fi
+
+    ensure_launcher() {
+        if [ "$(readlink -- "$link" 2>/dev/null)" = "$link_target" ]; then
+            return
+        fi
+        mkdir -p "$prefix/bin"
+        ln -sT -- "$link_target" "$link"
+    }
+
+    # Holding the lock: any temporary directory left behind is stale.
+    rm -rf -- "$root"/.tmp.*
+    tmp=$(mktemp -d "$root/.tmp.XXXXXX")
+    trap 'rm -rf -- "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    ensure_integration() {
+        (cd "$1/share" && find icons metainfo -type f) >"$tmp/integration"
+        printf '%s\n' "$desktop_file" >>"$tmp/integration"
+        while IFS= read -r file; do
+            [ "$file" != "$desktop_file" ] || continue
+            target=$root/current/share/$file
+            path=$share/$file
+            [ "$(readlink -- "$path" 2>/dev/null)" != "$target" ] || continue
+            mkdir -p "$(dirname "$path")"
+            ln -sfnT -- "$target" "$path"
+        done <"$tmp/integration"
+    }
+
+    # A regular file written after `current` switches: menus that watch the
+    # folder skip a link created before its target exists, and see no event
+    # when only the target changes.
+    publish_desktop_entry() {
+        source=$root/current/share/$desktop_file
+        path=$share/$desktop_file
+        [ -L "$path" ] || [ "$(cat -- "$path" 2>/dev/null)" != "$(cat -- "$source")" ] || return 0
+        mkdir -p "$share/applications" &&
+            cp -- "$source" "$path.tmp" &&
+            mv -fT -- "$path.tmp" "$path"
+    }
+
+    refresh_menus() {
+        if command -v update-desktop-database >/dev/null; then
+            update-desktop-database -q "$share/applications" || true
+        fi
+        # GTK rescans icons when the theme folder changes. Same rule as the app
+        # (D10): refresh only a cache that a theme index allows.
+        touch -c -- "$share/icons/hicolor"
+        if [ -f "$share/icons/hicolor/index.theme" ] && command -v gtk-update-icon-cache >/dev/null; then
+            gtk-update-icon-cache -q -t "$share/icons/hicolor" || true
+        fi
+    }
+
+    runtime_hint() {
+        # shellcheck source=/dev/null
+        case " $(. /etc/os-release 2>/dev/null && echo "${ID:-} ${ID_LIKE:-}") " in
+            *" nixos "*) echo ". On NixOS, enable programs.nix-ld or build Oxilift from source" ;;
+            *" arch "*) echo ". Install them with: sudo pacman -S --needed gtk4 libadwaita" ;;
+            *" fedora "*) echo ". Install them with: sudo dnf install gtk4 libadwaita" ;;
+            *" suse "*) echo ". Install them with: sudo zypper install libgtk-4-1 libadwaita-1-0" ;;
+            *" debian "* | *" ubuntu "*) echo ". Install them with: sudo apt install libgtk-4-1 libadwaita-1-0" ;;
+        esac
+    }
+
+    is_executable() {
+        [ -f "$1" ] && [ -x "$1" ]
+    }
+
+    release_has_executables() {
+        for executable in $release_executables; do
+            is_executable "$1/$executable" || return 1
+        done
+    }
+
+    fetch() { # url max-bytes output
+        curl --disable --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent \
+            --show-error --location --retry 2 --connect-timeout 20 --max-time 900 \
+            --max-filesize "$2" --output "$3" "$1" || die "could not download $1"
+    }
+
+    sums=oxilift-$arch.sha256
+    fetch "$repo/releases/latest/download/$sums" 4096 "$tmp/$sums"
+    [ "$(wc -l <"$tmp/$sums")" -eq 1 ] &&
+        grep -Eqx "[0-9a-f]{64}  oxilift-[0-9]+\.[0-9]+\.[0-9]+-$arch\.tar\.gz" "$tmp/$sums" ||
+        die "unexpected contents in $sums"
+    archive=$(cut -d' ' -f3 "$tmp/$sums")
+    version=${archive#oxilift-}
+    version=${version%-"$arch".tar.gz}
+
+    if [ -n "$current" ] &&
+        [ "$(printf '%s\n%s\n' "$version" "$current" | sort -V | tail -n 1)" = "$current" ]; then
+        if release_has_executables "$root/current" &&
+            [ -f "$root/current/share/$desktop_file" ]; then
+            ensure_launcher
+            ensure_integration "$root/current"
+            publish_desktop_entry || die "the Oxilift desktop entry could not be installed"
+            refresh_menus
+            touch "$root/.last-check"
+            say "Oxilift $current is up to date"
+            exit 0
+        fi
+        [ "$version" = "$current" ] || die "the active Oxilift $current installation is incomplete"
+    fi
+
+    say "Downloading Oxilift $version…"
+    fetch "$repo/releases/download/v$version/$archive" 268435456 "$tmp/$archive"
+    (cd "$tmp" && sha256sum --check --status --strict "$sums") ||
+        die "$archive does not match its published checksum"
+
+    top=oxilift-$version-$arch
+    top_re=$(printf '%s' "$top" | sed 's/\./\\./g')
+    listing=$(tar -tzf "$tmp/$archive") || die "cannot read $archive"
+    if printf '%s\n' "$listing" | grep -Evq "^$top_re(/|\$)" ||
+        printf '%s\n' "$listing" | grep -Eq '(^|/)\.\.(/|$)'; then
+        die "$archive contains unexpected paths"
+    fi
+    tar -xzf "$tmp/$archive" -C "$tmp" --no-same-owner || die "cannot extract $archive"
+    new=$tmp/$top
+    release_has_executables "$new" || die "$archive is missing required executables"
+
+    # Preflight the new binary before anything visible changes.
+    reported=$("$new/bin/oxilift" --version) ||
+        die "Oxilift $version could not start. It needs GTK 4.14 and libadwaita 1.5 or newer$(runtime_hint)"
+    [ "$reported" = "Oxilift $version" ] || die "expected Oxilift $version, got $reported"
+    mkdir -p "$new/share/applications"
+    "$new/bin/oxilift" --desktop-entry-for "$link" >"$new/share/$desktop_file" ||
+        die "Oxilift $version could not describe its desktop entry"
+
+    # Point icons, metainfo and the launcher at the stable path before making
+    # the new version visible. Existing links keep resolving to the active release.
+    ensure_integration "$new"
+    ensure_launcher
+    destination=$root/releases/$version
+    if [ "$version" = "$current" ] && [ -d "$destination" ]; then
+        # Restore the missing desktop files before making a repaired executable visible.
+        while IFS= read -r file; do
+            path=$destination/share/$file
+            [ -f "$path" ] || install -Dm644 -- "$new/share/$file" "$path"
+        done <"$tmp/integration"
+        for executable in $release_executables; do
+            path=$destination/$executable
+            is_executable "$path" && continue
+            mkdir -p "$(dirname "$path")"
+            mv -fT -- "$new/$executable" "$path"
+        done
+    else
+        rm -rf -- "${destination:?}"
+        mv -T -- "$new" "$destination"
+    fi
+    ln -s "releases/$version" "$tmp/current"
+    mv -T -- "$tmp/current" "$root/current"
+    publish_desktop_entry || die "the Oxilift desktop entry could not be installed"
+    refresh_menus
+    touch "$root/.last-check"
+
+    if [ "$mode" = install ]; then
+        say "Installed Oxilift $version in $prefix"
+        case :${PATH:-}: in
+            *":$prefix/bin:"*) ;;
+            *) say "Add $prefix/bin to PATH to run oxilift from a terminal." ;;
+        esac
+    elif [ "$version" != "$current" ]; then
+        printf '%s\n' "$version"
+    fi
+
+    # Keep the new and previous releases, and any release a process still runs.
+    in_use() {
+        for exe in /proc/[0-9]*/exe; do
+            case $(readlink -- "$exe" 2>/dev/null) in "$1"/*) return 0 ;; esac
+        done
+        return 1
+    }
+    for dir in "$root"/releases/*; do
+        case ${dir##*/} in "$version" | "$current") continue ;; esac
+        in_use "$dir" || rm -rf -- "$dir" || true
     done
 }
 
-fetch() { # url max-bytes output
-    curl --disable --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent \
-        --show-error --location --retry 2 --connect-timeout 20 --max-time 900 \
-        --max-filesize "$2" --output "$3" "$1" || die "could not download $1"
-}
-
-sums=oxilift-$arch.sha256
-fetch "$repo/releases/latest/download/$sums" 4096 "$tmp/$sums"
-[ "$(wc -l <"$tmp/$sums")" -eq 1 ] &&
-    grep -Eqx "[0-9a-f]{64}  oxilift-[0-9]+\.[0-9]+\.[0-9]+-$arch\.tar\.gz" "$tmp/$sums" ||
-    die "unexpected contents in $sums"
-archive=$(cut -d' ' -f3 "$tmp/$sums")
-version=${archive#oxilift-}
-version=${version%-"$arch".tar.gz}
-
-if [ -n "$current" ] &&
-    [ "$(printf '%s\n%s\n' "$version" "$current" | sort -V | tail -n 1)" = "$current" ]; then
-    if release_has_executables "$root/current" &&
-        [ -f "$root/current/share/$desktop_file" ]; then
-        ensure_launcher
-        ensure_integration "$root/current"
-        refresh_desktop_database
-        touch "$root/.last-check"
-        say "Oxilift $current is up to date"
-        exit 0
-    fi
-    [ "$version" = "$current" ] || die "the active Oxilift $current installation is incomplete"
-fi
-
-say "Downloading Oxilift $version…"
-fetch "$repo/releases/download/v$version/$archive" 268435456 "$tmp/$archive"
-(cd "$tmp" && sha256sum --check --status --strict "$sums") ||
-    die "$archive does not match its published checksum"
-
-top=oxilift-$version-$arch
-top_re=$(printf '%s' "$top" | sed 's/\./\\./g')
-listing=$(tar -tzf "$tmp/$archive") || die "cannot read $archive"
-if printf '%s\n' "$listing" | grep -Evq "^$top_re(/|\$)" ||
-    printf '%s\n' "$listing" | grep -Eq '(^|/)\.\.(/|$)'; then
-    die "$archive contains unexpected paths"
-fi
-tar -xzf "$tmp/$archive" -C "$tmp" --no-same-owner || die "cannot extract $archive"
-new=$tmp/$top
-release_has_executables "$new" || die "$archive is missing required executables"
-
-# Preflight the new binary before anything visible changes.
-reported=$("$new/bin/oxilift" --version) ||
-    die "Oxilift $version could not start; check the runtime libraries"
-[ "$reported" = "Oxilift $version" ] || die "expected Oxilift $version, got $reported"
-mkdir -p "$new/share/applications"
-"$new/bin/oxilift" --desktop-entry-for "$link" >"$new/share/$desktop_file" ||
-    die "Oxilift $version could not describe its desktop entry"
-
-# Point desktop files and the launcher at the stable path before making the
-# new version visible. Existing links keep resolving to the active release.
-ensure_integration "$new"
-ensure_launcher
-destination=$root/releases/$version
-if [ "$version" = "$current" ] && [ -d "$destination" ]; then
-    # Restore the missing desktop files before making a repaired executable visible.
-    while IFS= read -r file; do
-        path=$destination/share/$file
-        [ -f "$path" ] || install -Dm644 -- "$new/share/$file" "$path"
-    done <"$tmp/integration"
-    for executable in $release_executables; do
-        path=$destination/$executable
-        is_executable "$path" && continue
-        mkdir -p "$(dirname "$path")"
-        mv -fT -- "$new/$executable" "$path"
-    done
-else
-    rm -rf -- "${destination:?}"
-    mv -T -- "$new" "$destination"
-fi
-ln -s "releases/$version" "$tmp/current"
-mv -T -- "$tmp/current" "$root/current"
-[ -f "$share/$desktop_file" ] || die "the Oxilift desktop entry could not be installed"
-refresh_desktop_database
-touch "$root/.last-check"
-
-if [ "$mode" = install ]; then
-    say "Installed Oxilift $version in $prefix"
-    case :${PATH:-}: in
-        *":$prefix/bin:"*) ;;
-        *) say "Add $prefix/bin to PATH to run oxilift from a terminal." ;;
-    esac
-elif [ "$version" != "$current" ]; then
-    printf '%s\n' "$version"
-fi
-
-# Keep the new and previous releases, and any release a process still runs.
-in_use() {
-    for exe in /proc/[0-9]*/exe; do
-        case $(readlink -- "$exe" 2>/dev/null) in "$1"/*) return 0 ;; esac
-    done
-    return 1
-}
-for dir in "$root"/releases/*; do
-    case ${dir##*/} in "$version" | "$current") continue ;; esac
-    in_use "$dir" || rm -rf -- "$dir" || true
-done
+main "$@" </dev/null

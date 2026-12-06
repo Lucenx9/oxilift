@@ -18,6 +18,7 @@ rm -f dist/oxilift-*-x86_64.tar.gz dist/oxilift-x86_64.sha256 dist/setup.sh
 build-aux/install.sh "$bundle" --appdir
 rm -f "$bundle/share/applications/mimeinfo.cache"
 install -Dm755 setup.sh "$bundle/libexec/oxilift/setup.sh"
+install -Dm644 LICENSE "$bundle/share/licenses/oxilift/LICENSE"
 reported=$("$bundle/bin/oxilift" --version)
 [ "$reported" = "Oxilift $version" ] || { echo "unexpected --version: $reported" >&2; exit 1; }
 
