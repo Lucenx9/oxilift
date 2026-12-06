@@ -394,7 +394,10 @@ button.ox-update-all { min-height: 36px; padding: 0 12px; }
 .ox-update-note { padding-top: 8px; border-top: 1px dashed @ox_border; }
 progressbar.ox-progress > trough { min-height: 4px; border-radius: 2px; background: alpha(@ox_text, 0.08); }
 progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2px; background: @ox_accent; }
-.ox-history { border-top: 1px solid @ox_border; padding-top: 12px; }
+.ox-history { border-top: 1px solid @ox_border; }
+.ox-history > box { padding-top: 12px; }
+.ox-history > .ox-update-disclosure > box > title { min-height: 44px; }
+.ox-history > .ox-update-disclosure > box > title > expander { margin: 0 4px; }
 .ox-history-item { padding: 8px 0; }
 .ox-history-item + .ox-history-item { border-top: 1px solid @ox_border; }
 .ox-queue-card { margin: 18px 12px 0 12px; padding: 12px; border: 1px solid @ox_border; border-radius: 10px; background: @ox_surface; }

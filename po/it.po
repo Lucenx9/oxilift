@@ -414,6 +414,7 @@ msgstr "Nessuna firma"
 #: crates/oxilift-gtk/src/remove_dialog.rs:99
 #: crates/oxilift-gtk/src/updates_page/rows.rs:271
 #: crates/oxilift-gtk/src/updates_page/rows.rs:292
+#: crates/oxilift-gtk/src/updates_page/history.rs:99
 msgid "Cancel"
 msgstr "Annulla"
 
@@ -782,8 +783,8 @@ msgstr "Aggiungi AppImage"
 msgid "Add AppImage (Ctrl+O)"
 msgstr "Aggiungi AppImage (Ctrl+O)"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:397
 #: crates/oxilift-gtk/src/library_page/chrome.rs:38
+#: crates/oxilift-gtk/src/updates_page/mod.rs:405
 msgid "Check for updates (Ctrl+U)"
 msgstr "Cerca aggiornamenti (Ctrl+U)"
 
@@ -808,7 +809,7 @@ msgstr "Tutte"
 #: crates/oxilift-gtk/src/settings_page/sections.rs:116
 #: crates/oxilift-gtk/src/sidebar.rs:183
 #: crates/oxilift-gtk/src/sidebar.rs:50
-#: crates/oxilift-gtk/src/updates_page/mod.rs:429
+#: crates/oxilift-gtk/src/updates_page/mod.rs:437
 msgid "Updates"
 msgstr "Aggiornamenti"
 
@@ -841,8 +842,8 @@ msgstr "Nome"
 msgid "Recently installed"
 msgstr "Installate di recente"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:364
 #: crates/oxilift-gtk/src/library_page/mod.rs:459
+#: crates/oxilift-gtk/src/updates_page/mod.rs:372
 msgid "{n} app"
 msgid_plural "{n} apps"
 msgstr[0] "{n} app"
@@ -1334,8 +1335,8 @@ msgid "Export report…"
 msgstr "Esporta rapporto…"
 
 #: crates/oxilift-gtk/src/settings_page/system.rs:363
-#: crates/oxilift-gtk/src/updates_page/mod.rs:226
-#: crates/oxilift-gtk/src/updates_page/mod.rs:412
+#: crates/oxilift-gtk/src/updates_page/mod.rs:234
+#: crates/oxilift-gtk/src/updates_page/mod.rs:420
 msgid "Checking…"
 msgstr "Controllo…"
 
@@ -1416,6 +1417,7 @@ msgid "Update sources"
 msgstr "Fonti di aggiornamento"
 
 #: crates/oxilift-gtk/src/window.rs:799
+#: crates/oxilift-gtk/src/updates_page/mod.rs:558
 msgid "{n} update available"
 msgid_plural "{n} updates available"
 msgstr[0] "{n} aggiornamento disponibile"
@@ -1497,47 +1499,47 @@ msgstr "Mostra le app in {}"
 msgid "new version"
 msgstr "nuova versione"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:25
+#: crates/oxilift-gtk/src/updates_page/history.rs:24
 msgid "History"
 msgstr "Cronologia"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:78
+#: crates/oxilift-gtk/src/updates_page/history.rs:112
 msgid "Updated"
 msgstr "Aggiornata"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:80
+#: crates/oxilift-gtk/src/updates_page/history.rs:114
 msgid "Cancelled"
 msgstr "Annullato"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:82
 #: crates/oxilift-gtk/src/updates_page/rows.rs:325
+#: crates/oxilift-gtk/src/updates_page/history.rs:116
 msgid "Failed"
 msgstr "Non riuscito"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:97
+#: crates/oxilift-gtk/src/updates_page/history.rs:131
 msgid " · delta {}"
 msgstr " · delta {}"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:120
 #: crates/oxilift-gtk/src/updates_page/rows.rs:346
+#: crates/oxilift-gtk/src/updates_page/history.rs:154
 msgid "Not verified"
 msgstr "Non verificato"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:64
+#: crates/oxilift-gtk/src/updates_page/mod.rs:66
 msgid "Not checked automatically"
 msgstr "Non controllate automaticamente"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:230
 #: crates/oxilift-gtk/src/window.rs:844
+#: crates/oxilift-gtk/src/updates_page/mod.rs:238
 msgid "Not checked yet"
 msgstr "Non ancora controllato"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:489
+#: crates/oxilift-gtk/src/updates_page/mod.rs:527
 msgid "No updates found"
 msgstr "Nessun aggiornamento trovato"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:389
-#: crates/oxilift-gtk/src/updates_page/mod.rs:414
+#: crates/oxilift-gtk/src/updates_page/mod.rs:397
+#: crates/oxilift-gtk/src/updates_page/mod.rs:422
 msgid "Check now"
 msgstr "Controlla ora"
 
@@ -1859,6 +1861,7 @@ msgid "Couldn’t update {}"
 msgstr "Impossibile aggiornare {}"
 
 #: crates/oxilift-gtk/src/window.rs:841
+#: crates/oxilift-gtk/src/updates_page/mod.rs:519
 msgid "Checking for updates…"
 msgstr "Ricerca aggiornamenti…"
 
@@ -2017,56 +2020,80 @@ msgstr "{} non ha risposto in tempo. Ripeti il controllo."
 msgid "Couldn’t reach {}. Try checking again."
 msgstr "Impossibile raggiungere {}. Ripeti il controllo."
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:28
+#: crates/oxilift-gtk/src/updates_page/history.rs:30
 msgid "No activity recorded."
 msgstr "Nessuna attività registrata."
 
 #: crates/oxilift-gtk/src/updates_page/history.rs:37
-msgid "Earlier activity"
-msgstr "Attività precedente"
+msgid "Clear history…"
+msgstr "Svuota cronologia…"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:109
+#: crates/oxilift-gtk/src/updates_page/history.rs:94
+msgid "Clear history?"
+msgstr "Svuotare la cronologia?"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:96
+msgid ""
+"This permanently deletes all recorded update events. Installed apps and "
+"updates in progress are kept."
+msgstr ""
+"Tutte le voci verranno eliminate definitivamente. "
+"Le app installate e gli aggiornamenti in corso restano intatti."
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:100
+msgid "Clear history"
+msgstr "Svuota cronologia"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:213
+msgid "History cleared"
+msgstr "Cronologia svuotata"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:217
+msgid "Couldn’t clear update history ({})"
+msgstr "Impossibile svuotare la cronologia degli aggiornamenti ({})"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:104
 msgid "Update activity"
 msgstr "Attività di aggiornamento"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:341
+#: crates/oxilift-gtk/src/updates_page/mod.rs:349
 msgid "Couldn’t check {n} app"
 msgid_plural "Couldn’t check {n} apps"
 msgstr[0] "Controllo non riuscito per {n} app"
 msgstr[1] "Controllo non riuscito per {n} app"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:483
+#: crates/oxilift-gtk/src/updates_page/mod.rs:521
 msgid "No update check yet"
 msgstr "Nessun controllo effettuato"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:485
+#: crates/oxilift-gtk/src/updates_page/mod.rs:523
 msgid "Update check incomplete"
 msgstr "Controllo degli aggiornamenti incompleto"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:487
+#: crates/oxilift-gtk/src/updates_page/mod.rs:525
 msgid "Checked apps are up to date"
 msgstr "Le app controllate sono aggiornate"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:521
+#: crates/oxilift-gtk/src/updates_page/mod.rs:559
 msgid "Update {n} app"
 msgid_plural "Update {n} apps"
 msgstr[0] "Aggiorna {n} app"
 msgstr[1] "Aggiorna {n} app"
 
 #: crates/oxilift-gtk/src/sidebar.rs:174
-#: crates/oxilift-gtk/src/updates_page/mod.rs:525
+#: crates/oxilift-gtk/src/updates_page/mod.rs:563
 msgid "{n} update to handle"
 msgid_plural "{n} updates to handle"
 msgstr[0] "{n} aggiornamento da gestire"
 msgstr[1] "{n} aggiornamenti da gestire"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:526
+#: crates/oxilift-gtk/src/updates_page/mod.rs:564
 msgid "Continue {n} update"
 msgid_plural "Continue {n} updates"
 msgstr[0] "Prosegui con {n} aggiornamento"
 msgstr[1] "Prosegui con {n} aggiornamenti"
 
-#: crates/oxilift-gtk/src/updates_page/mod.rs:536
+#: crates/oxilift-gtk/src/updates_page/mod.rs:574
 msgid "{} estimated download"
 msgstr "{} di download stimato"
 

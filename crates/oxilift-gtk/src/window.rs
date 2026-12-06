@@ -721,6 +721,7 @@ impl Ui {
     fn on_updates(self: &Rc<Self>, action: UpdatesAction) {
         match action {
             UpdatesAction::ViewLog => self.open_update_log(),
+            UpdatesAction::Toast(message) => self.toast(&message),
             UpdatesAction::EditSource(entry) => self.edit_source(*entry, true),
             UpdatesAction::UseSource { id, source } => {
                 let ui = self.clone();
