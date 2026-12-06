@@ -639,9 +639,9 @@ async fn different_content(
 }
 
 fn sha1_file(path: &Path) -> io::Result<String> {
-    let mut digest = Sha1::new();
+    let mut digest = digest_io::IoWrapper(Sha1::new());
     io::copy(&mut std::fs::File::open(path)?, &mut digest)?;
-    Ok(hex::encode(digest.finalize()))
+    Ok(hex::encode(digest.0.finalize()))
 }
 
 #[cfg(test)]

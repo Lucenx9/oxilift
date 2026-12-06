@@ -3,7 +3,7 @@ use std::path::Path;
 
 use reqwest::{header, StatusCode};
 use sha1::{Digest, Sha1};
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
 
 use super::{check_image_size, temporary_file, Hash, Meter, Transfer, Verified};
