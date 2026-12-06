@@ -357,7 +357,7 @@ button.text-button { padding: 0 12px; }
 .ox-import-error { background: @ox_danger_subtle; color: @ox_danger; }
 .ox-import-location > .ox-panel-header { padding: 5px 14px 0; }
 .ox-import-location > .ox-panel-body.plain { padding: 4px 14px 8px; }
-.ox-import-location button.link { color: @ox_accent_text; }
+.ox-import-location button.link { min-height: 30px; padding: 0 6px; color: @ox_accent_text; }
 .ox-import-disclosures { box-shadow: none; border: 1px solid @ox_border; }
 .ox-import-disclosures row.header > box.header { min-height: 44px; }
 .ox-import-disclosures row.header label.title { font-weight: 600; }
