@@ -30,6 +30,14 @@ pub enum UpdatesAction {
 
 type Emit = Rc<dyn Fn(UpdatesAction)>;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum SourceAction {
+    Edit,
+    UseGithub,
+}
+
+type SourceButtons = HashMap<(String, SourceAction), gtk::Button>;
+
 pub struct UpdatesPage {
     root: adw::ToolbarView,
     adaptive: adw::BreakpointBin,
@@ -42,6 +50,7 @@ pub struct UpdatesPage {
     manual: Manual,
     history: history::Pane,
     rows: RefCell<HashMap<String, rows::Live>>,
+    source_buttons: RefCell<SourceButtons>,
     entries: RefCell<Vec<Entry>>,
     center: Rc<UpdateCenter>,
     emit: Emit,
@@ -137,6 +146,7 @@ impl UpdatesPage {
             manual,
             history,
             rows: RefCell::default(),
+            source_buttons: RefCell::default(),
             entries: RefCell::default(),
             center,
             emit,
@@ -193,8 +203,7 @@ impl UpdatesPage {
     fn render(&self) {
         self.render_header();
         self.render_available();
-        self.render_failed();
-        self.render_manual();
+        self.render_sources();
         self.render_history();
     }
 
@@ -319,7 +328,25 @@ impl UpdatesPage {
         })
     }
 
-    fn render_failed(&self) {
+    fn render_sources(&self) {
+        let mut buttons = self.source_buttons.borrow_mut();
+        let focused = buttons
+            .iter()
+            .find(|(_, button)| button.is_focus())
+            .map(|(key, _)| key.clone());
+        buttons.clear();
+        self.render_failed(&mut buttons);
+        self.render_manual(&mut buttons);
+        if let Some(key) = focused {
+            // A refreshed suggestion can replace the old action for this app.
+            let restored = buttons.get(&key).is_some_and(|button| button.grab_focus());
+            if !restored {
+                self.check.button.grab_focus();
+            }
+        }
+    }
+
+    fn render_failed(&self, buttons: &mut SourceButtons) {
         clear(&self.failed.list);
         let state = self.center.state();
         let mut causes = BTreeMap::<_, Vec<_>>::new();
@@ -339,11 +366,11 @@ impl UpdatesPage {
         let n = causes.values().map(Vec::len).sum();
         for ((reason, source_owner), mut apps) in causes {
             apps.sort_by_key(|app| &app.name);
-            self.failed.list.append(&rows::check_failed(
-                &apps,
-                &reason,
-                source_owner.map(|_| self),
-            ));
+            let (row, action) = rows::check_failed(&apps, &reason, source_owner.map(|_| self));
+            if let (Some(id), Some(button)) = (source_owner, action) {
+                buttons.insert((id.to_owned(), SourceAction::Edit), button);
+            }
+            self.failed.list.append(&row);
         }
         self.failed.title.set_text(&plural(
             "Couldn’t check {n} app",
@@ -353,7 +380,7 @@ impl UpdatesPage {
         self.failed.root.set_visible(n > 0);
     }
 
-    fn render_manual(&self) {
+    fn render_manual(&self, buttons: &mut SourceButtons) {
         clear(&self.manual.list);
         let state = self.center.state();
         let mut n = 0;
@@ -364,7 +391,12 @@ impl UpdatesPage {
             let row = match updates::classify(record) {
                 Support::Supported(_) => continue,
                 Support::Unavailable => rows::in_app(entry),
-                Support::Unknown => rows::unknown(entry, state.suggestions.get(&record.id), self),
+                Support::Unknown => {
+                    let (row, action, button) =
+                        rows::unknown(entry, state.suggestions.get(&record.id), self);
+                    buttons.insert((record.id.clone(), action), button);
+                    row
+                }
             };
             self.manual.list.append(&row);
             n += 1;
