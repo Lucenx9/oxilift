@@ -1,5 +1,6 @@
 //! Keeps bounded update history and serializes its writes on disk.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -45,6 +46,13 @@ impl History {
         lock(&self.entries).clone()
     }
 
+    pub(super) fn clear(&self) -> io::Result<()> {
+        let _writing = lock(&self.writing);
+        fsutil::write_atomic(&self.path, b"[]")?;
+        lock(&self.entries).clear();
+        Ok(())
+    }
+
     pub(super) fn push(&self, entry: HistoryEntry) {
         let _writing = lock(&self.writing);
         let entries = {
@@ -77,5 +85,57 @@ fn load_history(path: &Path) -> Vec<HistoryEntry> {
             }
             Vec::new()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(at: u64) -> HistoryEntry {
+        HistoryEntry {
+            app_id: "app".into(),
+            name: "App".into(),
+            from: Some("1.0".into()),
+            to: Some("2.0".into()),
+            at,
+            ok: true,
+            bytes_downloaded: 512,
+            delta: false,
+            note: String::new(),
+            failure: None,
+        }
+    }
+
+    #[test]
+    fn clearing_history_persists_and_allows_later_events() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("history.json");
+        let original = History::new(path.clone());
+        original.push(event(1));
+        let history = History::new(path.clone());
+        assert_eq!(history.entries(), [event(1)]);
+
+        history.clear().unwrap();
+        assert!(history.entries().is_empty());
+        assert!(History::new(path.clone()).entries().is_empty());
+
+        history.push(event(2));
+        assert_eq!(History::new(path).entries(), [event(2)]);
+    }
+
+    #[test]
+    fn failed_clear_preserves_the_entries_in_memory() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("history.json");
+        let history = History::new(path.clone());
+        history.push(event(1));
+        let saved = root.path().join("saved-history.json");
+        std::fs::rename(&path, &saved).unwrap();
+        std::fs::create_dir(&path).unwrap();
+
+        assert!(history.clear().is_err());
+        assert_eq!(history.entries(), [event(1)]);
+        assert_eq!(History::new(saved).entries(), [event(1)]);
     }
 }

@@ -202,6 +202,10 @@ impl Updater {
         self.0.history.entries()
     }
 
+    pub fn clear_history(&self) -> std::io::Result<()> {
+        self.0.history.clear()
+    }
+
     /// Delay new downloads while this connection is metered and the policy
     /// has metered downloads disabled.
     pub fn set_metered(&self, metered: bool) {

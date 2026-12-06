@@ -25,6 +25,7 @@ pub enum UpdatesAction {
     },
     EditSource(Box<Entry>),
     ViewLog,
+    Toast(String),
 }
 
 type Emit = Rc<dyn Fn(UpdatesAction)>;
@@ -140,7 +141,7 @@ impl UpdatesPage {
             center,
             emit,
         });
-        page.connect_header();
+        page.connect_actions();
         page.render();
         page
     }
@@ -149,7 +150,7 @@ impl UpdatesPage {
         self.root.clone().upcast()
     }
 
-    fn connect_header(self: &Rc<Self>) {
+    fn connect_actions(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.check.button.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
@@ -160,6 +161,12 @@ impl UpdatesPage {
         self.update_all.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
                 p.center.update_all();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.history.connect_clear(move || {
+            if let Some(page) = weak.upgrade() {
+                gtk::glib::spawn_future_local(async move { page.clear_history().await });
             }
         });
     }
@@ -194,6 +201,24 @@ impl UpdatesPage {
     fn render_history(&self) {
         self.history
             .show(&self.center.history(), |id| self.name_of(id));
+    }
+
+    async fn clear_history(&self) {
+        let message = match self.history.clear(&self.center).await {
+            Ok(true) => {
+                self.render_history();
+                if self.check.button.is_mapped() {
+                    self.check.button.grab_focus();
+                }
+                gettext("History cleared")
+            }
+            Ok(false) => return,
+            Err(error) => fill(
+                "Couldn’t clear update history ({})",
+                &[&widgets::error_text(&error)],
+            ),
+        };
+        (self.emit)(UpdatesAction::Toast(message));
     }
 
     /// Redraws the "N min ago" texts. History rows hold no focusable

@@ -4,6 +4,7 @@ use adw::prelude::*;
 use oxilift_core::updates::{FailureReason, HistoryEntry};
 
 use crate::i18n::{fill, gettext};
+use crate::update_center::UpdateCenter;
 use crate::widgets::{self, ellipsized, hbox, label, vbox};
 
 const SHOWN: usize = 50;
@@ -13,6 +14,7 @@ pub(super) struct Pane {
     empty: gtk::Box,
     toggle: gtk::Expander,
     list: gtk::Box,
+    clear: gtk::Button,
 }
 
 impl Pane {
@@ -32,24 +34,47 @@ impl Pane {
 
         let list = vbox(0);
         list.set_accessible_role(gtk::AccessibleRole::List);
+        let clear = gtk::Button::with_label(&gettext("Clear history…"));
+        clear.add_css_class("flat");
+        clear.set_halign(gtk::Align::End);
+        let body = vbox(4);
+        body.append(&clear);
+        body.append(&list);
         let toggle = gtk::Expander::new(None);
         toggle.add_css_class("ox-update-disclosure");
         let heading = widgets::wrapped(&title, &["ox-section-title"]);
         heading.set_hexpand(true);
         toggle.set_label_widget(Some(&heading));
         toggle.update_property(&[gtk::accessible::Property::Label(&title)]);
-        toggle.set_child(Some(&list));
+        toggle.set_child(Some(&body));
         root.append(&toggle);
         Self {
             root,
             empty,
             toggle,
             list,
+            clear,
         }
     }
 
     pub fn widget(&self) -> &gtk::Box {
         &self.root
+    }
+
+    pub fn connect_clear(&self, callback: impl Fn() + 'static) {
+        self.clear.connect_clicked(move |_| callback());
+    }
+
+    pub async fn clear(&self, center: &UpdateCenter) -> anyhow::Result<bool> {
+        if !confirm_clear(&self.root).await {
+            return Ok(false);
+        }
+        self.clear.set_sensitive(false);
+        let result = center.clear_history().await;
+        self.clear.set_sensitive(true);
+        result?;
+        self.toggle.set_expanded(false);
+        Ok(true)
     }
 
     pub fn show(&self, history: &[HistoryEntry], name_of: impl Fn(&str) -> Option<String>) {
@@ -62,6 +87,21 @@ impl Pane {
             self.list.append(&item(h, &name, now));
         }
     }
+}
+
+async fn confirm_clear(parent: &gtk::Box) -> bool {
+    let dialog = adw::AlertDialog::new(
+        Some(&gettext("Clear history?")),
+        Some(&gettext(
+            "This permanently deletes all recorded update events. Installed apps and updates in progress are kept.",
+        )),
+    );
+    dialog.add_response("cancel", &gettext("Cancel"));
+    dialog.add_response("clear", &gettext("Clear history"));
+    dialog.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(Some(parent)).await == "clear"
 }
 
 fn item(h: &HistoryEntry, name: &str, now: u64) -> gtk::Widget {

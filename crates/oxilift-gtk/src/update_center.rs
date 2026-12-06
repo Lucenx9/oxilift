@@ -18,7 +18,7 @@ use oxilift_core::updates::{
     Updater, UpdaterConfig,
 };
 
-use crate::backend::{lock, runtime};
+use crate::backend::{blocking, lock, runtime};
 
 mod cache;
 mod check;
@@ -372,6 +372,12 @@ impl UpdateCenter {
 
     pub fn history(&self) -> Vec<HistoryEntry> {
         self.updater.history()
+    }
+
+    pub async fn clear_history(&self) -> Result<()> {
+        let updater = self.updater.clone();
+        blocking(move || updater.clear_history()).await??;
+        Ok(())
     }
 
     pub fn reconcile(&self, entries: &[crate::backend::Entry]) {
