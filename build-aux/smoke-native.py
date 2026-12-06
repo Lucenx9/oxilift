@@ -177,18 +177,22 @@ def check_sidebar_label(desktop, atspi, name):
         )
 
 
-def check_settings_license(window, desktop, atspi):
-    click_named(window, desktop, atspi, "Legal")
+def activate_button(desktop, atspi, name):
     button = wait_for(
         lambda: next(
             (item for item in accessibles(desktop)
-             if item.get_name() == "View license" and item.get_role() == atspi.Role.PUSH_BUTTON),
+             if item.get_name() == name and item.get_role() == atspi.Role.PUSH_BUTTON),
             None,
         ),
-        "the View license button",
+        f"the {name} button",
     )
     if not button.get_action_iface().do_action(0):
-        raise RuntimeError("Could not activate the license button")
+        raise RuntimeError(f"Could not activate the {name} button")
+
+
+def check_settings_license(window, desktop, atspi):
+    click_named(window, desktop, atspi, "Legal")
+    activate_button(desktop, atspi, "View license")
     wait_for(
         lambda: "Oxilift license" in accessible_names(desktop, atspi.Role.TEXT),
         "the license reader",
@@ -223,12 +227,12 @@ def check_settings_navigation(window, desktop, atspi):
     check_settings_search(window, desktop, atspi)
 
     resize_window(window, 640, 480)
-    click_named(window, desktop, atspi, "All categories")
+    activate_button(desktop, atspi, "All categories")
     wait_for(lambda: "Export report…" not in accessible_names(desktop), "the compact category list")
     resize_window(window, 1920, 1034)
     wait_for(lambda: "Export report…" in accessible_names(desktop), "the category in the wide layout")
     resize_window(window, 640, 480)
-    click_named(window, desktop, atspi, "All categories")
+    activate_button(desktop, atspi, "All categories")
     wait_for(lambda: "Export report…" not in accessible_names(desktop), "the category list after resizing")
     click_named(window, desktop, atspi, "Appearance")
     wait_for(lambda: "Density" in accessible_names(desktop), "the compact Appearance category")

@@ -214,6 +214,7 @@ fn theme_card(text: &str, class: &str) -> gtk::ToggleButton {
     swatch.add_css_class("ox-theme-swatch");
     swatch.add_css_class(class);
     swatch.set_size_request(48, 30);
+    swatch.set_halign(gtk::Align::Center);
     let sidebar = vbox(0);
     sidebar.add_css_class("mini-sidebar");
     swatch.append(&sidebar);
