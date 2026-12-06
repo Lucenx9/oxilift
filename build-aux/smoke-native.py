@@ -277,16 +277,28 @@ def update_source_button(desktop, atspi, app_name):
     )
     return next(
         (item for item in accessibles(row)
-         if item.get_role() == atspi.Role.PUSH_BUTTON and item.get_name() == "Set source…"),
+         if item.get_role() == atspi.Role.PUSH_BUTTON
+         and item.get_name() == "Set source…"
+         and item.get_state_set().contains(atspi.StateType.SHOWING)),
         None,
     )
 
 
-def tab_to(button, atspi):
+def tab_to(button, desktop, atspi):
+    def focused():
+        return next((item for item in accessibles(desktop) if has_focus(item, atspi)), None)
+
     for _ in range(32):
         if has_focus(button, atspi):
             return
+        previous = focused()
         subprocess.run(["xdotool", "key", "Tab"], check=True)
+        wait_for(
+            lambda: (current := focused()) is not None and current != previous,
+            "Tab to move keyboard focus",
+        )
+    if has_focus(button, atspi):
+        return
     raise RuntimeError(f"Tab could not reach {button.get_name()!r}")
 
 
@@ -297,18 +309,24 @@ def check_update_source_focus(window, desktop, atspi):
         return update_source_button(desktop, atspi, "Second")
 
     button = wait_for(source_for_second_app, "the second app's update source button")
-    tab_to(button, atspi)
+    tab_to(button, desktop, atspi)
     subprocess.run(["xdotool", "key", "F5"], check=True)
     wait_for(
         lambda: not button.get_state_set().contains(atspi.StateType.SHOWING),
         "the old source button to be removed",
     )
     replacement = wait_for(source_for_second_app, "the rebuilt source button")
-    if not has_focus(replacement, atspi):
-        raise RuntimeError("Reloading the library moved focus away from the second app's source")
+    wait_for(
+        lambda: has_focus(replacement, atspi),
+        "focus to remain on the second app's source after reloading the library",
+    )
     subprocess.run(["xdotool", "key", "Return"], check=True)
     wait_for(lambda: "Update string" in accessible_names(desktop), "Enter to open the focused source")
     subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(
+        lambda: "Update string" not in accessible_names(desktop),
+        "Escape to close the update source dialog",
+    )
 
 
 def launch_native(handler):
