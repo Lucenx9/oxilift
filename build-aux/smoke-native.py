@@ -49,6 +49,7 @@ def isolate_desktop(root, prefix):
         json.dumps([
             {
                 "id": name.lower(), "name": name, "path": str(root / f"{name}.AppImage"),
+                "version": "v0.11.3",
                 "kind": "Type2", "arch": "X86_64", "size": 0, "sha256": "",
                 "categories": [], "mime_types": [], "self_updating": False,
                 "signature": {"signed": False, "has_key": False},
@@ -271,6 +272,10 @@ def check_return_to_library(desktop, atspi):
 
 def check_launch_options_focus(desktop, atspi):
     activate_button(desktop, atspi, "Details for Second")
+    wait_for(
+        lambda: any(label.startswith("v0.11.3  ·  x86_64") for label in accessible_names(desktop)),
+        "the Details header to show the existing version prefix once",
+    )
     activate_button(desktop, atspi, "Edit")
     arguments = wait_for(
         lambda: next((item for item in accessibles(desktop)
