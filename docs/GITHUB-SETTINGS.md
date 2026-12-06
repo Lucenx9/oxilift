@@ -21,7 +21,7 @@ The repository requires full commit SHAs for actions. The default workflow
 token is read-only and cannot approve pull requests. Only the release
 publisher requests `contents: write`. When updating composite actions, check
 their nested references too. The pinned zizmor action includes a SHA-pinned
-SARIF upload step. [Pinned zizmor action](https://github.com/zizmorcore/zizmor-action/blob/53290badfa369cb0bf7ad16342cb62c2fa47ac7b/action.yml) ·
+SARIF upload step. [Pinned zizmor action](https://github.com/zizmorcore/zizmor-action/blob/1b4550e929643b8b26a62303c6bd64814271a4f1/action.yml) ·
 [Actions security guidance](https://docs.github.com/en/actions/reference/security/secure-use)
 
 The dependency graph, Dependabot alerts and security updates are enabled.
