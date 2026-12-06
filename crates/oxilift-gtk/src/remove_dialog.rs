@@ -207,22 +207,16 @@ fn group_row(
         &widgets::human_size(group.size),
         &["ox-mono-small", "ox-subtle"],
     );
+    title.append(&amount);
     if group.required {
-        let included = vbox(2);
-        let tag = label(&gettext("Included"), &["ox-subtle"]);
-        // Right-aligned, like the amount column in the optional rows.
-        tag.set_xalign(1.0);
-        amount.set_xalign(1.0);
-        included.append(&tag);
-        included.append(&amount);
-        title.append(&included);
         row.append(&title);
     } else {
-        title.append(&amount);
         row.append(&group_toggle(group, plan, on_change, &title));
     }
 
     let disclosure = gtk::Expander::new(Some(&gettext("File paths")));
+    disclosure.add_css_class("ox-removal-paths");
+    disclosure.set_hexpand(true);
     disclosure.update_property(&[gtk::accessible::Property::Label(&fill(
         "File paths for {}",
         &[&group.title],
@@ -236,7 +230,15 @@ fn group_row(
         list.append(&text);
     }
     disclosure.set_child(Some(&list));
-    row.append(&disclosure);
+    let details = hbox(8);
+    details.append(&disclosure);
+    if group.required {
+        let tag = label(&gettext("Included"), &["ox-label", "ox-subtle"]);
+        tag.set_valign(gtk::Align::Start);
+        tag.set_margin_top(5);
+        details.append(&tag);
+    }
+    row.append(&details);
     row.upcast()
 }
 

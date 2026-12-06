@@ -207,6 +207,16 @@ progressbar.ox-download progress { min-height: 5px; border-radius: 3px; backgrou
 
 /* Dialogs */
 dialog.ox-dialog .dialog-contents, window.dialog { border-radius: 12px; }
+.ox-removal-paths > box > title {
+  min-height: 28px;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.ox-removal-paths > box > title:hover { background: alpha(@ox_text, 0.05); }
+.ox-removal-paths:focus:focus-visible > box > title {
+  outline: 2px solid @ox_accent_text;
+  outline-offset: -2px;
+}
 
 /* Focus ring: 2px accent.text outside a 2px window-colored gap */
 button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus-visible > check {
