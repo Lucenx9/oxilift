@@ -56,10 +56,10 @@ main() {
     esac
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = "$arch" ] ||
         die "releases are built for Linux $arch only; build Oxilift from source"
-    case $(getconf GNU_LIBC_VERSION 2>/dev/null) in
-        "glibc "[0-9]*) glibc=$(getconf GNU_LIBC_VERSION) && glibc=${glibc#glibc } ;;
-        *) die "releases need a distribution based on glibc; build Oxilift from source" ;;
-    esac
+    glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null) || glibc=
+    printf '%s\n' "$glibc" | grep -Eqx 'glibc [0-9]+\.[0-9]+(\.[0-9]+)?' ||
+        die "releases need a distribution based on glibc; build Oxilift from source"
+    glibc=${glibc#glibc }
     [ "$(printf '%s\n%s\n' "$glibc_floor" "$glibc" | sort -V | head -n 1)" = "$glibc_floor" ] ||
         die "releases need glibc $glibc_floor or newer, as in Ubuntu 24.04 or Debian 13, but this system has $glibc; build Oxilift from source"
     for tool in curl flock realpath sha256sum tar; do

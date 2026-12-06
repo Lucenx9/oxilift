@@ -93,7 +93,7 @@ printf '#!/bin/sh\necho "glibc 2.35"\n' >"$work/oldglibc/getconf"
 chmod +x "$work/oldglibc/getconf"
 if PATH="$work/oldglibc:$PATH" "$setup" --prefix "$work/old" 2>"$work/stderr"; then fail "installed on glibc 2.35"; fi
 grep -q 'glibc 2.39 or newer.*has 2.35' "$work/stderr" && [ ! -e "$work/old" ] || fail "old glibc: $(cat "$work/stderr")"
-printf '#!/bin/sh\necho undefined\n' >"$work/oldglibc/getconf"
+printf '#!/bin/sh\necho "glibc 99broken"\n' >"$work/oldglibc/getconf"
 if PATH="$work/oldglibc:$PATH" "$setup" --prefix "$work/old" 2>"$work/stderr"; then fail "installed without glibc"; fi
 grep -q 'based on glibc' "$work/stderr" && [ ! -e "$work/old" ] || fail "no glibc: $(cat "$work/stderr")"
 
