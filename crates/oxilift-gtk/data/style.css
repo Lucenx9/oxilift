@@ -111,7 +111,8 @@ menubutton.ox-sort > button {
   background: transparent; border: 1px solid @ox_border; box-shadow: none;
 }
 menubutton.ox-sort > button:hover:not(:disabled) { background: alpha(@ox_text, 0.05); }
-menubutton.ox-sort > button:active, menubutton.ox-sort > button:checked {
+menubutton.ox-sort > button:active:not(:disabled),
+menubutton.ox-sort > button:checked:not(:disabled) {
   background: alpha(@ox_text, 0.10); color: @ox_text;
 }
 
@@ -238,7 +239,7 @@ menubutton.ox-more > button {
   min-width: 36px; min-height: 32px; padding: 2px 0;
   border: 1px solid @ox_border; background: transparent;
 }
-button.ox-outline:hover:not(:disabled), button.ox-small:hover:not(:disabled), menubutton.ox-more > button:hover {
+button.ox-outline:hover, button.ox-small:hover, menubutton.ox-more > button:hover {
   background: alpha(@ox_text, 0.08);
 }
 button.ox-outline:active, button.ox-small:active, menubutton.ox-more > button:checked {
