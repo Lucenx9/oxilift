@@ -56,9 +56,10 @@ main() {
     esac
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = "$arch" ] ||
         die "releases are built for Linux $arch only; build Oxilift from source"
-    glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null) ||
-        die "releases need a distribution based on glibc; build Oxilift from source"
-    glibc=${glibc#glibc }
+    case $(getconf GNU_LIBC_VERSION 2>/dev/null) in
+        "glibc "[0-9]*) glibc=$(getconf GNU_LIBC_VERSION) && glibc=${glibc#glibc } ;;
+        *) die "releases need a distribution based on glibc; build Oxilift from source" ;;
+    esac
     [ "$(printf '%s\n%s\n' "$glibc_floor" "$glibc" | sort -V | head -n 1)" = "$glibc_floor" ] ||
         die "releases need glibc $glibc_floor or newer, as in Ubuntu 24.04 or Debian 13, but this system has $glibc; build Oxilift from source"
     for tool in curl flock realpath sha256sum tar; do
@@ -169,7 +170,7 @@ main() {
         # (D10): refresh only a cache that a theme index allows.
         touch -c -- "$share/icons/hicolor" || true
         if [ -f "$share/icons/hicolor/index.theme" ] && command -v gtk-update-icon-cache >/dev/null; then
-            gtk-update-icon-cache -q -t "$share/icons/hicolor" || true
+            gtk-update-icon-cache -q -f "$share/icons/hicolor" || true
         fi
     }
 
@@ -179,12 +180,14 @@ main() {
     }
 
     runtime_packages() { # the package manager command that installs GTK and libadwaita
-        case $(distribution) in
+        command=$(case $(distribution) in
             *" arch "*) echo "pacman -S --needed --noconfirm gtk4 libadwaita" ;;
             *" fedora "*) echo "dnf install -y gtk4 libadwaita" ;;
             *" suse "*) echo "zypper --non-interactive install libgtk-4-1 libadwaita-1-0" ;;
             *" debian "* | *" ubuntu "*) echo "apt-get install -y libgtk-4-1 libadwaita-1-0" ;;
-        esac
+        esac)
+        # Atomic variants such as Fedora Silverblue have no dnf.
+        [ -z "$command" ] || ! command -v "${command%% *}" >/dev/null || echo "$command"
     }
 
     runtime_hint() {
