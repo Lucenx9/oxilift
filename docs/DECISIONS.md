@@ -370,9 +370,10 @@ defines nothing and runs nothing. Before downloading, it requires glibc at the f
 `glibc_floor`; `release.sh` fails if the binary needs a newer one. When the
 new binary cannot start because libraries are missing, a run from a terminal
 on Debian, Ubuntu, Fedora, Arch or openSUSE offers to run its package manager
-and retries; a non-root user also needs `sudo`. Every `--update` run, from the app
-or a terminal, runs without a terminal or `sudo`, and too-old libraries get the message that names
-the GTK and libadwaita floors and the package command. The installer names a
+and retries; a non-root user also needs `sudo`. No `--update` run offers it,
+whether the app or a terminal starts it. Those runs, runs without a terminal
+or `sudo`, and too-old libraries get the message that names the GTK and
+libadwaita floors and the package command. The installer names a
 command only when that package manager is installed, so systems without it,
 such as Fedora Silverblue without `dnf`, and unknown distributions get the
 floors alone.
