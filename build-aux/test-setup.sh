@@ -40,6 +40,10 @@ release() {
     echo "$1" >"$dir/share/metainfo/io.github.lucenx9.Oxilift.metainfo.xml"
     echo "<svg/>" >"$dir/share/icons/hicolor/scalable/apps/io.github.lucenx9.Oxilift.svg"
     install -Dm755 "$setup" "$dir/libexec/oxilift/setup.sh"
+    for reader in dwarfsck dwarfsextract; do
+        printf '#!/bin/sh\nexit 0\n' >"$dir/libexec/oxilift/$reader"
+        chmod +x "$dir/libexec/oxilift/$reader"
+    done
     tar -C "$work/build" -czf "$server/v$1/$name.tar.gz" "$name"
     publish "$1"
 }
@@ -95,6 +99,20 @@ out=$(update) || fail "could not repair the desktop entry"
 [ -z "$out" ] || fail "reported an update for a same-version repair"
 [ -f "$prefix/share/applications/io.github.lucenx9.Oxilift.desktop" ] || fail "did not restore the desktop file"
 [ "$(stat -c '%d:%i' "$root/current/bin/oxilift")" = "$(stat -c '%d:%i' "$work/working-binary")" ] || fail "replaced a working binary"
+
+echo "repairs a missing update helper in the active release"
+rm "$root/current/libexec/oxilift/setup.sh"
+"$setup" --prefix "$prefix" 2>/dev/null
+[ -x "$root/current/libexec/oxilift/setup.sh" ] || fail "did not restore the update helper"
+[ "$(stat -c '%d:%i' "$root/current/bin/oxilift")" = "$(stat -c '%d:%i' "$work/working-binary")" ] || fail "replaced a working binary"
+
+echo "repairs missing or nonexecutable DwarFS readers without reporting an update"
+rm "$root/current/libexec/oxilift/dwarfsck"
+chmod -x "$root/current/libexec/oxilift/dwarfsextract"
+out=$(update) || fail "could not repair the DwarFS readers"
+[ -z "$out" ] || fail "reported an update for a same-version repair"
+[ -x "$root/current/libexec/oxilift/dwarfsck" ] || fail "did not restore dwarfsck"
+[ -x "$root/current/libexec/oxilift/dwarfsextract" ] || fail "did not restore dwarfsextract"
 
 echo "reinstalls a missing active release"
 mv "$root/releases/0.1.0" "$work/lost-release"
@@ -153,6 +171,15 @@ echo "preflight failure keeps the active release"
 release 0.4.0 9.9.9
 if update >/dev/null; then fail "accepted a broken binary"; fi
 [ "$(active)" = releases/0.2.0 ] && ! [ -e "$root/releases/0.4.0" ] || fail "broken release activated"
+
+echo "an incomplete archive keeps the active release"
+release 0.4.0
+name=oxilift-0.4.0-x86_64
+rm "$work/build/$name/libexec/oxilift/setup.sh"
+tar -C "$work/build" -czf "$server/v0.4.0/$name.tar.gz" "$name"
+publish 0.4.0
+if update >/dev/null; then fail "accepted an archive without an update helper"; fi
+[ "$(active)" = releases/0.2.0 ] && [ ! -e "$root/releases/0.4.0" ] || fail "incomplete release activated"
 
 echo "concurrent update is skipped"
 release 0.5.0

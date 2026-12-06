@@ -58,11 +58,12 @@ done
 
 prefix=$(realpath -m -- "$prefix")
 root=$prefix/lib/oxilift
-active_binary=$root/current/bin/oxilift
 link=$prefix/bin/oxilift
 link_target=../lib/oxilift/current/bin/oxilift
 share=$prefix/share
 desktop_file=applications/$id.desktop
+# Restore the launcher binary last so the helpers are ready when it can run.
+release_executables='libexec/oxilift/setup.sh libexec/oxilift/dwarfsck libexec/oxilift/dwarfsextract bin/oxilift'
 
 # Never take over a build-aux/install.sh or packaged installation.
 if [ -e "$link" ] || [ -L "$link" ]; then
@@ -123,6 +124,16 @@ refresh_desktop_database() {
     fi
 }
 
+is_executable() {
+    [ -f "$1" ] && [ -x "$1" ]
+}
+
+release_has_executables() {
+    for executable in $release_executables; do
+        is_executable "$1/$executable" || return 1
+    done
+}
+
 fetch() { # url max-bytes output
     curl --disable --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent \
         --show-error --location --retry 2 --connect-timeout 20 --max-time 900 \
@@ -140,7 +151,7 @@ version=${version%-"$arch".tar.gz}
 
 if [ -n "$current" ] &&
     [ "$(printf '%s\n%s\n' "$version" "$current" | sort -V | tail -n 1)" = "$current" ]; then
-    if [ -f "$active_binary" ] && [ -x "$active_binary" ] &&
+    if release_has_executables "$root/current" &&
         [ -f "$root/current/share/$desktop_file" ]; then
         ensure_launcher
         ensure_integration "$root/current"
@@ -166,6 +177,7 @@ if printf '%s\n' "$listing" | grep -Evq "^$top_re(/|\$)" ||
 fi
 tar -xzf "$tmp/$archive" -C "$tmp" --no-same-owner || die "cannot extract $archive"
 new=$tmp/$top
+release_has_executables "$new" || die "$archive is missing required executables"
 
 # Preflight the new binary before anything visible changes.
 reported=$("$new/bin/oxilift" --version) ||
@@ -186,10 +198,12 @@ if [ "$version" = "$current" ] && [ -d "$destination" ]; then
         path=$destination/share/$file
         [ -f "$path" ] || install -Dm644 -- "$new/share/$file" "$path"
     done <"$tmp/integration"
-    if ! [ -f "$active_binary" ] || ! [ -x "$active_binary" ]; then
-        mkdir -p "$destination/bin"
-        mv -fT -- "$new/bin/oxilift" "$destination/bin/oxilift"
-    fi
+    for executable in $release_executables; do
+        path=$destination/$executable
+        is_executable "$path" && continue
+        mkdir -p "$(dirname "$path")"
+        mv -fT -- "$new/$executable" "$path"
+    done
 else
     rm -rf -- "${destination:?}"
     mv -T -- "$new" "$destination"
