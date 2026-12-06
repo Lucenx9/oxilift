@@ -1,0 +1,88 @@
+name: Release
+
+# Runs only for a stable vX.Y.Z tag pushed on purpose; the tag must match
+# the workspace version in Cargo.toml.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+concurrency:
+  group: release
+  queue: max
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  build:
+    name: Build the x86_64 release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Tag matches Cargo.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'
+          [ "$TAG" = "v$version" ] || { echo "tag $TAG does not match Cargo version $version" >&2; exit 1; }
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev gettext desktop-file-utils
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Test the installer
+        run: build-aux/test-setup.sh
+      - name: Test
+        run: |
+          build-aux/dwarfs-readers.sh "$RUNNER_TEMP/oxilift-readers"
+          OXILIFT_DWARFS_TOOLS="$RUNNER_TEMP/oxilift-readers" cargo test --workspace --locked
+      - name: Build the release
+        run: build-aux/release.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          archive="oxilift-${TAG#v}-x86_64.tar.gz"
+          test -f setup.sh
+          test -f "$archive"
+          test "$(wc -l <oxilift-x86_64.sha256)" -eq 1
+          test "$(cut -d' ' -f3 oxilift-x86_64.sha256)" = "$archive"
+          grep -Eqx '[0-9a-f]{64}  oxilift-[0-9]+\.[0-9]+\.[0-9]+-x86_64\.tar\.gz' oxilift-x86_64.sha256
+          sha256sum --check --strict oxilift-x86_64.sha256
+          if state=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            test "$state" = true || { echo "Release $TAG is already public"; exit 1; }
+          else
+            gh release create "$TAG" --verify-tag --draft --title "Oxilift ${TAG#v}" --generate-notes
+          fi
+          gh release upload "$TAG" "$archive" oxilift-x86_64.sha256 setup.sh --clobber
+          gh release edit "$TAG" --draft=false --prerelease=false

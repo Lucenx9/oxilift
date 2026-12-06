@@ -1,0 +1,215 @@
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+
+use crate::i18n::{fill, gettext};
+use crate::widgets::{label, vbox, wrapped};
+
+pub(super) fn attach(anchor: &gtk::Box, button: &gtk::Button, action: &gio::Action) {
+    let popover = gtk::Popover::builder()
+        .position(gtk::PositionType::Top)
+        .autohide(false)
+        .build();
+    let content = vbox(8);
+    // A fixed width keeps the panel from resizing under the pointer.
+    content.set_width_request(320);
+    let heading = label("", &["heading"]);
+    content.append(&heading);
+    let notes = wrapped("", &[]);
+    notes.set_margin_end(10); // room for the overlay scrollbar
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .max_content_height(244)
+        .propagate_natural_height(true)
+        .child(&notes)
+        .build();
+    scroll.set_focusable(false);
+    scroll.set_visible(false);
+    popover.connect_show(glib::clone!(
+        #[weak]
+        scroll,
+        move |_| scroll.vadjustment().set_value(0.0)
+    ));
+    content.append(&scroll);
+    content.append(&label(
+        &gettext("Restart to update"),
+        &["ox-label", "ox-muted"],
+    ));
+    popover.set_child(Some(&content));
+    popover.set_parent(anchor);
+
+    action.connect_state_notify(glib::clone!(
+        #[weak]
+        heading,
+        #[weak]
+        notes,
+        #[weak]
+        scroll,
+        #[weak]
+        button,
+        move |action| {
+            let Some((version, body)) = action
+                .state()
+                .and_then(|state| state.get::<(String, String)>())
+            else {
+                return;
+            };
+            let title = fill("Oxilift {} is ready", &[&version]);
+            heading.set_text(&title);
+            notes.set_text(&body);
+            scroll.set_visible(!body.is_empty());
+            button.update_property(&[gtk::accessible::Property::Description(&title)]);
+        }
+    ));
+    connect_preview(anchor, button, &popover, &scroll);
+}
+
+fn connect_preview(
+    anchor: &gtk::Box,
+    button: &gtk::Button,
+    popover: &gtk::Popover,
+    scroll: &gtk::ScrolledWindow,
+) {
+    let trigger = gtk::EventControllerMotion::new();
+    let surface = gtk::EventControllerMotion::new();
+    let dismissed = connect_keys(anchor, button, popover, scroll);
+    let preview = Hover {
+        trigger: trigger.downgrade(),
+        surface: surface.downgrade(),
+        popover: popover.downgrade(),
+        button: button.downgrade(),
+        dismissed,
+    };
+    trigger.connect_enter({
+        let preview = preview.clone();
+        move |_, _, _| {
+            preview.dismissed.set(false);
+            preview.update_after(Duration::from_millis(350));
+        }
+    });
+    for controller in [&trigger, &surface] {
+        let preview = preview.clone();
+        controller.connect_leave(move |_| preview.update_after(Duration::from_millis(220)));
+    }
+    button.add_controller(trigger);
+    popover.add_controller(surface);
+    button.connect_has_focus_notify(move |_| {
+        preview.dismissed.set(false);
+        preview.update_after(Duration::from_millis(220));
+    });
+}
+
+fn connect_keys(
+    anchor: &gtk::Box,
+    button: &gtk::Button,
+    popover: &gtk::Popover,
+    scroll: &gtk::ScrolledWindow,
+) -> Rc<Cell<bool>> {
+    let dismissed = Rc::new(Cell::new(false));
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(
+        #[weak]
+        popover,
+        #[weak]
+        scroll,
+        #[weak]
+        button,
+        #[strong]
+        dismissed,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_, key, _, _| {
+            if !popover.is_visible() {
+                return glib::Propagation::Proceed;
+            }
+            if key == gdk::Key::Escape {
+                dismissed.set(true);
+                popover.popdown();
+                return glib::Propagation::Stop;
+            }
+            if !button.has_focus() {
+                return glib::Propagation::Proceed;
+            }
+            match key {
+                gdk::Key::Tab | gdk::Key::ISO_Left_Tab => {
+                    popover.popdown();
+                    glib::Propagation::Proceed
+                }
+                _ => scroll_notes(&scroll, key),
+            }
+        }
+    ));
+    anchor.connect_map(glib::clone!(
+        #[strong]
+        keys,
+        move |anchor| {
+            if let Some(window) = anchor.root().and_downcast::<gtk::Window>() {
+                window.add_controller(keys.clone());
+            }
+        }
+    ));
+    anchor.connect_unmap(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            if let Some(window) = keys.widget() {
+                window.remove_controller(&keys);
+            }
+            popover.popdown();
+        }
+    ));
+    dismissed
+}
+
+fn scroll_notes(scroll: &gtk::ScrolledWindow, key: gdk::Key) -> glib::Propagation {
+    let scroll = scroll.vadjustment();
+    let value = match key {
+        gdk::Key::Up => scroll.value() - scroll.step_increment(),
+        gdk::Key::Down => scroll.value() + scroll.step_increment(),
+        gdk::Key::Page_Up => scroll.value() - scroll.page_increment(),
+        gdk::Key::Page_Down => scroll.value() + scroll.page_increment(),
+        gdk::Key::Home => scroll.lower(),
+        gdk::Key::End => scroll.upper(),
+        _ => return glib::Propagation::Proceed,
+    };
+    scroll.set_value(value);
+    glib::Propagation::Stop
+}
+
+#[derive(Clone)]
+struct Hover {
+    trigger: glib::WeakRef<gtk::EventControllerMotion>,
+    surface: glib::WeakRef<gtk::EventControllerMotion>,
+    popover: glib::WeakRef<gtk::Popover>,
+    button: glib::WeakRef<gtk::Button>,
+    dismissed: Rc<Cell<bool>>,
+}
+
+impl Hover {
+    fn update_after(&self, delay: Duration) {
+        let hover = self.clone();
+        glib::timeout_add_local_once(delay, move || hover.update());
+    }
+
+    fn update(self) {
+        if self.dismissed.get() {
+            return;
+        }
+        let (Some(popover), Some(button)) = (self.popover.upgrade(), self.button.upgrade()) else {
+            return;
+        };
+        let pointer_inside = [self.trigger, self.surface]
+            .iter()
+            .any(|controller| controller.upgrade().is_some_and(|c| c.contains_pointer()));
+        let wanted = pointer_inside || button.has_visible_focus();
+        if wanted && button.is_mapped() {
+            popover.popup();
+        } else {
+            popover.popdown();
+        }
+    }
+}

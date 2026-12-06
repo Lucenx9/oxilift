@@ -157,7 +157,24 @@ pub(super) fn updates(ctx: &C) -> Section {
     });
     let title = gettext("Skip on metered connections");
     s.push(&title, Row::plain(&title).build(&metered).0);
+    if crate::self_update::available() {
+        s.add(oxilift_updates(ctx));
+    }
     s
+}
+
+fn oxilift_updates(ctx: &C) -> (String, gtk::Box) {
+    let c = ctx.clone();
+    let automatic = switch(ctx.cfg().updates.auto_update_oxilift, move |on| {
+        c.change(
+            |cfg| cfg.updates.auto_update_oxilift = on,
+            SettingsAction::Saved,
+        );
+    });
+    let title = gettext("Update Oxilift automatically");
+    let desc = gettext("Uses the check interval above. Updates take effect on the next launch.");
+    let row = Row::described(&title, &desc).build(&automatic).0;
+    (title, row)
 }
 
 pub(super) fn integration(ctx: &C) -> Section {

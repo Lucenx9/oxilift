@@ -136,7 +136,7 @@ impl Library {
                 .write(true)
                 .create(true)
                 .truncate(false)
-                .open(dir.join("library.lock"))?;
+                .open(paths.library_lock_file())?;
             rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)?;
             Ok(file)
         })()

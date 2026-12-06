@@ -113,6 +113,7 @@ struct Release {
     tag_name: String,
     #[serde(default)]
     draft: bool,
+    body: Option<String>,
     assets: Vec<Asset>,
 }
 
@@ -292,6 +293,17 @@ impl Client {
             bytes.extend_from_slice(&chunk);
         }
         Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    /// Fetch notes for a specific published release.
+    pub async fn release_notes(
+        &self,
+        owner: &str,
+        repo: &str,
+        tag: String,
+    ) -> Result<Option<String>, UpdateError> {
+        let release = self.release(owner, repo, &Tag::Named(tag)).await?;
+        Ok(release.body.filter(|body| !body.trim().is_empty()))
     }
 
     async fn release(&self, owner: &str, repo: &str, tag: &Tag) -> Result<Release, UpdateError> {

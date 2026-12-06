@@ -69,6 +69,10 @@ impl Paths {
         self.state_dir().join("library.json")
     }
 
+    pub fn library_lock_file(&self) -> PathBuf {
+        self.state_dir().join("library.lock")
+    }
+
     pub fn history_file(&self) -> PathBuf {
         self.state_dir().join("history.json")
     }
