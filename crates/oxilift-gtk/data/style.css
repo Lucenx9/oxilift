@@ -366,7 +366,6 @@ button.text-button { padding: 0 12px; }
 .ox-name-entry { background: @ox_surface; border: 1px solid @ox_border_strong; }
 .ox-import-banner { background: @ox_accent_subtle; color: @ox_accent_text; border-radius: 10px; padding: 12px 14px; }
 .ox-import-footer { padding: 8px 20px; border-top: 1px solid @ox_border; background: @ox_bg_window; }
-.ox-import-footer > flowboxchild { padding: 0; background: none; box-shadow: none; }
 .ox-import-footer button { min-height: 36px; }
 .ox-import-usage { font-variant-numeric: tabular-nums; }
 checkbutton.ox-check { min-height: 34px; }
