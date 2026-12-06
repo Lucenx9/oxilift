@@ -166,17 +166,21 @@ fn connect_keys(
 }
 
 fn scroll_notes(scroll: &gtk::ScrolledWindow, key: gdk::Key) -> glib::Propagation {
-    let scroll = scroll.vadjustment();
+    let adjustment = scroll.vadjustment();
+    if !scroll.is_visible() || adjustment.upper() - adjustment.lower() <= adjustment.page_size() {
+        return glib::Propagation::Proceed;
+    }
+    // Keep key repeat at the ends of long notes from moving focus and closing the preview.
     let value = match key {
-        gdk::Key::Up => scroll.value() - scroll.step_increment(),
-        gdk::Key::Down => scroll.value() + scroll.step_increment(),
-        gdk::Key::Page_Up => scroll.value() - scroll.page_increment(),
-        gdk::Key::Page_Down => scroll.value() + scroll.page_increment(),
-        gdk::Key::Home => scroll.lower(),
-        gdk::Key::End => scroll.upper(),
+        gdk::Key::Up => adjustment.value() - adjustment.step_increment(),
+        gdk::Key::Down => adjustment.value() + adjustment.step_increment(),
+        gdk::Key::Page_Up => adjustment.value() - adjustment.page_increment(),
+        gdk::Key::Page_Down => adjustment.value() + adjustment.page_increment(),
+        gdk::Key::Home => adjustment.lower(),
+        gdk::Key::End => adjustment.upper(),
         _ => return glib::Propagation::Proceed,
     };
-    scroll.set_value(value);
+    adjustment.set_value(value);
     glib::Propagation::Stop
 }
 
@@ -211,5 +215,33 @@ impl Hover {
         } else {
             popover.popdown();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn arrows_only_scroll_overflowing_release_notes() {
+        let scroll = gtk::ScrolledWindow::new();
+        let adjustment = scroll.vadjustment();
+        adjustment.configure(0.0, 0.0, 100.0, 10.0, 50.0, 100.0);
+        assert_eq!(
+            scroll_notes(&scroll, gdk::Key::Down),
+            glib::Propagation::Proceed
+        );
+        adjustment.set_upper(300.0);
+        assert_eq!(
+            scroll_notes(&scroll, gdk::Key::Down),
+            glib::Propagation::Stop
+        );
+        assert_eq!(adjustment.value(), 10.0);
+        scroll.set_visible(false);
+        assert_eq!(
+            scroll_notes(&scroll, gdk::Key::Down),
+            glib::Propagation::Proceed
+        );
     }
 }
