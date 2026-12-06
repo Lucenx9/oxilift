@@ -368,8 +368,10 @@ The README installs with `curl … | sh`. `setup.sh` runs from a `main`
 function called on its last line, so a truncated download defines nothing
 and runs nothing. Before downloading, it requires glibc at the floor in
 `glibc_floor`; `release.sh` fails if the binary needs a newer one. When the
-new binary cannot start, it names the GTK and libadwaita floors and the
-package command for the detected distribution.
+new binary cannot start because libraries are missing, a first install on a
+terminal offers to run the package manager through `sudo` and retries. Updates,
+runs without a terminal and too-old libraries get the message that names the
+GTK and libadwaita floors and the package command for the distribution.
 
 Icons and metainfo are links into the active release. The desktop entry is
 a regular file written atomically after `current` switches. Menus that watch

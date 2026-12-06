@@ -156,15 +156,45 @@ main() {
         fi
     }
 
-    runtime_hint() {
+    distribution() {
         # shellcheck source=/dev/null
-        case " $(. /etc/os-release 2>/dev/null && echo "${ID:-} ${ID_LIKE:-}") " in
-            *" nixos "*) echo ". On NixOS, enable programs.nix-ld or build Oxilift from source" ;;
-            *" arch "*) echo ". Install them with: sudo pacman -S --needed gtk4 libadwaita" ;;
-            *" fedora "*) echo ". Install them with: sudo dnf install gtk4 libadwaita" ;;
-            *" suse "*) echo ". Install them with: sudo zypper install libgtk-4-1 libadwaita-1-0" ;;
-            *" debian "* | *" ubuntu "*) echo ". Install them with: sudo apt install libgtk-4-1 libadwaita-1-0" ;;
+        echo " $(. /etc/os-release 2>/dev/null && echo "${ID:-} ${ID_LIKE:-}") "
+    }
+
+    runtime_packages() { # the package manager command that installs GTK and libadwaita
+        case $(distribution) in
+            *" arch "*) echo "pacman -S --needed --noconfirm gtk4 libadwaita" ;;
+            *" fedora "*) echo "dnf install -y gtk4 libadwaita" ;;
+            *" suse "*) echo "zypper --non-interactive install libgtk-4-1 libadwaita-1-0" ;;
+            *" debian "* | *" ubuntu "*) echo "apt-get install -y libgtk-4-1 libadwaita-1-0" ;;
         esac
+    }
+
+    runtime_hint() {
+        case $(distribution) in *" nixos "*)
+            echo ". On NixOS, enable programs.nix-ld or build Oxilift from source"
+            return
+            ;;
+        esac
+        packages=$(runtime_packages)
+        [ -z "$packages" ] || echo ". Install them with: sudo $packages"
+    }
+
+    # Offers to install missing libraries with the package manager. Asks on the
+    # terminal, which also works under `curl | sh`, and never during updates.
+    install_runtime() { # binary
+        [ "$mode" = install ] && ldd "$1" 2>/dev/null | grep -q 'not found' || return 1
+        packages=$(runtime_packages)
+        [ -n "$packages" ] && (exec </dev/tty) 2>/dev/null || return 1
+        if [ "$(id -u)" -ne 0 ]; then
+            command -v sudo >/dev/null || return 1
+            packages="sudo $packages"
+        fi
+        printf 'Oxilift needs GTK 4 and libadwaita. Install them now with "%s"? [Y/n] ' "$packages" >&2
+        read -r answer </dev/tty || return 1
+        case $answer in [Nn]*) return 1 ;; esac
+        # shellcheck disable=SC2086 # the command is split into words on purpose
+        $packages </dev/tty
     }
 
     is_executable() {
@@ -225,6 +255,7 @@ main() {
 
     # Preflight the new binary before anything visible changes.
     reported=$("$new/bin/oxilift" --version) ||
+        { install_runtime "$new/bin/oxilift" && reported=$("$new/bin/oxilift" --version); } ||
         die "Oxilift $version could not start. It needs GTK 4.14 and libadwaita 1.5 or newer$(runtime_hint)"
     [ "$reported" = "Oxilift $version" ] || die "expected Oxilift $version, got $reported"
     mkdir -p "$new/share/applications"

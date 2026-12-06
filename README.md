@@ -77,8 +77,10 @@ To install elsewhere, append `-s -- --prefix DIR` to `sh`.
 Releases need an x86_64 distribution based on glibc, with GTK 4.14 and
 libadwaita 1.5 or newer. Ubuntu 24.04, Debian 13, Fedora 40, Linux Mint 22,
 openSUSE Tumbleweed, Arch Linux and later releases qualify. Debian 12 and
-Ubuntu 22.04 are too old. Alpine and NixOS need a build from source. If the
-installer reports missing libraries, install them and run it again:
+Ubuntu 22.04 are too old. Alpine and NixOS need a build from source. When
+GTK or libadwaita is missing, the installer offers to install them with your
+package manager and asks for your password through `sudo`. To install them
+yourself, use the command for your distribution:
 
 | Distribution | Command |
 | --- | --- |
