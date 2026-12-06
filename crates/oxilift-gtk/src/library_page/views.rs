@@ -289,9 +289,10 @@ fn source_and_size(entry: &Entry) -> String {
 }
 
 fn app_name(entry: &Entry) -> gtk::Label {
-    let name = ellipsized(&entry.name, &["ox-app-name"]);
+    let name = label(&entry.name, &["ox-app-name"]);
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    name.set_tooltip_text(Some(&crate::paths_display(&entry.path)));
+    let path = crate::paths_display(&entry.path);
+    name.set_tooltip_text(Some(&format!("{}\n{path}", entry.name)));
     name
 }
 
@@ -546,8 +547,7 @@ mod tests {
         settings.set_gtk_xft_dpi(180 * 1024);
         let _styler = crate::theme::Styler::install();
 
-        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
-        store.append(&glib::BoxedAnyObject::new(Entry {
+        let entry = Entry {
             record: None,
             name: "Example".into(),
             version: Some("1.1.1".into()),
@@ -561,8 +561,10 @@ mod tests {
             installed_at: 0,
             update: None,
             missing: false,
-        }));
-        let selection = gtk::SingleSelection::new(Some(store));
+        };
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        store.append(&glib::BoxedAnyObject::new(entry.clone()));
+        let selection = gtk::SingleSelection::new(Some(store.clone()));
         let (view, ..) = build_column_view(&selection, Rc::new(|_| {}));
         let scroll = scrolled(&view);
         let window = gtk::Window::builder()
@@ -590,6 +592,15 @@ mod tests {
         window.close();
 
         settings.set_gtk_xft_dpi(96 * 1024);
+        assert_wide_columns_share_space(&selection);
+        store.append(&glib::BoxedAnyObject::new(Entry {
+            name: "AppImage with an exceptionally long name "
+                .repeat(4)
+                .trim_end()
+                .into(),
+            path: "/apps/LongName.AppImage".into(),
+            ..entry
+        }));
         assert_wide_columns_share_space(&selection);
         settings.set_gtk_font_name(Some("Sans 18"));
         assert_library_fits_at_the_compact_breakpoint(&settings);
