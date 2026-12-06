@@ -329,7 +329,7 @@ impl Backend {
             if let Some(l) = leftover {
                 l.remove();
             }
-            let entry = Entry::managed(&paths, &record);
+            let entry = Entry::managed(&paths, &record, launcher::is_running(&record.path));
             let icon = entry
                 .icon
                 .as_ref()
@@ -493,13 +493,9 @@ pub fn source_kind(record: &AppRecord) -> SourceKind {
     }
 }
 
-fn managed_entry(lib: &Library, r: &AppRecord) -> Entry {
-    Entry::managed(lib.paths(), r)
-}
-
 impl Entry {
     /// Library row for an installed app.
-    pub fn managed(paths: &Paths, r: &AppRecord) -> Self {
+    fn managed(paths: &Paths, r: &AppRecord, running: bool) -> Self {
         Self {
             name: r.name.clone(),
             version: r.version.clone(),
@@ -511,7 +507,7 @@ impl Entry {
                 Status::NotIntegrated
             },
             source: source_kind(r),
-            running: launcher::is_running(&r.path),
+            running,
             icon: integration::icon_path(paths, &r.id),
             last_used: r.last_used,
             installed_at: r.installed_at,
@@ -522,7 +518,7 @@ impl Entry {
     }
 }
 
-fn unmanaged_entry(path: PathBuf) -> Entry {
+fn unmanaged_entry(path: PathBuf, running: bool) -> Entry {
     let file_name = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
@@ -536,7 +532,7 @@ fn unmanaged_entry(path: PathBuf) -> Entry {
         size: meta.as_ref().map_or(0, |m| m.len()),
         status: Status::Unmanaged,
         source: SourceKind::Unknown,
-        running: launcher::is_running(&path),
+        running,
         icon: None,
         // Access time also moves when a file is read, so it isn't a launch.
         last_used: None,
@@ -554,14 +550,23 @@ fn build_snapshot(
     progress: impl Fn(usize, usize),
 ) -> Snapshot {
     let unmanaged = lib.find_unmanaged(watched);
-    let total = lib.apps().len() + unmanaged.len();
+    let managed = lib.apps();
+    let running = launcher::running_files(
+        managed
+            .iter()
+            .map(|record| record.path.as_path())
+            .chain(unmanaged.iter().map(PathBuf::as_path)),
+    );
+    let total = managed.len() + unmanaged.len();
     let mut entries = Vec::with_capacity(total);
-    for r in lib.apps() {
-        entries.push(managed_entry(lib, r));
+    for record in managed {
+        let running = running.contains(&record.path);
+        entries.push(Entry::managed(lib.paths(), record, running));
         progress(entries.len(), total);
     }
     for path in unmanaged {
-        entries.push(unmanaged_entry(path));
+        let running = running.contains(&path);
+        entries.push(unmanaged_entry(path, running));
         progress(entries.len(), total);
     }
 
