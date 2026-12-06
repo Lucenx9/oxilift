@@ -148,7 +148,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     } else {
         space_summary(info.size, inspected.free)
     };
-    let usage = wrapped(&note, &["ox-muted"]);
+    let usage = wrapped(&note, &["ox-muted", "ox-import-usage"]);
     let (bar, cancel) = footer(&usage, &primary, handlers);
     View {
         widget: adaptive_panel(&content, &columns, &bar),
@@ -201,7 +201,8 @@ fn adaptive_panel(content: &gtk::Box, columns: &gtk::Box, footer: &gtk::Box) -> 
     adaptive.set_size_request(460, 120);
     let settings = columns.settings();
     let narrow = widgets::width_breakpoint(720.0, &settings);
-    let tight = widgets::width_breakpoint(520.0, &settings);
+    // The disk summary wraps, so reserve the two-row footer for larger labels.
+    let tight = widgets::width_breakpoint_with_text_allowance(460.0, 180.0, &settings);
     for breakpoint in [&narrow, &tight] {
         breakpoint.add_setter(
             columns,
@@ -438,11 +439,33 @@ fn footer(
     actions.append(&cancel);
     actions.append(primary);
     bar.append(&actions);
-    let action = primary.downgrade();
-    bar.connect_map(move |_| {
-        if let Some(action) = action.upgrade() {
-            action.grab_focus();
+    focus_footer(&bar, primary, &cancel);
+    (bar, cancel)
+}
+
+fn focus_footer(bar: &gtk::Box, primary: &gtk::Button, cancel: &gtk::Button) {
+    let restore_cancel = Rc::new(std::cell::Cell::new(false));
+    let restore = restore_cancel.clone();
+    let cancel = cancel.downgrade();
+    let previous = cancel.clone();
+    bar.connect_unmap(move |bar| {
+        if widgets::hidden_by_breakpoint(bar) {
+            restore.set(previous.upgrade().is_some_and(|button| button.is_focus()));
         }
     });
-    (bar, cancel)
+    let primary = primary.downgrade();
+    bar.connect_map(move |bar| {
+        if restore_cancel.replace(false) {
+            // GTK can still clear the old focus in the frame that remaps the review.
+            let cancel = cancel.clone();
+            bar.add_tick_callback(move |_, _| {
+                if let Some(button) = cancel.upgrade() {
+                    button.grab_focus();
+                }
+                glib::ControlFlow::Break
+            });
+        } else if let Some(button) = primary.upgrade() {
+            button.grab_focus();
+        }
+    });
 }
