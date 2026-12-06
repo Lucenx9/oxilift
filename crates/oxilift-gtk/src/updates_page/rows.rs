@@ -7,7 +7,7 @@ use adw::prelude::*;
 use gtk::glib;
 use oxilift_core::updates::{FailureReason, JobState};
 
-use super::{Emit, UpdatesAction, UpdatesPage};
+use super::{Emit, SourceAction, UpdatesAction, UpdatesPage};
 use crate::backend::Entry;
 use crate::i18n::{fill, gettext};
 use crate::update_center::{github_source, Pending, Progress, UpdateCenter};
@@ -385,7 +385,7 @@ pub(super) fn check_failed(
     apps: &[&Entry],
     reason: &str,
     change_source: Option<&UpdatesPage>,
-) -> gtk::Widget {
+) -> (gtk::Widget, Option<gtk::Button>) {
     let text = vbox(3);
     text.set_hexpand(true);
     let names = apps
@@ -396,14 +396,22 @@ pub(super) fn check_failed(
     text.append(&widgets::wrapped(&names, &["ox-row-title"]));
     text.append(&wrapped(reason));
     let row = row_box();
-    match (apps, change_source) {
+    let action = match (apps, change_source) {
         ([app], Some(page)) => {
             let action = source_button(app, &page.emit, &gettext("Change source…"));
-            row.append(&row_heading(&text, vec![action.upcast()], &page.adaptive));
+            row.append(&row_heading(
+                &text,
+                vec![action.clone().upcast()],
+                &page.adaptive,
+            ));
+            Some(action)
         }
-        _ => row.append(&text),
-    }
-    row.upcast()
+        _ => {
+            row.append(&text);
+            None
+        }
+    };
+    (row.upcast(), action)
 }
 
 pub(super) fn in_app(entry: &Entry) -> gtk::Widget {
@@ -417,7 +425,7 @@ pub(super) fn unknown(
     entry: &Entry,
     suggestion: Option<&(String, String)>,
     page: &UpdatesPage,
-) -> gtk::Widget {
+) -> (gtk::Widget, SourceAction, gtk::Button) {
     let row = row_box();
     let sub = vbox(1);
     match suggestion {
@@ -432,7 +440,7 @@ pub(super) fn unknown(
         }
         None => sub.append(&wrapped(&gettext("No update source"))),
     }
-    let button = match suggestion {
+    let (button, action) = match suggestion {
         Some((owner, repo)) => {
             let b = gtk::Button::with_label(&gettext("Use GitHub"));
             let action = UpdatesAction::UseSource {
@@ -444,14 +452,21 @@ pub(super) fn unknown(
                 b.set_sensitive(false);
                 emit(action.clone());
             });
-            b
+            (b, SourceAction::UseGithub)
         }
-        None => source_button(entry, &page.emit, &gettext("Set source…")),
+        None => (
+            source_button(entry, &page.emit, &gettext("Set source…")),
+            SourceAction::Edit,
+        ),
     };
     button.add_css_class("ox-small");
     let lead = lead(entry, &sub.upcast());
-    row.append(&row_heading(&lead, vec![button.upcast()], &page.adaptive));
-    row.upcast()
+    row.append(&row_heading(
+        &lead,
+        vec![button.clone().upcast()],
+        &page.adaptive,
+    ));
+    (row.upcast(), action, button)
 }
 
 fn source_button(entry: &Entry, emit: &Emit, title: &str) -> gtk::Button {

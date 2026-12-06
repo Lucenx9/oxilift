@@ -42,6 +42,22 @@ def isolate_desktop(root, prefix):
         '[updates]\ncheck = "never"\n',
         encoding="utf-8",
     )
+    # Give the Updates page two identically labeled source actions.
+    library = root / "data" / "oxilift"
+    library.mkdir()
+    (library / "library.json").write_text(
+        json.dumps([
+            {
+                "id": name.lower(), "name": name, "path": str(root / f"{name}.AppImage"),
+                "kind": "Type2", "arch": "X86_64", "size": 0, "sha256": "",
+                "categories": [], "mime_types": [], "self_updating": False,
+                "signature": {"signed": False, "has_key": False},
+                "settings": {}, "versions": [], "installed_at": 0,
+            }
+            for name in ("First", "Second")
+        ]),
+        encoding="utf-8",
+    )
 
 
 def accessibles(node):
@@ -253,6 +269,66 @@ def check_return_to_library(desktop, atspi):
     wait_for(lambda: search_text(search, atspi) == "after settings", "typing in the Library search")
 
 
+def update_source_button(desktop, atspi, app_name):
+    row = next(
+        (item for item in accessibles(desktop)
+         if item.get_role() == atspi.Role.LIST_ITEM and app_name in accessible_names(item)),
+        None,
+    )
+    return next(
+        (item for item in accessibles(row)
+         if item.get_role() == atspi.Role.PUSH_BUTTON
+         and item.get_name() == "Set source…"
+         and item.get_state_set().contains(atspi.StateType.SHOWING)),
+        None,
+    )
+
+
+def tab_to(button, desktop, atspi):
+    def focused():
+        return next((item for item in accessibles(desktop) if has_focus(item, atspi)), None)
+
+    for _ in range(32):
+        if has_focus(button, atspi):
+            return
+        previous = focused()
+        subprocess.run(["xdotool", "key", "Tab"], check=True)
+        wait_for(
+            lambda: (current := focused()) is not None and current != previous,
+            "Tab to move keyboard focus",
+        )
+    if has_focus(button, atspi):
+        return
+    raise RuntimeError(f"Tab could not reach {button.get_name()!r}")
+
+
+def check_update_source_focus(window, desktop, atspi):
+    click_named(window, desktop, atspi, "Updates")
+
+    def source_for_second_app():
+        return update_source_button(desktop, atspi, "Second")
+
+    button = wait_for(source_for_second_app, "the second app's update source button")
+    tab_to(button, desktop, atspi)
+    subprocess.run(["xdotool", "key", "F5"], check=True)
+    wait_for(
+        lambda: not button.get_state_set().contains(atspi.StateType.SHOWING),
+        "the old source button to be removed",
+    )
+    replacement = wait_for(source_for_second_app, "the rebuilt source button")
+    wait_for(
+        lambda: has_focus(replacement, atspi),
+        "focus to remain on the second app's source after reloading the library",
+    )
+    subprocess.run(["xdotool", "key", "Return"], check=True)
+    wait_for(lambda: "Update string" in accessible_names(desktop), "Enter to open the focused source")
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(
+        lambda: "Update string" not in accessible_names(desktop),
+        "Escape to close the update source dialog",
+    )
+
+
 def launch_native(handler):
     import gi
 
@@ -289,6 +365,7 @@ def launch_native(handler):
     check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
     check_return_to_library(desktop, Atspi)
+    check_update_source_focus(window, desktop, Atspi)
     click_named(window, desktop, Atspi, "Import")
     check_sidebar_label(desktop, Atspi, "Install")
     subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
@@ -346,4 +423,4 @@ def exercise_install(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="oxilift-native-") as temporary:
         exercise_install(Path(temporary))
-    print("Native launch, search focus, Settings navigation, AppImage handler and file forwarding passed.")
+    print("Native launch, search and update source focus, Settings navigation, AppImage handler and file forwarding passed.")
