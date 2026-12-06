@@ -56,7 +56,7 @@
     <mediatype>application/x-iso9660-appimage</mediatype>
   </provides>
   <releases>
-    <release version="0.1.0" date="2026-12-04">
+    <release version="0.1.0" date="2026-12-06">
       <description>
         <p>First release.</p>
       </description>
