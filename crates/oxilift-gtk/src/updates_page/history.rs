@@ -6,44 +6,45 @@ use oxilift_core::updates::{FailureReason, HistoryEntry};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, label, vbox};
 
-const RECENT: usize = 3;
 const SHOWN: usize = 50;
 
 pub(super) struct Pane {
     root: gtk::Box,
-    empty: gtk::Label,
-    recent: gtk::Box,
-    earlier: gtk::Expander,
-    older: gtk::Box,
+    empty: gtk::Box,
+    toggle: gtk::Expander,
+    list: gtk::Box,
 }
 
 impl Pane {
     pub fn new() -> Self {
-        let root = vbox(8);
+        let root = vbox(0);
         root.add_css_class("ox-history");
-        let head = hbox(12);
-        let title = label(&gettext("History"), &["ox-section-title"]);
-        title.set_accessible_role(gtk::AccessibleRole::Heading);
-        head.append(&title);
-        let empty = widgets::wrapped(&gettext("No activity recorded."), &["ox-muted", "ox-label"]);
-        head.append(&empty);
-        root.append(&head);
+        let title = gettext("History");
+        let empty = hbox(12);
+        let heading = label(&title, &["ox-section-title"]);
+        heading.set_accessible_role(gtk::AccessibleRole::Heading);
+        empty.append(&heading);
+        empty.append(&widgets::wrapped(
+            &gettext("No activity recorded."),
+            &["ox-muted", "ox-label"],
+        ));
+        root.append(&empty);
 
-        let recent = vbox(0);
-        recent.set_accessible_role(gtk::AccessibleRole::List);
-        root.append(&recent);
-        let older = vbox(0);
-        older.set_accessible_role(gtk::AccessibleRole::List);
-        let earlier = gtk::Expander::new(Some(&gettext("Earlier activity")));
-        earlier.add_css_class("ox-update-disclosure");
-        earlier.set_child(Some(&older));
-        root.append(&earlier);
+        let list = vbox(0);
+        list.set_accessible_role(gtk::AccessibleRole::List);
+        let toggle = gtk::Expander::new(None);
+        toggle.add_css_class("ox-update-disclosure");
+        let heading = widgets::wrapped(&title, &["ox-section-title"]);
+        heading.set_hexpand(true);
+        toggle.set_label_widget(Some(&heading));
+        toggle.update_property(&[gtk::accessible::Property::Label(&title)]);
+        toggle.set_child(Some(&list));
+        root.append(&toggle);
         Self {
             root,
             empty,
-            recent,
-            earlier,
-            older,
+            toggle,
+            list,
         }
     }
 
@@ -52,20 +53,13 @@ impl Pane {
     }
 
     pub fn show(&self, history: &[HistoryEntry], name_of: impl Fn(&str) -> Option<String>) {
-        super::clear(&self.recent);
-        super::clear(&self.older);
+        super::clear(&self.list);
         self.empty.set_visible(history.is_empty());
-        self.recent.set_visible(!history.is_empty());
-        self.earlier.set_visible(history.len() > RECENT);
+        self.toggle.set_visible(!history.is_empty());
         let now = widgets::now();
-        for (index, h) in history.iter().take(SHOWN).enumerate() {
+        for h in history.iter().take(SHOWN) {
             let name = name_of(&h.app_id).unwrap_or_else(|| h.name.clone());
-            let list = if index < RECENT {
-                &self.recent
-            } else {
-                &self.older
-            };
-            list.append(&item(h, &name, now));
+            self.list.append(&item(h, &name, now));
         }
     }
 }

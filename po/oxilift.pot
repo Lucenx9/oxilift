@@ -1468,28 +1468,28 @@ msgstr ""
 msgid "new version"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:25
+#: crates/oxilift-gtk/src/updates_page/history.rs:22
 msgid "History"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:78
+#: crates/oxilift-gtk/src/updates_page/history.rs:72
 msgid "Updated"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:80
+#: crates/oxilift-gtk/src/updates_page/history.rs:74
 msgid "Cancelled"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:82
+#: crates/oxilift-gtk/src/updates_page/history.rs:76
 #: crates/oxilift-gtk/src/updates_page/rows.rs:325
 msgid "Failed"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:97
+#: crates/oxilift-gtk/src/updates_page/history.rs:91
 msgid " · delta {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:120
+#: crates/oxilift-gtk/src/updates_page/history.rs:114
 #: crates/oxilift-gtk/src/updates_page/rows.rs:346
 msgid "Not verified"
 msgstr ""
@@ -1979,10 +1979,6 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/updates_page/history.rs:28
 msgid "No activity recorded."
-msgstr ""
-
-#: crates/oxilift-gtk/src/updates_page/history.rs:37
-msgid "Earlier activity"
 msgstr ""
 
 #: crates/oxilift-gtk/src/updates_page/mod.rs:109

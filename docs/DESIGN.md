@@ -47,7 +47,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - Update activity shows queued, downloading, paused, verifying, staged, and failed jobs with their available controls. Row metadata groups version change, size, and source. Downloads show progress, speed, and ETA when known.
 - Check failures show the affected apps and cause. Missing files and unsupported sources offer **Change source…**. Temporary failures explain when to check again.
 - **Not checked automatically** can be collapsed. Apps that update themselves have a short explanation. Apps without a source offer **Use GitHub** for a detected match or **Set source…**.
-- History occupies the bottom of the same scroll area. Recent events are visible, with earlier events under a disclosure.
+- History occupies the bottom of the same scroll area. It starts collapsed and opens inline to show recorded events, newest first. Current failures remain visible in Update activity or in the check results.
 
 ### 4. Import
 Steps: Choose file → Inspect → Review & integrate → Install.
