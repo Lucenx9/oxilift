@@ -74,7 +74,7 @@ impl Manual {
     fn new() -> Self {
         let name = gettext("Not checked automatically");
         let title = widgets::wrapped(&name, &["ox-section-title"]);
-        let count = widgets::wrapped("", &["ox-muted", "ox-label"]);
+        let count = widgets::label("", &["ox-muted", "ox-label"]);
         let heading = hbox(8);
         heading.append(&title);
         heading.append(&count);

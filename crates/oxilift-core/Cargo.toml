@@ -24,6 +24,7 @@ goblin.workspace = true
 backhand.workspace = true
 sha2.workspace = true
 sha1.workspace = true
+digest-io = "0.1"
 md4.workspace = true
 hex.workspace = true
 roxmltree.workspace = true
