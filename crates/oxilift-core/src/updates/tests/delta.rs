@@ -1,3 +1,4 @@
+use md4::Digest as _;
 use sha1::{Digest, Sha1};
 
 use super::*;
