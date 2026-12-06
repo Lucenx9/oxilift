@@ -1,4 +1,4 @@
-//! "Remove <app>?" confirmation (`States.dc.html`, Remove & clean up).
+//! "Remove <app>?" confirmation.
 //!
 //! Lists paths going to Trash or being deleted. The button estimates bytes freed.
 

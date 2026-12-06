@@ -71,15 +71,14 @@ end-to-end outcome whose facts belong together.
 
 ## D12 — Window layout: Box + AdwBreakpoint, not AdwNavigationSplitView
 The design has a fixed 216 px sidebar that collapses to a 52 px icon rail below
-900 px — not a sidebar that turns into a separate navigation page. A plain
-horizontal box with an `AdwBreakpoint` (`max-width: 900sp`) that swaps sidebar ↔
-rail matches the mockups exactly; `AdwNavigationSplitView` would collapse to a
-stack with a back button instead.
+900 px. A horizontal box uses an `AdwBreakpoint` (`max-width: 900sp`) to swap
+the sidebar and rail while keeping navigation visible beside the content.
+`AdwNavigationSplitView` collapses to a page stack with a back button.
 
 ## D13 — App id and icons
 Application id `io.github.lucenx9.Oxilift`. The icon set from `assets/icons/` is
 copied under `crates/oxilift-gtk/data/icons/hicolor/` with that name; in
-development the binary adds that folder to the icon search path. The mockup's
+development the binary adds that folder to the icon search path. The
 Updates (arrow up) and Import (arrow into tray) glyphs ship as
 `oxilift-updates-symbolic` / `oxilift-import-symbolic`, because Adwaita's
 `software-update-available-symbolic` reads as a second gear next to Settings.
@@ -280,12 +279,11 @@ filled in order, so translations keep placeholder order), `plural`/`ngettext`,
 text (`widgets::error_text`, `widgets::update_error_text`).
 
 ## D36 — The header's search field can shrink
-The mockup's 260 px search field, the window controls and *Add AppImage*
+The original 260 px search field, the window controls and *Add AppImage*
 needed 742 px in the Library header, so between 900 px (where the compact
 layout starts) and about 960 px the window couldn't fit its content, and
 longer languages overflowed even at 1100 px. The field now has a 160 px
-minimum and grows to its natural ≈ 260 px when there is room, which is
-what the mockup shows at its 1100 px size.
+minimum and grows to its natural ≈ 260 px when there is room.
 
 ## D37 — At least one previous version is kept
 An update keeps the version it replaces at its old path, so a launch the

@@ -18,9 +18,8 @@ pub fn icon_button(icon: &str, label: &str) -> gtk::Button {
     b
 }
 
-/// A header bar whose title sits at the start (as in the mockups). Loose
-/// centering keeps its minimum width the sum of its parts, not twice the
-/// wider side.
+/// A header bar whose title sits at the start. Loose centering sets its
+/// minimum width to the sum of its parts.
 pub fn header_bar() -> adw::HeaderBar {
     let bar = adw::HeaderBar::new();
     bar.set_centering_policy(adw::CenteringPolicy::Loose);

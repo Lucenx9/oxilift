@@ -1,4 +1,4 @@
-//! Updates center (`Updates.dc.html`): available updates with each job's
+//! Updates center: available updates with each job's
 //! state, apps that aren't checked automatically, and the history.
 
 use std::cell::RefCell;

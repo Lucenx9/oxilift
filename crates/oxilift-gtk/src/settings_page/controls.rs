@@ -1,4 +1,4 @@
-//! Controls for preference rows (`Settings.dc.html`): switch, dropdown,
+//! Controls for preference rows: switch, dropdown,
 //! stepper, segmented choice, theme cards, accent swatches.
 
 use adw::prelude::*;

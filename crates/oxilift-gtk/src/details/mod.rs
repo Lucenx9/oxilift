@@ -1,4 +1,4 @@
-//! Application details (`Details.dc.html`): hero, tabs and the cards that
+//! Application details: hero, tabs and the cards that
 //! change an installed app's integration, launch options and versions.
 //!
 //! The page talks to the backend itself for per-app changes and tells the
@@ -321,8 +321,7 @@ impl DetailsPage {
     }
 }
 
-/// Left-packed text tabs (`Details.dc.html`); a plain StackSwitcher would
-/// stretch them across the width.
+/// Text tabs aligned to the start of the row.
 fn tab_strip(stack: &gtk::Stack) -> (gtk::ScrolledWindow, Vec<(&'static str, gtk::ToggleButton)>) {
     // Tab roles, so screen readers announce "tab 2 of 4, selected".
     let strip = glib::Object::builder::<gtk::Box>()

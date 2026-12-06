@@ -1,7 +1,6 @@
 # Oxilift — Design spec
 
-Implementation reference for the mockups in [`design/canvas`](../design/canvas).
-Interactive canvas (owner access): https://claude.ai/artifact/VuhZXLG5fUE2bM26jHxAFv
+Implementation reference for Oxilift’s screens, layouts and interactions.
 
 Tokens: [`design/tokens/tokens.json`](../design/tokens/tokens.json) is the source of truth.
 [`Theme.qml`](../design/tokens/Theme.qml) and [`oxilift.css`](../design/tokens/oxilift.css) mirror it for Qt/QML and GTK4.
@@ -28,7 +27,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 
 ## Screens
 
-### 1. Library (`Main.dc.html`, `LibraryLight.dc.html`)
+### 1. Library
 - Header: **Check for updates** starts a check in Updates. **Add AppImage** opens the file chooser.
 - Search (`Ctrl+K` or `Ctrl+F`), sorting, and the list/grid switch share a toolbar across window sizes. Filter counts respect the current search and location. The result count shows how many apps are visible within the selected location.
 - **Files found in watched folders** applies **Ready to import** while preserving search and location. Empty results show the controls needed to clear each active constraint.
@@ -37,7 +36,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - Both views label **Launch** and **Details** explicitly. Files outside Oxilift’s management offer **Import** and can still be launched.
 - Drag & drop anywhere in the window → full-content drop zone overlay (dashed copper border) showing file name and size.
 
-### 2. Application details (`Details.dc.html`)
+### 2. Application details
 - Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu.
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview cards: Desktop integration (switches: menu entry, icon, URL scheme handler, add to PATH) · Launch arguments & environment · Update source (provider, channel, asset pattern, verification) · Versions & rollback (available, current, kept versions with **Roll back**) · File (location, SHA-256, App ID, data dir) · Remove.
@@ -50,7 +49,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - **Not checked automatically** can be collapsed. Apps that update themselves have a short explanation. Apps without a source offer **Use GitHub** for a detected match or **Set source…**.
 - History occupies the bottom of the same scroll area. Recent events are visible, with earlier events under a disclosure.
 
-### 4. Import (`Import.dc.html`)
+### 4. Import
 Steps: Choose file → Inspect → Review & integrate → Install.
 - File card: name, version, size + compression, arch, App ID, categories, raw update info string.
 - Security & compatibility checklist: valid AppImage type/runtime, arch + glibc match, checksum vs release, signature presence, sandbox note.
@@ -63,7 +62,7 @@ Settings opens in the main window. The sidebar lists Storage, Updates, Desktop i
 
 Search spans every category and groups matching rows by category. In a narrow window, **All categories** returns from the selected category to the category list.
 
-### 6. States (`States.dc.html`)
+### 6. States
 - **Empty / first run**: outline mark, short explanation, *Choose file…* and *Adopt n from Downloads*.
 - **Loading**: skeleton rows fading out, spinner + "Reading n of m".
 - **Error**: inline error card (what failed, what is safe, expected vs got hash, Retry / View log) and dismissible warning row.
