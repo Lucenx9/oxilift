@@ -303,11 +303,16 @@ button.ox-danger-outline { background: transparent; border: 1px solid alpha(@ox_
 button.ox-danger-outline:hover { background: alpha(@ox_danger, 0.08); }
 /* GtkSwitch paints the thumb position and optional status shapes natively. */
 switch {
-  padding: 4px 5px;
+  /* The transparent border keeps the hit area larger than the track. */
+  padding: 3px 4px;
+  border: solid transparent;
+  border-width: 2px 3px;
   border-radius: 14px;
   background-color: alpha(@ox_text, 0.14);
+  background-clip: padding-box;
   box-shadow: inset 0 0 0 1px mix(@ox_border_strong, @ox_text_muted, 0.65);
 }
+switch:focus-visible { outline-offset: 0; }
 switch:hover { background-color: alpha(@ox_text, 0.20); }
 switch:active { background-color: alpha(@ox_text, 0.26); }
 switch:checked {
@@ -315,14 +320,14 @@ switch:checked {
   box-shadow: inset 0 0 0 1px alpha(@accent_fg_color, 0.24);
 }
 switch > slider {
-  min-width: 20px; min-height: 20px;
+  min-width: 18px; min-height: 18px;
   border-radius: 50%;
   background-color: mix(#FFFFFF, @ox_text_subtle, 0.12);
-  box-shadow: 0 0 0 1px alpha(#000000, 0.45), 0 1px 3px alpha(#000000, 0.22);
+  box-shadow: 0 0 0 1px alpha(#000000, 0.45), 0 1px 2px alpha(#000000, 0.16);
 }
 switch:checked > slider {
   background-color: @accent_fg_color;
-  box-shadow: 0 1px 3px alpha(#000000, 0.28);
+  box-shadow: 0 1px 2px alpha(#000000, 0.20);
 }
 switch > slider:disabled { box-shadow: 0 0 0 1px alpha(#000000, 0.45); }
 switch:checked > slider:disabled { box-shadow: none; }
