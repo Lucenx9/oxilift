@@ -38,6 +38,7 @@ impl Pane {
         clear.add_css_class("flat");
         clear.set_halign(gtk::Align::End);
         let body = vbox(4);
+        body.set_margin_top(4);
         body.append(&clear);
         body.append(&list);
         let toggle = gtk::Expander::new(None);

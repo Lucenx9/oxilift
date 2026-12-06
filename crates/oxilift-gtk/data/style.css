@@ -387,8 +387,17 @@ button.ox-update-all { min-height: 36px; padding: 0 12px; }
 .ox-update-row + .ox-update-row { border-top: 1px solid @ox_border; }
 .ox-update-check-errors { border-top: 1px solid @ox_border; }
 .ox-update-check-errors > .ox-update-row { padding: 6px 0; }
-.ox-update-disclosure > title { min-height: 28px; padding: 4px 0; }
-.ox-update-disclosure > title > arrow { margin: 0 4px; }
+.ox-update-disclosure > box > title {
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.ox-update-disclosure > box > title:hover { background: alpha(@ox_text, 0.05); }
+.ox-update-disclosure:focus:focus-visible > box > title {
+  outline: 2px solid @ox_accent_text;
+  outline-offset: -2px;
+}
+.ox-update-disclosure > box > title > expander { margin: 0 4px; }
 .ox-row-title { font-weight: 600; }
 .ox-row-state { color: @ox_text; font-size: 0.9rem; font-weight: 500; }
 .ox-update-note { padding-top: 8px; border-top: 1px dashed @ox_border; }
@@ -396,8 +405,6 @@ progressbar.ox-progress > trough { min-height: 4px; border-radius: 2px; backgrou
 progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2px; background: @ox_accent; }
 .ox-history { border-top: 1px solid @ox_border; }
 .ox-history > box { padding-top: 12px; }
-.ox-history > .ox-update-disclosure > box > title { min-height: 44px; }
-.ox-history > .ox-update-disclosure > box > title > expander { margin: 0 4px; }
 .ox-history-item { padding: 8px 0; }
 .ox-history-item + .ox-history-item { border-top: 1px solid @ox_border; }
 .ox-queue-card { margin: 18px 12px 0 12px; padding: 12px; border: 1px solid @ox_border; border-radius: 10px; background: @ox_surface; }
