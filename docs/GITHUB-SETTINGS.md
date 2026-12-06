@@ -42,16 +42,12 @@ correction under a new version. [Release workflow](../.github/workflows/release.
 [Deployment branches and tags](https://docs.github.com/en/rest/deployments/branch-policies) ·
 [Immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
 
-## When Oxilift becomes public
+## Security reporting and scanning
 
-- Before changing visibility, review the Git history and previous Actions logs
-  for material unsuitable for publication. GitHub makes the workflow history
-  and logs public at the switch. [Visibility changes](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility)
-- Enable private vulnerability reporting and link the reporting form from the
-  security policy. Verify repository secret scanning and push protection. Enable
-  CodeQL default setup and check its first scan. [Private reporting](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository) ·
-  [Push protection](https://docs.github.com/en/code-security/concepts/secret-security/push-protection) ·
-  [CodeQL default setup](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configure-code-scanning)
-- Require approval for workflow runs from outside collaborators. Review
-  proposed changes to workflows and scripts before approving a run from a
-  public fork. [Approving fork workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks)
+The [security policy](../SECURITY.md) links to the private vulnerability
+reporting form. GitHub secret scanning and push protection are enabled.
+CodeQL uses the default setup for Rust, Python and GitHub Actions.
+
+Workflow runs from all outside contributors require maintainer approval.
+Review proposed changes to workflows and scripts before approving a run from
+a public fork. [Approving fork workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks)
