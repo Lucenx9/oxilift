@@ -247,6 +247,24 @@ rmdir "$icon"
 rm "$icon"
 [ -z "$(update)" ] && [ -f "$icon" ] || fail "did not repair the active release's icon"
 
+echo "a directory in place of the desktop entry stops an update before it switches"
+entry=$prefix/share/applications/io.github.lucenx9.Oxilift.desktop
+rm "$entry" && mkdir "$entry"
+release 0.8.1
+if update >/dev/null; then fail "accepted a directory as the desktop entry"; fi
+[ "$(active)" = releases/0.8.0 ] || fail "switched with a directory as the desktop entry"
+[ -z "$(find "$prefix/share/applications" -name '.oxilift-entry.*')" ] || fail "left a staged desktop entry"
+rmdir "$entry"
+[ "$(update)" = 0.8.1 ] && [ -f "$entry" ] || fail "could not retry after the desktop entry was fixed"
+
+echo "an active binary that cannot start is not reported as up to date"
+binary=$root/releases/0.8.1/bin/oxilift
+cp "$binary" "$work/binary"
+printf '#!/bin/sh\nexit 127\n' >"$binary"
+if "$setup" --prefix "$prefix" 2>"$work/stderr"; then fail "reported a broken binary as up to date"; fi
+grep -q 'Oxilift 0.8.1 could not start' "$work/stderr" || fail "broken binary: $(cat "$work/stderr")"
+cp "$work/binary" "$binary"
+
 echo "foreign installation is left alone"
 other=$work/other
 mkdir -p "$other/bin"

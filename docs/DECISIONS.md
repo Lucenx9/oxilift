@@ -365,16 +365,18 @@ shows the provider, channel, asset pattern and verification for that app.
 ## D45 — One-line installer and menu integration
 
 The README installs with `curl … | sh`. `setup.sh` runs from a `main`
-function called on its last line, so a truncated download defines nothing
-and runs nothing. Before downloading, it requires glibc at the floor in
+function called inside braces on its last line, so a truncated download
+defines nothing and runs nothing. Before downloading, it requires glibc at the floor in
 `glibc_floor`; `release.sh` fails if the binary needs a newer one. When the
 new binary cannot start because libraries are missing, a run from a terminal
 offers to run the package manager through `sudo` and retries. Updates from the
 app, runs without a terminal and too-old libraries get the message that names the
 GTK and libadwaita floors and the package command for the distribution.
+A rerun reports "up to date" only after the active binary starts.
 
 Icons and metainfo are links into the active release. The desktop entry is
-a regular file written atomically after `current` switches. Menus that watch
+a regular file staged before `current` switches and renamed into place after
+it, so a folder that cannot take it stops the run before the switch. Menus that watch
 `applications/` skip a link created before its target exists and see no
 event when only a link's target changes. Its `Exec` stays on the stable
 launcher. For the default prefix, desktop integration goes to
@@ -382,3 +384,8 @@ launcher. For the default prefix, desktop integration goes to
 integration changes, the installer and the app touch the user's `hicolor`
 folder so GTK rescans icons. Oxilift sets its program name to the app ID, so
 the X11 window class matches `StartupWMClass`.
+
+The release archive carries Oxilift's license and, under
+`share/licenses/oxilift/crates/`, the license files of every linked crate.
+`build-aux/third-party-licenses.py` collects them and fails when a crate ships
+none; `build-aux/licenses/` holds upstream copies for such crates.

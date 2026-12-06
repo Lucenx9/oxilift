@@ -110,8 +110,9 @@ ls ~/.local/lib/oxilift/releases
 ln -sfn releases/X.Y.Z ~/.local/lib/oxilift/current   # a version from the list
 ```
 
-To uninstall, run the following. Your settings in `~/.config/oxilift` and the
-AppImages in your apps folder are kept.
+To uninstall from the default prefix, run the following. After `--prefix DIR`,
+use `DIR` in place of `~/.local` and set `share=DIR/share`. Your settings in `~/.config/oxilift` and
+the AppImages in your apps folder are kept.
 
 ```sh
 share=${XDG_DATA_HOME:-$HOME/.local/share}

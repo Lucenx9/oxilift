@@ -116,7 +116,8 @@ main() {
     # Holding the lock: any temporary directory left behind is stale.
     rm -rf -- "$root"/.tmp.*
     tmp=$(mktemp -d "$root/.tmp.XXXXXX")
-    trap 'rm -rf -- "$tmp"' EXIT
+    staged=
+    trap 'rm -rf -- "$tmp" ${staged:+"$staged"}' EXIT
     trap 'exit 1' HUP INT TERM
 
     ensure_integration() {
@@ -135,17 +136,29 @@ main() {
     # A regular file that appears after `current` switches: menus that watch
     # the folder skip a link created before its target exists, and see no
     # event when only the target changes. It is staged before the switch, so
-    # a folder that cannot be written fails the run while the old release is
+    # a folder that cannot take it fails the run while the old release is
     # still active.
     stage_desktop_entry() { # release
-        staged=
         source=$1/share/$desktop_file
         path=$share/$desktop_file
+        [ ! -d "$path" ] || [ -L "$path" ] || return 1
         [ -L "$path" ] || [ "$(cat -- "$path" 2>/dev/null)" != "$(cat -- "$source")" ] || return 0
         mkdir -p "$share/applications" &&
-            cp --remove-destination -- "$source" "$path.tmp" &&
-            chmod 644 -- "$path.tmp" || return 1
-        staged=$path.tmp
+            staged=$(mktemp "$share/applications/.oxilift-entry.XXXXXX") &&
+            cp -- "$source" "$staged" &&
+            chmod 644 -- "$staged"
+    }
+
+    publish_desktop_entry() {
+        [ -z "$staged" ] || mv -fT -- "$staged" "$share/$desktop_file"
+        staged=
+    }
+
+    # Starts the binary once, offering to install missing libraries.
+    preflight() { # binary version
+        "$1" --version >/dev/null 2>&1 ||
+            { install_runtime "$1" && "$1" --version >/dev/null; } ||
+            die "Oxilift $2 could not start. It needs GTK 4.14 and libadwaita 1.5 or newer$(runtime_hint)"
     }
 
     refresh_menus() {
@@ -236,8 +249,9 @@ main() {
             [ -f "$root/current/share/$desktop_file" ]; then
             ensure_launcher
             ensure_integration "$root/current"
+            preflight "$root/current/bin/oxilift" "$current"
             stage_desktop_entry "$root/current" || die "the Oxilift desktop entry could not be installed"
-            [ -z "$staged" ] || mv -fT -- "$staged" "$share/$desktop_file"
+            publish_desktop_entry
             refresh_menus
             touch "$root/.last-check"
             say "Oxilift $current is up to date"
@@ -263,9 +277,8 @@ main() {
     release_has_executables "$new" || die "$archive is missing required executables"
 
     # Preflight the new binary before anything visible changes.
-    reported=$("$new/bin/oxilift" --version) ||
-        { install_runtime "$new/bin/oxilift" && reported=$("$new/bin/oxilift" --version); } ||
-        die "Oxilift $version could not start. It needs GTK 4.14 and libadwaita 1.5 or newer$(runtime_hint)"
+    preflight "$new/bin/oxilift" "$version"
+    reported=$("$new/bin/oxilift" --version)
     [ "$reported" = "Oxilift $version" ] || die "expected Oxilift $version, got $reported"
     mkdir -p "$new/share/applications"
     "$new/bin/oxilift" --desktop-entry-for "$link" >"$new/share/$desktop_file" ||
@@ -295,7 +308,7 @@ main() {
     stage_desktop_entry "$destination" || die "the Oxilift desktop entry could not be installed"
     ln -s "releases/$version" "$tmp/current"
     mv -T -- "$tmp/current" "$root/current"
-    [ -z "$staged" ] || mv -fT -- "$staged" "$share/$desktop_file"
+    publish_desktop_entry
     refresh_menus
     touch "$root/.last-check"
 
