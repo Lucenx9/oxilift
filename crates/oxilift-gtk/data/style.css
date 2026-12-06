@@ -462,3 +462,4 @@ flowbox > flowboxchild { padding: 0; }
 /* Density: Compact */
 window.ox-dense columnview.ox-library > listview > row { min-height: 36px; }
 window.ox-dense .ox-update-row { padding-top: 7px; padding-bottom: 7px; }
+window.ox-dense .ox-update-check-errors > .ox-update-row { padding: 5px 0; }
