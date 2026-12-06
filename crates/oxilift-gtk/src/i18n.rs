@@ -31,10 +31,20 @@ pub fn plural(one: &str, many: &str, n: usize) -> String {
 
 /// `gettext` with `{}` placeholders filled in order.
 pub fn fill(template: &str, args: &[&str]) -> String {
-    let mut out = gettext(template);
-    for a in args {
-        out = out.replacen("{}", a, 1);
+    substitute(&gettext(template), args)
+}
+
+fn substitute(mut remaining: &str, args: &[&str]) -> String {
+    let mut out = String::with_capacity(remaining.len());
+    for arg in args {
+        let Some((prefix, suffix)) = remaining.split_once("{}") else {
+            break;
+        };
+        out.push_str(prefix);
+        out.push_str(arg);
+        remaining = suffix;
     }
+    out.push_str(remaining);
     out
 }
 
@@ -44,4 +54,17 @@ pub fn normalize_search(text: &str) -> String {
         return text.to_ascii_lowercase();
     }
     glib::normalize(text.to_lowercase(), glib::NormalizeMode::DefaultCompose).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fill_preserves_braces_in_arguments() {
+        assert_eq!(
+            substitute("{} is back on {}", &["Editor {}", "2.0"]),
+            "Editor {} is back on 2.0"
+        );
+    }
 }
