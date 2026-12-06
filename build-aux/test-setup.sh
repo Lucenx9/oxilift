@@ -104,6 +104,29 @@ rm "$prefix/share/applications/io.github.lucenx9.Oxilift.desktop"
 [ "$("$prefix/bin/oxilift" --version)" = "Oxilift 0.1.0" ] || fail "did not repair launcher"
 [ -f "$prefix/share/applications/io.github.lucenx9.Oxilift.desktop" ] || fail "did not repair desktop entry"
 
+echo "repairs the desktop entry after moving an installation"
+original="$work/original prefix"
+relocated="$work/relocated 100% prefix"
+desktop_file=share/applications/io.github.lucenx9.Oxilift.desktop
+"$setup" --prefix "$original" 2>/dev/null
+mv "$original" "$relocated"
+"$setup" --prefix "$relocated" 2>/dev/null
+[ "$("$relocated/bin/oxilift" --version)" = "Oxilift 0.1.0" ] || fail "relocated launcher"
+grep -Fxq "Exec=$relocated/bin/oxilift %F" "$relocated/$desktop_file" ||
+    fail "relocated desktop entry still points to the original prefix"
+grep -Fxq "Exec=$relocated/bin/oxilift %F" "$relocated/lib/oxilift/current/$desktop_file" ||
+    fail "bundled desktop entry still points to the original prefix"
+
+echo "repairs the desktop entry when a moved release is incomplete"
+mv "$relocated" "$original"
+rm "$original/lib/oxilift/current/libexec/oxilift/dwarfsck"
+"$setup" --prefix "$original" 2>/dev/null
+[ -x "$original/lib/oxilift/current/libexec/oxilift/dwarfsck" ] || fail "did not repair moved release"
+grep -Fxq "Exec=$original/bin/oxilift %F" "$original/$desktop_file" ||
+    fail "repaired desktop entry still points to the previous prefix"
+grep -Fxq "Exec=$original/bin/oxilift %F" "$original/lib/oxilift/current/$desktop_file" ||
+    fail "repaired release still stores the previous prefix"
+
 echo "repairs a missing active binary and desktop entry"
 rm "$root/releases/0.1.0/bin/oxilift" "$root/releases/0.1.0/share/applications/io.github.lucenx9.Oxilift.desktop"
 rm "$root/releases/0.1.0/share/icons/hicolor/scalable/apps/io.github.lucenx9.Oxilift.svg"
@@ -129,10 +152,13 @@ rm "$root/current/libexec/oxilift/setup.sh"
 echo "repairs missing or nonexecutable DwarFS readers without reporting an update"
 rm "$root/current/libexec/oxilift/dwarfsck"
 chmod -x "$root/current/libexec/oxilift/dwarfsextract"
+ln "$root/current/$desktop_file" "$work/current-desktop-entry"
 out=$(update) || fail "could not repair the DwarFS readers"
 [ -z "$out" ] || fail "reported an update for a same-version repair"
 [ -x "$root/current/libexec/oxilift/dwarfsck" ] || fail "did not restore dwarfsck"
 [ -x "$root/current/libexec/oxilift/dwarfsextract" ] || fail "did not restore dwarfsextract"
+[ "$(stat -c '%d:%i' "$root/current/$desktop_file")" = "$(stat -c '%d:%i' "$work/current-desktop-entry")" ] ||
+    fail "replaced an unchanged desktop entry while repairing readers"
 
 echo "reinstalls a missing active release"
 mv "$root/releases/0.1.0" "$work/lost-release"

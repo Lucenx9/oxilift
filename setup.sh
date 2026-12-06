@@ -123,15 +123,28 @@ main() {
 
     ensure_integration() {
         (cd "$1/share" && find icons metainfo -type f) >"$tmp/integration"
-        printf '%s\n' "$desktop_file" >>"$tmp/integration"
         while IFS= read -r file; do
-            [ "$file" != "$desktop_file" ] || continue
             target=$root/current/share/$file
             path=$share/$file
             [ "$(readlink -- "$path" 2>/dev/null)" != "$target" ] || continue
             mkdir -p "$(dirname "$path")"
             ln -sfnT -- "$target" "$path"
         done <"$tmp/integration"
+    }
+
+    write_desktop_entry() { # release version
+        "$1/bin/oxilift" --desktop-entry-for "$link" >"$tmp/desktop-entry" ||
+            die "Oxilift $2 could not describe its desktop entry"
+        store_desktop_entry "$tmp/desktop-entry" "$1"
+    }
+
+    store_desktop_entry() { # generated file, release
+        # Refresh the stored entry too, so older bundled helpers can reuse it.
+        if [ ! -f "$2/share/$desktop_file" ] ||
+            [ "$(cat -- "$2/share/$desktop_file")" != "$(cat -- "$1")" ]; then
+            mkdir -p "$2/share/applications"
+            mv -fT -- "$1" "$2/share/$desktop_file"
+        fi
     }
 
     # A regular file that appears after `current` switches: menus that watch
@@ -253,6 +266,7 @@ main() {
             ensure_launcher
             ensure_integration "$root/current"
             preflight "$root/current/bin/oxilift" "$current"
+            write_desktop_entry "$root/current" "$current"
             stage_desktop_entry "$root/current" || die "the Oxilift desktop entry could not be installed"
             publish_desktop_entry
             refresh_menus
@@ -283,9 +297,7 @@ main() {
     preflight "$new/bin/oxilift" "$version"
     reported=$("$new/bin/oxilift" --version)
     [ "$reported" = "Oxilift $version" ] || die "expected Oxilift $version, got $reported"
-    mkdir -p "$new/share/applications"
-    "$new/bin/oxilift" --desktop-entry-for "$link" >"$new/share/$desktop_file" ||
-        die "Oxilift $version could not describe its desktop entry"
+    write_desktop_entry "$new" "$version"
 
     # Point icons, metainfo and the launcher at the stable path before making
     # the new version visible. Existing links keep resolving to the active release.
@@ -294,6 +306,7 @@ main() {
     destination=$root/releases/$version
     if [ "$version" = "$current" ] && [ -d "$destination" ]; then
         # Restore the missing desktop files before making a repaired executable visible.
+        store_desktop_entry "$new/share/$desktop_file" "$destination"
         while IFS= read -r file; do
             path=$destination/share/$file
             [ -f "$path" ] || install -Dm644 -- "$new/share/$file" "$path"
