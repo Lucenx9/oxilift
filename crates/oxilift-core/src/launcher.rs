@@ -1,7 +1,9 @@
 //! Launching AppImages and detecting whether they are running.
 
-use std::ffi::OsString;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -157,18 +159,16 @@ fn host_environment(command: &mut Command, appdir: &Path, get: impl Fn(&str) -> 
 /// PIDs of processes running any of `files`: either the executable itself
 /// (`/proc/<pid>/exe`) or a process whose `APPIMAGE` variable names it.
 pub fn running_pids(files: &[PathBuf]) -> Vec<u32> {
-    let targets: Vec<PathBuf> = files.iter().filter_map(|f| f.canonicalize().ok()).collect();
+    let targets: HashSet<_> = files.iter().filter_map(|f| f.canonicalize().ok()).collect();
     if targets.is_empty() {
         return Vec::new();
     }
-    let Ok(procs) = std::fs::read_dir("/proc") else {
-        return Vec::new();
-    };
-    procs
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|&pid| pid != std::process::id())
-        .filter(|&pid| runs_any(pid, &targets))
+    process_dirs()
+        .filter_map(|(pid, dir)| {
+            process_matches(dir, |path| targets.get(path))
+                .next()
+                .map(|_| pid)
+        })
         .collect()
 }
 
@@ -176,26 +176,60 @@ pub fn is_running(file: &Path) -> bool {
     !running_pids(&[file.to_path_buf()]).is_empty()
 }
 
-fn runs_any(pid: u32, targets: &[PathBuf]) -> bool {
-    let proc_dir = PathBuf::from(format!("/proc/{pid}"));
-    if let Ok(exe) = std::fs::read_link(proc_dir.join("exe")) {
-        if targets.contains(&exe) {
-            return true;
-        }
+/// Returns the input paths of running AppImages, checking the process table once.
+pub fn running_files<'a>(files: impl IntoIterator<Item = &'a Path>) -> HashSet<PathBuf> {
+    let mut targets = HashMap::<_, Vec<_>>::new();
+    let canonical_paths = files
+        .into_iter()
+        .filter_map(|file| Some((file.canonicalize().ok()?, file)));
+    for (path, file) in canonical_paths {
+        targets.entry(path).or_default().push(file);
     }
-    std::fs::read(proc_dir.join("environ")).is_ok_and(|env| {
-        env.split(|&b| b == 0)
-            .filter_map(|var| var.strip_prefix(b"APPIMAGE="))
-            .any(|v| {
-                let path = Path::new(std::ffi::OsStr::from_bytes(v));
-                targets
-                    .iter()
-                    .any(|t| t == path || path.canonicalize().is_ok_and(|c| &c == t))
-            })
-    })
+    if targets.is_empty() {
+        return HashSet::new();
+    }
+
+    let mut running = HashSet::new();
+    for (_, dir) in process_dirs() {
+        let paths = process_matches(dir, |path| targets.get(path)).flatten();
+        running.extend(paths.map(|path| path.to_path_buf()));
+    }
+    running
 }
 
-use std::os::unix::ffi::OsStrExt;
+fn process_dirs() -> impl Iterator<Item = (u32, PathBuf)> {
+    let current = std::process::id();
+    std::fs::read_dir("/proc")
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(move |entry| {
+            let entry = entry.ok()?;
+            let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+            (pid != current).then(|| (pid, entry.path()))
+        })
+}
+
+fn process_matches<'a, T: 'a>(
+    dir: PathBuf,
+    find: impl Fn(&Path) -> Option<T> + 'a,
+) -> impl Iterator<Item = T> + 'a {
+    let exe = std::fs::read_link(dir.join("exe"))
+        .ok()
+        .and_then(|path| find(&path));
+    let env = std::iter::once_with(move || {
+        let Ok(bytes) = std::fs::read(dir.join("environ")) else {
+            return Vec::new();
+        };
+        bytes
+            .split(|&b| b == 0)
+            .filter_map(|var| var.strip_prefix(b"APPIMAGE="))
+            .map(|value| Path::new(OsStr::from_bytes(value)))
+            .filter_map(|path| find(path).or_else(|| find(&path.canonicalize().ok()?)))
+            .collect::<Vec<_>>()
+    });
+    exe.into_iter().chain(env.flatten())
+}
 
 #[cfg(test)]
 mod tests {
@@ -292,6 +326,36 @@ mod tests {
         by_env.kill().unwrap();
         by_env.wait().unwrap();
         assert!(wait_until(|| !is_running(&image)));
+    }
+
+    #[test]
+    fn finds_all_running_paths_including_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let executable = PathBuf::from("/bin/sleep");
+        let image = dir.path().join("Mounted.AppImage");
+        let alias = dir.path().join("Alias.AppImage");
+        let stopped = dir.path().join("Stopped.AppImage");
+        let missing = dir.path().join("Missing.AppImage");
+        std::fs::write(&image, b"fixture").unwrap();
+        std::fs::write(&stopped, b"fixture").unwrap();
+        std::os::unix::fs::symlink(&image, &alias).unwrap();
+
+        // One process can identify two paths, through its executable and APPIMAGE.
+        let mut child = Command::new(&executable)
+            .arg("5")
+            .env("APPIMAGE", &alias)
+            .spawn()
+            .unwrap();
+        let images = [&image, &alias, &stopped, &missing].map(PathBuf::as_path);
+        let expected = HashSet::from([executable.clone(), image.clone(), alias.clone()]);
+        let detected = wait_until(|| {
+            running_files(std::iter::once(executable.as_path()).chain(images)) == expected
+        });
+
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(detected);
+        assert!(running_files(images).is_empty());
     }
 
     #[test]
