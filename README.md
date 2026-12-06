@@ -10,6 +10,16 @@ It installs, integrates, updates and removes AppImages — a modern alternative 
 
 > **Status:** early release for x86_64. Verification and remaining work are tracked in [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
+## Install Oxilift
+
+```sh
+curl -fsSL https://github.com/Lucenx9/oxilift/releases/latest/download/setup.sh | sh
+```
+
+See the [installation guide](#installing) for system requirements and other ways to install Oxilift.
+
+## Demo
+
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/import-demo.png">
   <img src="docs/screenshots/import-demo.gif" alt="Oxilift filters the library to find Upscayl, shows its AppImage details and SHA-256 checksum, then installs it and opens its overview.">
@@ -64,14 +74,11 @@ Read [`docs/DESIGN.md`](docs/DESIGN.md) first.
 
 ### From a binary release
 
-```sh
-curl -fsSL https://github.com/Lucenx9/oxilift/releases/latest/download/setup.sh | sh
-```
-
-The installer downloads the latest release, verifies its SHA-256 checksum and
-installs it into `~/.local` without sudo or a Rust toolchain. Oxilift then
-appears in your application menu. To run `oxilift` from a terminal, or from
-launchers that search `PATH` such as `dmenu_run`, add `~/.local/bin` to `PATH`.
+The [binary installer](#install-oxilift) downloads the latest release, verifies
+its SHA-256 checksum and installs it into `~/.local` without sudo or a Rust
+toolchain. Oxilift then appears in your application menu. To run `oxilift` from a
+terminal, or from launchers that search `PATH` such as `dmenu_run`, add
+`~/.local/bin` to `PATH`.
 To install elsewhere, append `-s -- --prefix DIR` to `sh`.
 
 Releases need an x86_64 distribution based on glibc, with GTK 4.14 and
