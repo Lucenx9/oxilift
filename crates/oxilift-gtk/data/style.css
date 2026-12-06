@@ -214,7 +214,7 @@ button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus
 .ox-tint-6 { background: #2d6fb0; } .ox-tint-7 { background: #4b4e55; }
 .ox-rail-dot { background: @ox_accent_text; box-shadow: 0 0 0 2px @ox_bg_sidebar; margin: 4px; min-width: 7px; min-height: 7px; }
 
-/* ---- Details (Details.dc.html) ---- */
+/* ---- Details ---- */
 .ox-hero { padding: 18px 24px 14px; }
 .ox-meta-flow > flowboxchild { padding: 0; }
 .ox-meta {
@@ -312,7 +312,7 @@ button { font-weight: 500; }
 button.text-button { padding: 0 12px; }
 .ox-tabs > button.text-button { padding: 4px 6px 10px; }
 
-/* Import (Import.dc.html) */
+/* Import */
 .ox-steps { margin: 18px 8px 0 8px; }
 .ox-step { min-height: 34px; padding: 0 10px; color: @ox_text_muted; }
 .ox-step.current { color: @ox_text; font-weight: 500; }
@@ -363,7 +363,7 @@ check:checked, radio:checked { background: @ox_accent; color: @accent_fg_color; 
 .ox-import-status image.icon { -gtk-icon-size: 48px; color: @ox_text_subtle; }
 .ox-import-status .title { font-size: 1.35rem; }
 
-/* Updates (Updates.dc.html) */
+/* Updates */
 .ox-updates-main { padding: 18px 20px 24px 20px; }
 .ox-updates-title { font-size: 1.4rem; letter-spacing: -0.02em; }
 .ox-content headerbar button.ox-outline { min-height: 30px; }
@@ -387,7 +387,7 @@ progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2p
 .ox-history-item + .ox-history-item { border-top: 1px solid @ox_border; }
 .ox-queue-card { margin: 18px 12px 0 12px; padding: 12px; border: 1px solid @ox_border; border-radius: 10px; background: @ox_surface; }
 
-/* Settings (Settings.dc.html) */
+/* Settings */
 .ox-sidebar-head { min-height: 52px; padding: 0 10px; }
 button.ox-back { min-height: 32px; padding: 0 8px; border-radius: 6px; }
 button.ox-back .ox-title { font-size: 1.05rem; }

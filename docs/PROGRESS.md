@@ -13,7 +13,7 @@
 
 ## Milestone 2 — Library + integration ✅
 **Works** (all covered by tests against a temp `$HOME`)
-- `paths` (XDG), `config` (`config.toml` with defaults for every setting in `Settings.dc.html`, atomic save).
+- `paths` (XDG), `config` (`config.toml` with defaults for each setting and atomic saves).
 - `Library`: persistence, install (move / copy / adopt in place), install-as-update when the app id exists (previous file kept for rollback, pruned to *N* versions), rollback, per-app settings (`update_settings`), `find_unmanaged` over the apps folder + watched folders, `mark_launched`.
 - `integration`: `oxilift-<id>.desktop` with `Exec` through the stable launcher link (launch args/env included, field codes kept), icon into hicolor (nearest standard size or scalable), MIME/URL handlers on/off, optional `~/.local/bin` link that never overwrites foreign files, cache refresh when tools exist.
 - Removal: `removal_plan` lists every path with sizes (AppImage, kept versions, integration files, launcher, metadata, user-data candidates unticked by default) and `remove` deletes exactly the selection and reports bytes freed.
@@ -73,7 +73,7 @@
 ### Review fixes after Milestone 5
 From an external review of the GTK app (Milestones 3–4), all fixed:
 - Details: a toggled switch now refreshes the hero status and file lists (it left them stale), ignores saves that finish after another app was opened, and keeps keyboard focus on the switch; leaving Details forgets the app so reopening starts fresh; *Roll back* re-enables after a failure; the environment editor lets Tab move focus and is labelled for screen readers; *Set source…* explains why a string is invalid.
-- Library: compact mode (below 900 px) has a search bar under the header (Ctrl+K works there) and an icon sort menu, as in `Compact.dc.html`; Delete while typing in search no longer opens the Remove dialog.
+- Library: compact mode (below 900 px) has a search bar under the header (Ctrl+K works there) and an icon sort menu. Delete while typing in search no longer opens the Remove dialog.
 - Window: only the latest reload applies its result; disk size, `config.toml` writes and the installed-files scan run off the GTK thread; decoded icons are cached between list binds.
 - Leaks: menu actions and dialogs no longer hold strong references to their own widgets.
 - Rail: the Updates button says how many updates there are; the active page is exposed as selected.
@@ -97,7 +97,7 @@ From an external review of the import flow (15 findings), all fixed:
 
 ## Milestone 6 — Updates UI ✅
 **Works** (checked in the running app against the demo `$HOME`, real network checks)
-- Updates page (`Updates.dc.html`): header with *Checked … ago*, *Check now* (also Ctrl+U) and *Update all n*; **Available** with version change (new version in copper), size and source, and per-job controls: Update → Queued (cancel) → Downloading with progress bar, amount, speed and time left (pause) → Paused (resume, cancel) → Verifying → Verified + Install → Staged note → Installed; Failed shows the reason and Retry. **Couldn’t check** lists check errors; **Not checked automatically** lists in-app updaters and apps with no source, with *Use GitHub* when a likely repo was found and *Set source…* (opens Details). **History** pane on the right (hidden below 820 px).
+- Updates page: header with *Checked … ago*, *Check now* (also Ctrl+U) and *Update all n*; **Available** with version change (new version in copper), size and source, and per-job controls: Update → Queued (cancel) → Downloading with progress bar, amount, speed and time left (pause) → Paused (resume, cancel) → Verifying → Verified + Install → Staged note → Installed; Failed shows the reason and Retry. **Couldn’t check** lists check errors; **Not checked automatically** lists in-app updaters and apps with no source, with *Use GitHub* when a likely repo was found and *Set source…* (opens Details). **History** pane on the right (hidden below 820 px).
 - Sidebar: Updates badge, and a *Download queue* card while downloads run (on the Updates page).
 - Checks run 5 s after start and then whenever the interval in Settings is due; policy *Notify* only checks, the others queue downloads. Downloads pause on metered connections (GNetworkMonitor). Updates started by hand don't ask again; *Download and ask* waits on Install.
 - What the last check found survives a restart, minus apps that changed since (D30).
@@ -112,7 +112,7 @@ From an external review of the import flow (15 findings), all fixed:
 
 ## Milestone 7 — Settings, notifications, shortcuts ✅
 **Works** (checked in the running app against the demo `$HOME`, dark and light)
-- Settings (`Settings.dc.html`, Ctrl+,) replaces the window's sidebar with its own: back, the six sections (click scrolls to one), and the version with GTK/libadwaita/display/desktop. Two-column grid of grouped rows, one column when narrow; below 900 px the sidebar gives way to a back button. *Search settings* filters rows and sections. Every change saves at once (D31).
+- Settings (Ctrl+,) replaces the window's sidebar with its own: back, the six sections (click scrolls to one), and the version with GTK/libadwaita/display/desktop. Two-column grid of grouped rows, one column when narrow; below 900 px the sidebar gives way to a back button. *Search settings* filters rows and sections. Every change saves at once (D31).
 - Storage: apps folder (*Change…*; new apps go there, installed ones stay), versions to keep (stepper, with the space kept versions use), pre-tick app data on removal. Updates: interval, policy, delta, metered — handed to the updater immediately. Desktop integration: *New AppImages* (Ask / Integrate automatically / Run once, D33), watch folders (chips, *Add…*, remove), *Open .AppImage files with Oxilift*. Appearance: theme cards, copper/system accent, density (compact rows). Notifications: updates available, update installed, errors always on. Advanced: config file (*Open*), log level (applies live unless `OXILIFT_LOG` is set), system check (FUSE, glibc, desktop portal) and *Export report* (token left out).
 - Notifications (D32): a check that finds new versions, an installed update and a failed update; a toast instead while the window has focus; clicking a notification opens Updates.
 - Keyboard shortcuts window (Ctrl+?), built from the same accelerators.

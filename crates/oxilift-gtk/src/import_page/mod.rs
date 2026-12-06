@@ -1,5 +1,4 @@
-//! Import (`Import.dc.html`): Choose file → Inspect → Review & integrate →
-//! Install.
+//! Import flow from file selection through inspection, review and installation.
 //!
 //! Every way in (Add, drop, open-with, Adopt) calls [`ImportPage::start`].
 //! Files that arrive together queue up and are reviewed one at a time.

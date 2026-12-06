@@ -41,7 +41,6 @@ build-aux/           install.sh, appimage.sh, update-pot.sh
 crates/oxilift-core/ All logic: inspection, library, integration, updates (no GTK)
 crates/oxilift-gtk/  The GTK 4 / libadwaita app; data/ holds CSS, icons, desktop entry, metainfo
 po/                  Translations
-design/canvas/       Mockup source: one .dc.html per screen + canvas.json
 design/tokens/       tokens.json (source of truth), Theme.qml, oxilift.css
 docs/DESIGN.md       Screen-by-screen spec, interaction rules, toolkit mapping
 ```
@@ -50,8 +49,6 @@ docs/DESIGN.md       Screen-by-screen spec, interaction rules, toolkit mapping
 
 All screens exist in dark and light themes, sized for a 1100 × 750 window with a compact layout below 900 px.
 Read [`docs/DESIGN.md`](docs/DESIGN.md) first.
-
-The `.dc.html` files in `design/canvas` are the mockup sources from the Claude design canvas. They use its runtime, so open them on the canvas rather than directly in a browser.
 
 ## Installing
 
