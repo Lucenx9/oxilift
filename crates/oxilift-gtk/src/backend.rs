@@ -501,7 +501,9 @@ impl Entry {
             version: r.version.clone(),
             path: r.path.clone(),
             size: r.size,
-            status: if r.settings.integration.is_integrated() {
+            status: if r.settings.integration.is_integrated()
+                && !integration::menu_entry_has_no_display(paths, &r.id)
+            {
                 Status::Integrated
             } else {
                 Status::NotIntegrated
@@ -611,6 +613,42 @@ fn build_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oxilift_core::library::InstallOptions;
+    use oxilift_core::testing::Fixture;
+
+    #[test]
+    fn snapshot_keeps_a_hidden_desktop_entry_out_of_the_app_menu() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let mut library = Library::open(paths.clone()).unwrap();
+
+        for (name, no_display) in [("Hidden", true), ("Visible", false)] {
+            let desktop = format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nExec=AppRun %f\nNoDisplay={no_display}\nMimeType=text/plain;\n"
+            );
+            let image = root.path().join(format!("{name}.AppImage"));
+            Fixture::default()
+                .file(&format!("org.example.{name}.desktop"), desktop.as_bytes())
+                .write_to(&image)
+                .unwrap();
+            let info = appimage::inspect(&image).unwrap();
+            let installed = library.install(&info, &InstallOptions::default()).unwrap();
+            let entry = std::fs::read_to_string(paths.desktop_file(&installed.id)).unwrap();
+            assert!(entry.contains("MimeType=text/plain;"));
+        }
+
+        let snapshot = build_snapshot(&library, &[], None, |_, _| {});
+        let status = |name| {
+            &snapshot
+                .entries
+                .iter()
+                .find(|app| app.name == name)
+                .unwrap()
+                .status
+        };
+        assert_eq!(*status("Hidden"), Status::NotIntegrated);
+        assert_eq!(*status("Visible"), Status::Integrated);
+    }
 
     #[test]
     fn snapshot_lists_the_apps_folder_once_when_also_watched() {

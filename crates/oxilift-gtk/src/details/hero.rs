@@ -5,7 +5,6 @@ use gtk::{gio, glib};
 
 use super::parts::Ctx;
 use super::{copy, reveal, DetailsAction};
-use crate::backend::Status;
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, hbox, vbox};
 
@@ -90,7 +89,7 @@ fn state_chip(ctx: &Ctx) -> gtk::Widget {
         )));
         return chip.upcast();
     }
-    let integrated = ctx.entry.status == Status::Integrated;
+    let integrated = ctx.record.settings.integration.is_integrated();
     let state = hbox(5);
     state.add_css_class("ox-meta");
     state.add_css_class(if integrated { "integrated" } else { "plain" });

@@ -10,7 +10,7 @@ use std::rc::{Rc, Weak};
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 
-use crate::backend::{Backend, Entry, Status};
+use crate::backend::{Backend, Entry};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{ellipsized, hbox, icon_button, label, vbox};
 
@@ -206,11 +206,6 @@ impl DetailsPage {
                 .record
                 .as_ref()
                 .is_some_and(|old| old.settings.launch != record.settings.launch);
-            e.status = if record.settings.integration.is_integrated() {
-                Status::Integrated
-            } else {
-                Status::NotIntegrated
-            };
             e.record = Some(record.clone());
             (self.ctx(e.clone(), record), launch_changed)
         };
