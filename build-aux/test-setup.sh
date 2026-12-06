@@ -84,6 +84,13 @@ head -n "$cut" "$setup" | sed '$ s|/\.tmp\.\*$||' | sh -s -- --prefix "$prefix" 
 [ "$(active)" = releases/0.1.0 ] && [ -x "$root/releases/0.1.0/bin/oxilift" ] || fail "ran a truncated script"
 sh -s -- --prefix "$prefix" <"$setup" 2>/dev/null || fail "piped install"
 
+echo "an old glibc is refused before downloading"
+mkdir "$work/oldglibc"
+printf '#!/bin/sh\necho "glibc 2.35"\n' >"$work/oldglibc/getconf"
+chmod +x "$work/oldglibc/getconf"
+if PATH="$work/oldglibc:$PATH" "$setup" --prefix "$work/old" 2>"$work/stderr"; then fail "installed on glibc 2.35"; fi
+grep -q 'glibc 2.39 or newer.*has 2.35' "$work/stderr" && [ ! -e "$work/old" ] || fail "old glibc: $(cat "$work/stderr")"
+
 echo "repairs a missing launcher"
 rm "$prefix/bin/oxilift"
 rm "$prefix/share/applications/io.github.lucenx9.Oxilift.desktop"

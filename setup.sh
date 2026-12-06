@@ -22,6 +22,7 @@ main() {
     repo=https://github.com/Lucenx9/oxilift
     id=io.github.lucenx9.Oxilift
     arch=x86_64
+    glibc_floor=2.39 # build-aux/release.sh checks the binary against this
     check_minutes=60 # Share a check across repeated launches within an hour.
 
     mode=install
@@ -55,8 +56,11 @@ main() {
     esac
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = "$arch" ] ||
         die "releases are built for Linux $arch only; build Oxilift from source"
-    getconf GNU_LIBC_VERSION >/dev/null 2>&1 ||
+    glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null) ||
         die "releases need a distribution based on glibc; build Oxilift from source"
+    glibc=${glibc#glibc }
+    [ "$(printf '%s\n%s\n' "$glibc_floor" "$glibc" | sort -V | head -n 1)" = "$glibc_floor" ] ||
+        die "releases need glibc $glibc_floor or newer, as in Ubuntu 24.04 or Debian 13, but this system has $glibc; build Oxilift from source"
     for tool in curl flock realpath sha256sum tar; do
         command -v "$tool" >/dev/null || die "$tool is required"
     done

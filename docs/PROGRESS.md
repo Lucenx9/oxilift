@@ -304,4 +304,4 @@ From an external review of the import flow (15 findings), all fixed:
 **First release**
 
 - The README documents the one-line installer, the supported distributions, the runtime packages per distribution, going back to the previous release, and uninstalling (D45).
-- `setup.sh` survives a truncated piped download, rejects non-glibc systems before downloading, and names the missing runtime requirements. It honors `XDG_DATA_HOME`, writes the desktop entry as a regular file after each switch, and refreshes GTK's icon lookup. The release archive includes the license.
+- `setup.sh` survives a truncated piped download, rejects non-glibc systems and glibc older than 2.39 before downloading, and names the missing runtime requirements. It honors `XDG_DATA_HOME`, writes the desktop entry as a regular file after each switch, and refreshes GTK's icon lookup. The release archive includes the license.

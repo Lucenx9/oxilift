@@ -19,6 +19,10 @@ build-aux/install.sh "$bundle" --appdir
 rm -f "$bundle/share/applications/mimeinfo.cache"
 install -Dm755 setup.sh "$bundle/libexec/oxilift/setup.sh"
 install -Dm644 LICENSE "$bundle/share/licenses/oxilift/LICENSE"
+need=$(objdump -T "$bundle/bin/oxilift" | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -Vu | tail -n 1)
+floor=$(sed -n 's/^ *glibc_floor=\([0-9.]*\).*/\1/p' setup.sh)
+[ "$(printf '%s\n%s\n' "$need" "$floor" | sort -V | tail -n 1)" = "$floor" ] ||
+    { echo "the binary needs glibc $need; raise glibc_floor in setup.sh" >&2; exit 1; }
 reported=$("$bundle/bin/oxilift" --version)
 [ "$reported" = "Oxilift $version" ] || { echo "unexpected --version: $reported" >&2; exit 1; }
 
