@@ -59,7 +59,7 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
     // Without this the FlowBox spreads spare width over the chips.
     chips.set_halign(gtk::Align::Start);
     let mut texts: Vec<String> = Vec::new();
-    texts.extend(r.version.as_ref().map(|v| format!("v{v}")));
+    texts.extend(r.version.iter().cloned());
     texts.push(r.arch.to_string());
     texts.push(widgets::human_size(r.size));
     texts.push(match &r.compression {
