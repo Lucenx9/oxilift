@@ -125,7 +125,7 @@ pub(super) fn launch_summary(ctx: &Ctx) -> gtk::Widget {
     let page = ctx.page.clone();
     edit.connect_clicked(move |_| {
         if let Some(p) = page.upgrade() {
-            p.select_tab("launch");
+            p.edit_launch_options();
         }
     });
     let (card, body) = panel(

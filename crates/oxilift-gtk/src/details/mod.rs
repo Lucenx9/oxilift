@@ -258,6 +258,14 @@ impl DetailsPage {
         }
     }
 
+    fn edit_launch_options(&self) {
+        self.select_tab("launch");
+        let focused = self.launch.root().and_then(|root| root.focus());
+        if !focused.is_some_and(|widget| widget.is_ancestor(&self.launch)) {
+            self.launch.child_focus(gtk::DirectionType::TabForward);
+        }
+    }
+
     /// One column below 820 px (`DESIGN.md`, Window & layout).
     pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
         bp.add_setter(
