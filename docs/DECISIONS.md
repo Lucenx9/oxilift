@@ -361,3 +361,37 @@ main thread before starting GTK or Tokio.
 
 The Updates page displays the last check time. The Details source card
 shows the provider, channel, asset pattern and verification for that app.
+
+## D45 — One-line installer and menu integration
+
+The README installs with `curl … | sh`. `setup.sh` runs from a `main`
+function called inside braces on its last line, so a truncated download
+defines nothing and runs nothing. Before downloading, it requires glibc at the floor in
+`glibc_floor`; `release.sh` fails if the binary needs a newer one. When the
+new binary cannot start because libraries are missing, a run from a terminal
+on Debian, Ubuntu, Fedora, Arch or openSUSE offers to run its package manager
+and retries; a non-root user also needs `sudo`. No `--update` run offers it,
+whether the app or a terminal starts it. Those runs, runs without a terminal
+or `sudo`, and too-old libraries get the message that names the GTK and
+libadwaita floors and the package command. The installer names a
+command only when that package manager is installed, so systems without it,
+such as Fedora Silverblue without `dnf`, and unknown distributions get the
+floors alone.
+A rerun reports "up to date" only after the active binary starts.
+
+Icons and metainfo are links into the active release. The desktop entry is
+a regular file staged before `current` switches and renamed into place after
+it, so a folder that cannot take it stops the run before the switch. Menus that watch
+`applications/` skip a link created before its target exists and see no
+event when only a link's target changes. Its `Exec` stays on the stable
+launcher. For the default prefix, desktop integration goes to
+`$XDG_DATA_HOME`, matching where the app integrates AppImages. After
+integration changes, the installer and the app touch the user's `hicolor`
+folder so GTK rescans icons. Oxilift sets its program name to the app ID, so
+the X11 window class matches `StartupWMClass`.
+
+The release archive carries Oxilift's license and, under
+`share/licenses/oxilift/crates/`, the license files of every linked crate.
+`build-aux/third-party-licenses.py` collects them, nested ones included. For a
+crate that ships none it uses the upstream copy in `build-aux/licenses/<crate>/`,
+and it fails only when neither exists.

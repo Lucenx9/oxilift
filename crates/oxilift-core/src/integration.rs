@@ -136,6 +136,10 @@ pub fn refresh_caches(paths: &Paths) {
         run_quietly("update-desktop-database", &[apps.as_os_str()]);
     }
     let hicolor = paths.hicolor_dir();
+    // GTK rescans a theme's icons only when the theme folder itself changes.
+    if let Ok(dir) = std::fs::File::open(&hicolor) {
+        let _ = dir.set_modified(std::time::SystemTime::now());
+    }
     if hicolor.join("index.theme").exists() {
         run_quietly(
             "gtk-update-icon-cache",
@@ -339,6 +343,21 @@ mod tests {
     use super::*;
     use crate::library::LaunchOptions;
     use exec::quote_arg;
+
+    #[test]
+    fn cache_refresh_marks_the_icon_theme_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let hicolor = paths.hicolor_dir();
+        std::fs::create_dir_all(&hicolor).unwrap();
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::open(&hicolor)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+        refresh_caches(&paths);
+        assert!(hicolor.metadata().unwrap().modified().unwrap() > past);
+    }
 
     #[test]
     fn exec_rewrite_preserves_env_assignments_and_then_overrides_them() {

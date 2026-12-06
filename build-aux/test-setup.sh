@@ -76,6 +76,26 @@ release 0.1.0
 [ "$("$prefix/bin/oxilift" --version)" = "Oxilift 0.1.0" ] || fail "bin link"
 grep -qx "Exec=$prefix/bin/oxilift %F" "$prefix/share/applications/io.github.lucenx9.Oxilift.desktop" || fail "desktop entry"
 [ -f "$prefix/share/icons/hicolor/scalable/apps/io.github.lucenx9.Oxilift.svg" ] || fail "icon"
+[ ! -L "$prefix/share/applications/io.github.lucenx9.Oxilift.desktop" ] || fail "desktop entry is a link menus may not refresh"
+
+echo "a truncated piped download runs nothing"
+cut=$(grep -n 'rm -rf -- "\$root"/\.tmp' "$setup" | cut -d: -f1)
+head -n "$cut" "$setup" | sed '$ s|/\.tmp\.\*$||' | sh -s -- --prefix "$prefix" 2>/dev/null || true
+[ "$(active)" = releases/0.1.0 ] && [ -x "$root/releases/0.1.0/bin/oxilift" ] || fail "ran a truncated script"
+# Cut right after the call's name: dash would run main without its arguments.
+sed '$ s|main .*|main|' "$setup" | HOME=$work/home sh -s -- --prefix "$work/cut" 2>/dev/null || true
+[ ! -e "$work/cut" ] && [ ! -e "$work/home" ] || fail "ran main from a truncated call"
+sh -s -- --prefix "$prefix" <"$setup" 2>/dev/null || fail "piped install"
+
+echo "an old glibc is refused before downloading"
+mkdir "$work/oldglibc"
+printf '#!/bin/sh\necho "glibc 2.35"\n' >"$work/oldglibc/getconf"
+chmod +x "$work/oldglibc/getconf"
+if PATH="$work/oldglibc:$PATH" "$setup" --prefix "$work/old" 2>"$work/stderr"; then fail "installed on glibc 2.35"; fi
+grep -q 'glibc 2.39 or newer.*has 2.35' "$work/stderr" && [ ! -e "$work/old" ] || fail "old glibc: $(cat "$work/stderr")"
+printf '#!/bin/sh\necho "glibc 99broken"\n' >"$work/oldglibc/getconf"
+if PATH="$work/oldglibc:$PATH" "$setup" --prefix "$work/old" 2>"$work/stderr"; then fail "installed without glibc"; fi
+grep -q 'based on glibc' "$work/stderr" && [ ! -e "$work/old" ] || fail "no glibc: $(cat "$work/stderr")"
 
 echo "repairs a missing launcher"
 rm "$prefix/bin/oxilift"
@@ -172,6 +192,16 @@ release 0.4.0 9.9.9
 if update >/dev/null; then fail "accepted a broken binary"; fi
 [ "$(active)" = releases/0.2.0 ] && ! [ -e "$root/releases/0.4.0" ] || fail "broken release activated"
 
+echo "a binary that cannot start names its runtime requirements"
+release 0.4.0
+name=oxilift-0.4.0-x86_64
+printf '#!/bin/sh\nexit 127\n' >"$work/build/$name/bin/oxilift"
+tar -C "$work/build" -czf "$server/v0.4.0/$name.tar.gz" "$name"
+publish 0.4.0
+if update >/dev/null; then fail "accepted a binary that cannot start"; fi
+grep -q 'GTK 4.14 and libadwaita 1.5' "$work/stderr" || fail "no runtime requirements in: $(cat "$work/stderr")"
+[ "$(active)" = releases/0.2.0 ] && [ ! -e "$root/releases/0.4.0" ] || fail "unstartable release activated"
+
 echo "an incomplete archive keeps the active release"
 release 0.4.0
 name=oxilift-0.4.0-x86_64
@@ -220,6 +250,24 @@ rmdir "$icon"
 rm "$icon"
 [ -z "$(update)" ] && [ -f "$icon" ] || fail "did not repair the active release's icon"
 
+echo "a directory in place of the desktop entry stops an update before it switches"
+entry=$prefix/share/applications/io.github.lucenx9.Oxilift.desktop
+rm "$entry" && mkdir "$entry"
+release 0.8.1
+if update >/dev/null; then fail "accepted a directory as the desktop entry"; fi
+[ "$(active)" = releases/0.8.0 ] || fail "switched with a directory as the desktop entry"
+[ -z "$(find "$prefix/share/applications" -name '.oxilift-entry.*')" ] || fail "left a staged desktop entry"
+rmdir "$entry"
+[ "$(update)" = 0.8.1 ] && [ -f "$entry" ] || fail "could not retry after the desktop entry was fixed"
+
+echo "an active binary that cannot start is not reported as up to date"
+binary=$root/releases/0.8.1/bin/oxilift
+cp "$binary" "$work/binary"
+printf '#!/bin/sh\nexit 127\n' >"$binary"
+if "$setup" --prefix "$prefix" 2>"$work/stderr"; then fail "reported a broken binary as up to date"; fi
+grep -q 'Oxilift 0.8.1 could not start' "$work/stderr" || fail "broken binary: $(cat "$work/stderr")"
+cp "$work/binary" "$binary"
+
 echo "foreign installation is left alone"
 other=$work/other
 mkdir -p "$other/bin"
@@ -227,5 +275,17 @@ echo original >"$other/bin/oxilift"
 if "$setup" --prefix "$other" 2>/dev/null; then fail "took over a foreign install"; fi
 [ "$(cat "$other/bin/oxilift")" = original ] && ! [ -e "$other/lib" ] || fail "touched a foreign install"
 if "$setup" --update "$work/none" 2>/dev/null; then fail "updated a missing install"; fi
+
+echo "honors XDG_DATA_HOME for the default prefix"
+home=$work/home
+data=$work/data
+HOME=$home XDG_DATA_HOME=$data "$setup" 2>/dev/null
+release 0.9.0
+rm -f "$home/.local/lib/oxilift/.last-check"
+[ "$(HOME=$home XDG_DATA_HOME=$data "$home/.local/lib/oxilift/current/libexec/oxilift/setup.sh" --update "$home/.local")" = 0.9.0 ] ||
+    fail "update with XDG_DATA_HOME"
+grep -qx "Exec=$home/.local/bin/oxilift %F" "$data/applications/io.github.lucenx9.Oxilift.desktop" || fail "desktop entry in XDG_DATA_HOME"
+[ "$(cat "$data/metainfo/io.github.lucenx9.Oxilift.metainfo.xml")" = 0.9.0 ] || fail "metainfo in XDG_DATA_HOME"
+[ ! -e "$home/.local/share" ] || fail "integrated outside XDG_DATA_HOME"
 
 echo "setup.sh tests passed"

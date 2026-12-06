@@ -18,6 +18,13 @@ rm -f dist/oxilift-*-x86_64.tar.gz dist/oxilift-x86_64.sha256 dist/setup.sh
 build-aux/install.sh "$bundle" --appdir
 rm -f "$bundle/share/applications/mimeinfo.cache"
 install -Dm755 setup.sh "$bundle/libexec/oxilift/setup.sh"
+install -Dm644 LICENSE "$bundle/share/licenses/oxilift/LICENSE"
+build-aux/third-party-licenses.py "$bundle/share/licenses/oxilift/crates"
+need=$(objdump -T "$bundle/bin/oxilift" | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -Vu | tail -n 1)
+[ -n "$need" ] || { echo "could not read the glibc versions the binary needs; is objdump installed?" >&2; exit 1; }
+floor=$(sed -n 's/^ *glibc_floor=\([0-9.]*\).*/\1/p' setup.sh)
+[ "$(printf '%s\n%s\n' "$need" "$floor" | sort -V | tail -n 1)" = "$floor" ] ||
+    { echo "the binary needs glibc $need; raise glibc_floor in setup.sh" >&2; exit 1; }
 reported=$("$bundle/bin/oxilift" --version)
 [ "$reported" = "Oxilift $version" ] || { echo "unexpected --version: $reported" >&2; exit 1; }
 
