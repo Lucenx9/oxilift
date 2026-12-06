@@ -538,7 +538,7 @@ mod tests {
     use super::*;
     use crate::backend::SourceKind;
 
-    #[test]
+    #[gtk::test]
     #[ignore = "requires a GTK display"]
     fn library_column_labels_fit_with_large_text() {
         assert!(adw::init().is_ok());

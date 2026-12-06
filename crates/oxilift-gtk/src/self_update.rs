@@ -173,23 +173,68 @@ fn notes_preview(body: &str) -> String {
         .char_indices()
         .nth(8_000)
         .map_or(body.len(), |(offset, _)| offset);
+    let mut in_comment = false;
     body[..end]
         .lines()
         .map(str::trim)
-        .filter(|line| !line.starts_with('<'))
+        .filter_map(|line| release_comment_tail(line, &mut in_comment))
         .filter(|line| !line.starts_with("**Full Changelog**:"))
-        .map(|line| {
-            let line = line.trim_start_matches('#').trim_start();
-            let line = line.replace("**", "");
-            match line.strip_prefix("* ").or_else(|| line.strip_prefix("- ")) {
-                Some(item) => format!("• {item}"),
-                None => line,
-            }
+        .filter(|line| {
+            !line.starts_with('<') || line.starts_with("<https://") || line.starts_with("<http://")
         })
+        .map(preview_line)
         .collect::<Vec<_>>()
         .join("\n")
         .trim()
         .to_owned()
+}
+
+// Release metadata uses standalone HTML comments. A PR title can quote
+// the same delimiter as literal text in the middle of a bullet.
+fn release_comment_tail<'a>(mut line: &'a str, in_comment: &mut bool) -> Option<&'a str> {
+    loop {
+        let comment = if *in_comment {
+            line
+        } else if let Some(comment) = line.strip_prefix("<!--") {
+            comment
+        } else {
+            return Some(line);
+        };
+        let Some((_, tail)) = comment.split_once("-->") else {
+            *in_comment = true;
+            return None;
+        };
+        *in_comment = false;
+        line = tail.trim_start();
+        if line.is_empty() {
+            return None;
+        }
+    }
+}
+
+fn preview_line(line: &str) -> String {
+    let line = line
+        .split_once(char::is_whitespace)
+        .filter(|(marker, _)| marker.len() <= 6 && marker.bytes().all(|c| c == b'#'))
+        .map_or(line, |(_, title)| title.trim_start());
+    let line = line.replace("**", "");
+    let line = compact_pr_reference(line);
+    match line.strip_prefix("* ").or_else(|| line.strip_prefix("- ")) {
+        Some(item) => format!("• {item}"),
+        None => line,
+    }
+}
+
+fn compact_pr_reference(line: String) -> String {
+    let Some((text, number)) = line.rsplit_once(" in https://github.com/Lucenx9/oxilift/pull/")
+    else {
+        return line;
+    };
+    if !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit()) {
+        format!("{text} in #{number}")
+    } else {
+        line
+    }
 }
 
 async fn wait_for_update(installation: Installation, backend: Weak<Backend>) -> Option<String> {
@@ -258,6 +303,23 @@ mod tests {
         assert!(!installed.recently_checked(3600));
         assert!(installed.recently_checked(86_400));
         assert!(installed.recently_checked(7 * 86_400));
+    }
+
+    #[test]
+    fn notes_preview_keeps_references_and_hides_release_comments() {
+        let body = "<!-- Generated --> <!--\nRelease checklist\n-->\n#42 fixed\n<https://example.test>\n* Support the literal `<!--` marker";
+        assert_eq!(
+            notes_preview(body),
+            "#42 fixed\n<https://example.test>\n• Support the literal `<!--` marker"
+        );
+    }
+
+    #[test]
+    fn notes_preview_shortens_generated_pull_request_references() {
+        let body = "* Faster imports by @dev in https://github.com/Lucenx9/oxilift/pull/42";
+        assert_eq!(notes_preview(body), "• Faster imports by @dev in #42");
+        let external = "See https://github.com/example/project/pull/42";
+        assert_eq!(notes_preview(external), external);
     }
 
     #[test]
