@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 
+mod footer;
 mod locations;
+mod release_notes;
 
 use crate::backend::{Snapshot, SourceKind};
 use crate::i18n::{fill, gettext, n_, plural};
@@ -52,7 +54,7 @@ const NAV: [(Page, &str, &str); 3] = [
 ];
 
 impl Sidebar {
-    pub fn new(on_action: Rc<dyn Fn(SidebarAction)>) -> Rc<Self> {
+    pub fn new(on_action: Rc<dyn Fn(SidebarAction)>, app: &adw::Application) -> Rc<Self> {
         let root = vbox(0);
         root.add_css_class("ox-sidebar");
         root.set_size_request(216, -1);
@@ -82,10 +84,10 @@ impl Sidebar {
         middle.append(&steps.0);
         let queue = QueueCard::new();
         middle.append(&queue.root);
-        let (footer, storage_label, storage_bar) = build_footer(&on_action);
+        let (footer, storage_label, storage_bar) = footer::build(&on_action, app);
         root.append(&footer);
 
-        let (rail, rail_buttons, rail_dot) = build_rail(on_action);
+        let (rail, rail_buttons, rail_dot) = build_rail(on_action, app);
         Rc::new(Self {
             root,
             rail,
@@ -320,6 +322,7 @@ fn nav_row(icon: &str, text: &str, trailing: Option<&gtk::Label>) -> gtk::ListBo
 
 fn build_rail(
     on_action: Rc<dyn Fn(SidebarAction)>,
+    app: &adw::Application,
 ) -> (gtk::Box, Vec<(Page, gtk::Button)>, gtk::Box) {
     let rail = vbox(4);
     rail.add_css_class("ox-rail");
@@ -329,6 +332,10 @@ fn build_rail(
     mark.set_pixel_size(22);
     mark.set_margin_bottom(8);
     rail.append(&mark);
+    let footer = vbox(4);
+    footer.set_vexpand(true);
+    footer.set_valign(gtk::Align::End);
+    footer.append(&footer::restart_button(app));
     let mut buttons = Vec::new();
     let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     for (page, icon, text) in
@@ -353,14 +360,13 @@ fn build_rail(
             overlay.set_halign(gtk::Align::Center);
             rail.append(&overlay);
         } else if page == Page::Settings {
-            b.set_vexpand(true);
-            b.set_valign(gtk::Align::End);
-            rail.append(&b);
+            footer.append(&b);
         } else {
             rail.append(&b);
         }
         buttons.push((page, b));
     }
+    rail.append(&footer);
     (rail, buttons, dot)
 }
 
@@ -530,63 +536,6 @@ fn build_steps() -> (gtk::Box, Vec<gtk::Box>) {
         })
         .collect();
     (list, rows)
-}
-
-/// Storage meter and the Settings row, pinned to the bottom.
-fn build_footer(on_action: &OnAction) -> (gtk::Box, gtk::Label, (gtk::Box, gtk::Box)) {
-    let footer = vbox(10);
-    footer.add_css_class("ox-sidebar-footer");
-    footer.set_valign(gtk::Align::End);
-    let storage_row = hbox(8);
-    let storage_title = widgets::ellipsized(&gettext("Storage"), &["ox-label", "ox-muted"]);
-    storage_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    storage_title.set_hexpand(true);
-    let storage_label = label("", &["ox-mono-small", "ox-muted"]);
-    storage_row.append(&storage_title);
-    storage_row.append(&storage_label);
-    let (trough, storage_bar) = storage_meter();
-    for w in [&storage_row, &trough] {
-        w.set_margin_start(16);
-        w.set_margin_end(16);
-        footer.append(w);
-    }
-
-    let settings = gtk::ListBox::new();
-    settings.add_css_class("ox-nav");
-    settings.set_selection_mode(gtk::SelectionMode::None);
-    // The footer has no side padding: a negative margin here made GTK warn.
-    settings.set_margin_start(8);
-    settings.set_margin_end(8);
-    settings.append(&nav_row(
-        "emblem-system-symbolic",
-        &gettext("Settings"),
-        None,
-    ));
-    let act = on_action.clone();
-    settings.connect_row_activated(move |l, _| {
-        l.unselect_all();
-        act(SidebarAction::Navigate(Page::Settings));
-    });
-    footer.append(&settings);
-    (footer, storage_label, storage_bar)
-}
-
-/// Two-segment meter: current versions (copper) and kept versions (grey).
-fn storage_meter() -> (gtk::Box, (gtk::Box, gtk::Box)) {
-    let trough = hbox(0);
-    trough.add_css_class("ox-storage");
-    trough.set_overflow(gtk::Overflow::Hidden);
-    let current = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    current.add_css_class("current");
-    let kept = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    kept.add_css_class("kept");
-    trough.append(&current);
-    trough.append(&kept);
-    trough.set_accessible_role(gtk::AccessibleRole::Meter);
-    trough.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Disk space used by AppImages",
-    ))]);
-    (trough, (current, kept))
 }
 
 fn source_row(kind: SourceKind) -> gtk::Box {

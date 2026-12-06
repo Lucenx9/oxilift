@@ -1107,6 +1107,23 @@ msgstr ""
 msgid "Skip on metered connections"
 msgstr ""
 
+#: crates/oxilift-gtk/src/settings_page/sections.rs:174
+msgid "Update Oxilift automatically"
+msgstr ""
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:175
+msgid "Uses the check interval above. Updates take effect on the next launch."
+msgstr ""
+
+#: crates/oxilift-gtk/src/sidebar/footer.rs:57
+#: crates/oxilift-gtk/src/sidebar/release_notes.rs:38
+msgid "Restart to update"
+msgstr ""
+
+#: crates/oxilift-gtk/src/sidebar/release_notes.rs:60
+msgid "Oxilift {} is ready"
+msgstr ""
+
 #: crates/oxilift-gtk/src/settings_page/sections.rs:168
 msgid "Ask every time"
 msgstr ""

@@ -7,6 +7,35 @@ use super::*;
 
 const RELEASES: &str = "/repos/someone/demo/releases";
 
+#[tokio::test]
+async fn release_notes_use_the_requested_tag() {
+    let server = Server::start().await;
+    server.json(
+        &format!("{RELEASES}/tags/v2.0.0"),
+        json!({"tag_name": "v2.0.0", "assets": [], "body": "* A new feature"}),
+    );
+    server.json(
+        &format!("{RELEASES}/tags/v2.1.0"),
+        json!({"tag_name": "v2.1.0", "assets": [], "body": null}),
+    );
+    let client = server.client();
+    assert_eq!(
+        client
+            .release_notes("someone", "demo", "v2.0.0".into())
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("* A new feature"),
+    );
+    assert_eq!(
+        client
+            .release_notes("someone", "demo", "v2.1.0".into())
+            .await
+            .unwrap(),
+        None
+    );
+}
+
 #[test]
 fn source_round_trips() {
     for s in [

@@ -51,6 +51,14 @@ box + .ox-source-unknown { border-top: 1px solid @ox_border; padding-top: 6px; }
 .ox-rail { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; padding: 12px 0; }
 .ox-rail button.flat.ox-icon { min-width: 36px; min-height: 36px; border-radius: 7px; }
 .ox-rail button.flat.ox-icon.active { background: @ox_accent_subtle; color: @ox_accent_text; }
+button.flat.ox-icon.ox-restart {
+  border: 2px solid transparent; border-radius: 9px;
+  background-color: @ox_accent_subtle; background-clip: padding-box;
+  color: @ox_accent_text; box-shadow: none;
+}
+button.flat.ox-icon.ox-restart:hover { background-color: alpha(@ox_accent, 0.22); color: @ox_accent_text; }
+button.flat.ox-icon.ox-restart:active { background-color: alpha(@ox_accent, 0.32); }
+button.flat.ox-icon.ox-restart:focus-visible { outline: 2px solid @ox_accent_text; outline-offset: -4px; }
 
 /* ---- Controls ---- */
 button { min-height: 30px; border-radius: 7px; }

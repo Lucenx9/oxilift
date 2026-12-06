@@ -105,7 +105,7 @@ impl Ui {
     ) -> Rc<Self> {
         Rc::new_cyclic(|weak: &std::rc::Weak<Ui>| {
             let library = LibraryPage::new(forward(weak, |ui, a| ui.on_library(a)));
-            let sidebar = Sidebar::new(forward(weak, |ui, a| ui.on_sidebar(a)));
+            let sidebar = Sidebar::new(forward(weak, |ui, a| ui.on_sidebar(a)), app);
             let details =
                 DetailsPage::new(backend.clone(), forward(weak, |ui, a| ui.on_details(a)));
             let import = ImportPage::new(backend.clone(), forward(weak, |ui, a| ui.on_import(a)));

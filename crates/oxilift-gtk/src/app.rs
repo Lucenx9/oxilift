@@ -1,10 +1,13 @@
 //! `AdwApplication`: startup, window, opening `.AppImage` files, shortcuts.
 
+use std::cell::Cell;
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use oxilift_core::paths::Paths;
 
 use crate::backend::Backend;
 use crate::i18n::gettext;
@@ -12,12 +15,15 @@ use crate::theme::Styler;
 use crate::update_center::UpdateCenter;
 use crate::window::Ui;
 
+type RestartTarget = Rc<Cell<Option<PathBuf>>>;
+
 pub fn run() -> glib::ExitCode {
     let app = adw::Application::builder()
         .application_id(crate::APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
     let ui: Rc<std::cell::RefCell<Option<Rc<Ui>>>> = Rc::default();
+    let restart = RestartTarget::default();
 
     app.connect_startup(|app| {
         set_accels(app);
@@ -31,17 +37,19 @@ pub fn run() -> glib::ExitCode {
     });
     {
         let ui = ui.clone();
+        let restart = restart.clone();
         app.connect_activate(move |app| {
-            if let Some(w) = window(app, &ui) {
+            if let Some(w) = window(app, &ui, &restart) {
                 w.present();
             }
         });
     }
     {
         let ui = ui.clone();
+        let restart = restart.clone();
         app.connect_open(move |app, files, _| {
             let paths: Vec<PathBuf> = files.iter().filter_map(|f| f.path()).collect();
-            if let Some(w) = window(app, &ui) {
+            if let Some(w) = window(app, &ui, &restart) {
                 w.present();
                 w.open(paths);
             }
@@ -57,14 +65,41 @@ pub fn run() -> glib::ExitCode {
         if let Some(display) = gtk::gdk::Display::default() {
             display.sync();
         }
-        if let Some(ui) = ui.borrow().as_ref() {
+        if let Some(ui) = ui.borrow_mut().take() {
             ui.flush_on_exit();
         }
     });
-    app.run()
+    finish(app.run(), restart.take())
 }
 
-fn window(app: &adw::Application, slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>) -> Option<Rc<Ui>> {
+fn finish(status: glib::ExitCode, launcher: Option<PathBuf>) -> glib::ExitCode {
+    let Some(launcher) = launcher else {
+        return status;
+    };
+    // In-flight workers can retain the writer lock until this process exits.
+    let lock = Paths::from_env().library_lock_file();
+    let command = [
+        OsStr::new("/bin/sh"),
+        OsStr::new("-c"),
+        OsStr::new("flock --exclusive --timeout 30 -- \"$1\" true && exec \"$2\""),
+        OsStr::new("oxilift-restart"),
+        lock.as_os_str(),
+        launcher.as_os_str(),
+    ];
+    match gio::Subprocess::newv(&command, gio::SubprocessFlags::NONE) {
+        Ok(_) => status,
+        Err(error) => {
+            tracing::error!(path = %launcher.display(), %error, "could not restart Oxilift");
+            glib::ExitCode::FAILURE
+        }
+    }
+}
+
+fn window(
+    app: &adw::Application,
+    slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>,
+    restart: &RestartTarget,
+) -> Option<Rc<Ui>> {
     if let Some(ui) = slot.borrow().as_ref() {
         return Some(ui.clone());
     }
@@ -104,9 +139,37 @@ fn window(app: &adw::Application, slot: &Rc<std::cell::RefCell<Option<Rc<Ui>>>>)
         styler.apply(cfg.appearance.theme, cfg.appearance.accent);
         crate::logging::set_level(&cfg.advanced.log_level);
     }
+    install_restart_action(app, &backend, restart);
     let ui = Ui::new(app, backend, styler, center);
     *slot.borrow_mut() = Some(ui.clone());
     Some(ui)
+}
+
+fn install_restart_action(app: &adw::Application, backend: &Rc<Backend>, next: &RestartTarget) {
+    let action = gio::SimpleAction::new_stateful(
+        crate::self_update::RESTART_ACTION,
+        None,
+        &("", "").to_variant(),
+    );
+    action.set_enabled(false);
+    app.add_action(&action);
+    crate::self_update::schedule(backend, {
+        let backend = Rc::downgrade(backend);
+        let app = app.downgrade();
+        let next = next.clone();
+        move |launcher, version| {
+            action.connect_activate(move |_, _| {
+                if let Some(app) = app.upgrade() {
+                    next.set(Some(launcher.clone()));
+                    app.quit();
+                }
+            });
+            if let Some(backend) = backend.upgrade() {
+                crate::self_update::load_notes(action.clone(), version, &backend);
+                action.set_enabled(true);
+            }
+        }
+    });
 }
 
 fn set_accels(app: &adw::Application) {

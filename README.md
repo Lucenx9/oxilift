@@ -55,6 +55,25 @@ The `.dc.html` files in `design/canvas` are the mockup sources from the Claude d
 
 ## Installing
 
+### From a binary release
+
+Once the first stable release is published, download `setup.sh` from
+[GitHub Releases](https://github.com/Lucenx9/oxilift/releases) and run it with
+`sh setup.sh`. It installs the verified native archive into `~/.local` without
+sudo or a Rust toolchain. The initial target is Ubuntu 24.04 on x86_64, with
+GTK 4.14 and libadwaita 1.5 or newer.
+
+While Oxilift is open, it checks for newer stable releases at the interval in
+**Settings → Updates** and respects the metered connection setting. It verifies
+the archive and switches to the complete new installation for the next launch.
+When it is ready, hover over or Tab to **Restart to update** next to Settings
+to read the release notes. Use the arrow keys to scroll. Activate the button
+to reopen Oxilift immediately. You can turn off
+automatic updates under **Update Oxilift automatically**. These controls are
+available for installations created by `setup.sh`.
+
+### From source
+
 From source, into `~/.local` (binary, desktop entry, metainfo, icons, translations):
 
 ```sh

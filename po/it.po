@@ -1134,6 +1134,23 @@ msgstr "Scarica solo i blocchi modificati"
 msgid "Skip on metered connections"
 msgstr "Salta sulle connessioni a consumo"
 
+#: crates/oxilift-gtk/src/settings_page/sections.rs:174
+msgid "Update Oxilift automatically"
+msgstr "Aggiorna Oxilift automaticamente"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:175
+msgid "Uses the check interval above. Updates take effect on the next launch."
+msgstr "Usa la frequenza dei controlli indicata sopra. Gli aggiornamenti saranno attivi al prossimo avvio."
+
+#: crates/oxilift-gtk/src/sidebar/footer.rs:57
+#: crates/oxilift-gtk/src/sidebar/release_notes.rs:38
+msgid "Restart to update"
+msgstr "Riavvia per aggiornare"
+
+#: crates/oxilift-gtk/src/sidebar/release_notes.rs:60
+msgid "Oxilift {} is ready"
+msgstr "Oxilift {} è pronto"
+
 #: crates/oxilift-gtk/src/settings_page/sections.rs:168
 msgid "Ask every time"
 msgstr "Chiedi ogni volta"

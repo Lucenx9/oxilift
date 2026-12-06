@@ -9,6 +9,7 @@ mod import_page;
 mod library_page;
 mod logging;
 mod remove_dialog;
+mod self_update;
 mod settings_page;
 mod shortcuts;
 mod sidebar;
@@ -31,10 +32,15 @@ pub fn paths_display(path: &std::path::Path) -> String {
 
 fn main() -> gtk::glib::ExitCode {
     let args: Vec<_> = std::env::args_os().collect();
-    if let [_, flag, executable] = args.as_slice() {
-        if flag == "--desktop-entry-for" {
+    match args.as_slice() {
+        [_, flag] if flag == "--version" => {
+            println!("Oxilift {}", env!("CARGO_PKG_VERSION"));
+            return gtk::glib::ExitCode::SUCCESS;
+        }
+        [_, flag, executable] if flag == "--desktop-entry-for" => {
             return print_desktop_entry(std::path::Path::new(executable));
         }
+        _ => (),
     }
     // SAFETY: this runs on the only thread, before logging, GTK or Tokio starts.
     unsafe { gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "") };

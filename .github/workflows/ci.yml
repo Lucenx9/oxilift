@@ -39,6 +39,8 @@ jobs:
         run: |
           build-aux/dwarfs-readers.sh "$RUNNER_TEMP/oxilift-readers"
           OXILIFT_DWARFS_TOOLS="$RUNNER_TEMP/oxilift-readers" cargo test --workspace --locked
+      - name: Test setup.sh
+        run: build-aux/test-setup.sh
       - name: Validate AppStream metadata
         run: appstreamcli validate --no-net crates/oxilift-gtk/data/io.github.lucenx9.Oxilift.metainfo.xml
       - name: Build and smoke-test the native installation

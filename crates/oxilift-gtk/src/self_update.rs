@@ -1,0 +1,275 @@
+//! Background updates for native installations created by setup.sh.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
+
+use anyhow::{ensure, Result};
+use gtk::{gio, glib, prelude::*};
+use oxilift_core::config::Updates;
+use oxilift_core::updates::Client;
+
+use crate::backend::{blocking, runtime, Backend};
+
+pub const RESTART_ACTION: &str = "restart-for-update";
+const TEMPORARY_FAILURE: i32 = 75;
+const RETRY_SECONDS: u64 = 15 * 60;
+
+enum Check {
+    UpToDate,
+    Retry,
+    Ready(String),
+}
+
+#[derive(Clone)]
+struct Installation {
+    prefix: PathBuf,
+    store: PathBuf,
+    helper: PathBuf,
+}
+
+impl Installation {
+    fn detect() -> Option<Self> {
+        let executable = std::env::current_exe().ok()?;
+        let release = executable.parent()?.parent()?;
+        let store = release.parent()?.parent()?;
+        let prefix = store.parent()?.parent()?;
+        let helper = release.join("libexec/oxilift/setup.sh");
+        let expected = prefix
+            .join("lib/oxilift/releases")
+            .join(env!("CARGO_PKG_VERSION"))
+            .join("bin/oxilift");
+        if executable != expected || !helper.is_file() {
+            return None;
+        }
+        let active = store.join("current").canonicalize().ok()?;
+        let launcher = prefix.join("bin/oxilift").canonicalize().ok()?;
+        (active.starts_with(store.join("releases")) && launcher == active.join("bin/oxilift")).then(
+            || Self {
+                prefix: prefix.to_owned(),
+                store: store.to_owned(),
+                helper,
+            },
+        )
+    }
+
+    fn pending_version(&self) -> Option<String> {
+        let current = self.store.join("current").read_link().ok()?;
+        let version = current.strip_prefix("releases").ok()?.to_str()?;
+        (current.components().count() == 2
+            && version != env!("CARGO_PKG_VERSION")
+            && self.prefix.join("bin/oxilift").is_file())
+        .then(|| version.to_owned())
+    }
+
+    fn recently_checked(&self, interval: u64) -> bool {
+        self.store
+            .join(".last-check")
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|date| date.elapsed().ok())
+            .is_some_and(|elapsed| elapsed.as_secs() < interval)
+    }
+
+    fn run(&self) -> Result<Check> {
+        let output = Command::new(&self.helper)
+            .arg("--update")
+            .arg(&self.prefix)
+            .output()?;
+        if output.status.code() == Some(TEMPORARY_FAILURE) {
+            return Ok(Check::Retry);
+        }
+        ensure!(
+            output.status.success(),
+            "{}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        let version = String::from_utf8(output.stdout)?;
+        let version = version.trim();
+        if version.is_empty() {
+            Ok(Check::UpToDate)
+        } else {
+            Ok(Check::Ready(version.to_owned()))
+        }
+    }
+
+    async fn check(self) -> Check {
+        match blocking(move || self.run()).await.and_then(|result| result) {
+            Ok(result) => result,
+            Err(error) => {
+                tracing::warn!(%error, "Oxilift update check failed");
+                Check::Retry
+            }
+        }
+    }
+
+    async fn poll(&self, due: bool) -> Option<Check> {
+        if let Some(version) = self.pending_version() {
+            return Some(Check::Ready(version));
+        }
+        if due {
+            Some(self.clone().check().await)
+        } else {
+            None
+        }
+    }
+}
+
+pub fn available() -> bool {
+    Installation::detect().is_some()
+}
+
+pub fn schedule(backend: &Rc<Backend>, ready: impl FnOnce(PathBuf, String) + 'static) {
+    let Some(installation) = Installation::detect() else {
+        return;
+    };
+    let launcher = installation.prefix.join("bin/oxilift");
+    let weak = Rc::downgrade(backend);
+    glib::spawn_future_local(async move {
+        let Some(version) = wait_for_update(installation, weak).await else {
+            return;
+        };
+        tracing::info!(%version, "Oxilift update ready for next launch");
+        ready(launcher, version);
+    });
+}
+
+pub fn load_notes(action: gio::SimpleAction, version: String, backend: &Rc<Backend>) {
+    action.set_state(&(version.as_str(), "").to_variant());
+    let backend = Rc::downgrade(backend);
+    glib::spawn_future_local(async move {
+        let network = gio::NetworkMonitor::default();
+        while let Some(backend) = backend.upgrade() {
+            let skip_metered = backend.config.borrow().updates.skip_metered;
+            drop(backend);
+            if !network_allowed(&network, skip_metered) {
+                glib::timeout_future_seconds(60).await;
+                continue;
+            }
+
+            // The release is public. A saved token can expire independently of the update.
+            let tag = format!("v{version}");
+            let fetch = runtime().spawn(async move {
+                Client::new(None)?
+                    .release_notes("Lucenx9", "oxilift", tag)
+                    .await
+            });
+            let Ok(Ok(notes)) = fetch.await else {
+                glib::timeout_future(Duration::from_secs(RETRY_SECONDS)).await;
+                continue;
+            };
+            let preview = notes.as_deref().map(notes_preview).unwrap_or_default();
+            action.set_state(&(version, preview).to_variant());
+            return;
+        }
+    });
+}
+
+fn notes_preview(body: &str) -> String {
+    let end = body
+        .char_indices()
+        .nth(8_000)
+        .map_or(body.len(), |(offset, _)| offset);
+    body[..end]
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('<'))
+        .filter(|line| !line.starts_with("**Full Changelog**:"))
+        .map(|line| {
+            let line = line.trim_start_matches('#').trim_start();
+            let line = line.replace("**", "");
+            match line.strip_prefix("* ").or_else(|| line.strip_prefix("- ")) {
+                Some(item) => format!("• {item}"),
+                None => line,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
+}
+
+async fn wait_for_update(installation: Installation, backend: Weak<Backend>) -> Option<String> {
+    let mut last_attempt = None;
+    let network = gio::NetworkMonitor::default();
+    glib::timeout_future_seconds(5).await;
+    while let Some(backend) = backend.upgrade() {
+        let due = is_due(
+            &backend.config.borrow().updates,
+            &network,
+            last_attempt,
+            &installation,
+        );
+        drop(backend);
+        match installation.poll(due).await {
+            Some(Check::Ready(version)) => return Some(version),
+            Some(result) => last_attempt = Some((Instant::now(), matches!(result, Check::Retry))),
+            None => (),
+        }
+        glib::timeout_future_seconds(60).await;
+    }
+    None
+}
+
+fn is_due(
+    settings: &Updates,
+    network: &gio::NetworkMonitor,
+    last: Option<(Instant, bool)>,
+    installation: &Installation,
+) -> bool {
+    settings.auto_update_oxilift
+        && network_allowed(network, settings.skip_metered)
+        && settings.check.seconds().is_some_and(|seconds| {
+            !installation.recently_checked(seconds)
+                && last.is_none_or(|(last, retry)| {
+                    let interval = if retry { RETRY_SECONDS } else { seconds };
+                    last.elapsed().as_secs() >= interval
+                })
+        })
+}
+
+fn network_allowed(network: &gio::NetworkMonitor, skip_metered: bool) -> bool {
+    network.is_network_available() && !(skip_metered && network.is_network_metered())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{File, FileTimes};
+    use std::time::SystemTime;
+
+    use super::*;
+
+    #[test]
+    fn check_history_survives_launches_and_respects_the_interval() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = directory.path().to_owned();
+        let stamp = File::create(store.join(".last-check")).unwrap();
+        stamp
+            .set_times(FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(7200)))
+            .unwrap();
+        let installed = Installation {
+            prefix: store.clone(),
+            store,
+            helper: PathBuf::new(),
+        };
+        assert!(!installed.recently_checked(3600));
+        assert!(installed.recently_checked(86_400));
+        assert!(installed.recently_checked(7 * 86_400));
+    }
+
+    #[test]
+    fn notes_preview_uses_plain_text_and_bullets() {
+        let notes = "<!-- comment -->\n\n## Changes\n\n* **Faster** imports\n- Keep <names>\n\n**Full Changelog**: https://example.test/compare";
+        assert_eq!(
+            notes_preview(notes),
+            "Changes\n\n• Faster imports\n• Keep <names>"
+        );
+        assert!(notes_preview(
+            "<!-- comment -->\n\n\n**Full Changelog**: https://example.test/compare"
+        )
+        .is_empty());
+    }
+}

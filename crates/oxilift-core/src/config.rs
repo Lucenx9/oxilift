@@ -67,6 +67,8 @@ pub enum UpdatePolicy {
 pub struct Updates {
     pub check: CheckInterval,
     pub policy: UpdatePolicy,
+    /// Also update Oxilift itself when installed through setup.sh.
+    pub auto_update_oxilift: bool,
     pub delta: bool,
     pub skip_metered: bool,
     pub concurrency: u32,
@@ -164,6 +166,7 @@ impl Default for Updates {
         Self {
             check: CheckInterval::Daily,
             policy: UpdatePolicy::DownloadAndAsk,
+            auto_update_oxilift: true,
             delta: true,
             skip_metered: true,
             concurrency: 2,
@@ -269,6 +272,7 @@ mod tests {
         let mut cfg = Config::load(&path).unwrap();
         assert_eq!(cfg, Config::default());
         cfg.storage.keep_versions = 5;
+        cfg.updates.auto_update_oxilift = false;
         cfg.appearance.theme = Theme::Dark;
         cfg.integration.watch_folders = vec!["/home/u/Downloads".into()];
         cfg.save(&path).unwrap();
@@ -282,6 +286,7 @@ mod tests {
         std::fs::write(&path, "[updates]\ncheck = \"weekly\"\nunknown = 1\n").unwrap();
         let cfg = Config::load(&path).unwrap();
         assert_eq!(cfg.updates.check, CheckInterval::Weekly);
+        assert!(cfg.updates.auto_update_oxilift);
         assert!(cfg.updates.delta);
         assert_eq!(cfg.storage.keep_versions, 2);
     }
