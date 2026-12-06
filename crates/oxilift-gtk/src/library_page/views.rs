@@ -244,7 +244,6 @@ fn build_column_view(
     let name = column(&gettext("Name"), move |entry| {
         app_identity_cell(entry, &version_column)
     });
-    name.set_expand(true);
     let source = column(&gettext("Source and size"), |entry| {
         label(&source_and_size(entry), &["ox-muted", "ox-label"]).upcast()
     });
@@ -266,6 +265,9 @@ fn build_column_view(
     });
     let inspect_emit = emit.clone();
     let inspect = column("", move |entry| rows::inspect(entry, &inspect_emit));
+    for column in [&name, &version, &source, &status, &last] {
+        column.set_expand(true);
+    }
     for c in [&name, &version, &source, &status, &last, &launch, &inspect] {
         view.append_column(c);
     }
@@ -300,6 +302,7 @@ fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> g
     text.set_valign(gtk::Align::Center);
     text.set_hexpand(true);
     let name = app_name(entry);
+    name.set_max_width_chars(32);
     version_column
         .bind_property("visible", &name, "width-chars")
         .transform_to(|_, visible: bool| Some(if visible { 8 } else { -1 }))
@@ -586,9 +589,37 @@ mod tests {
         }
         window.close();
 
-        settings.set_gtk_font_name(Some("Sans 18"));
         settings.set_gtk_xft_dpi(96 * 1024);
+        assert_wide_columns_share_space(&selection);
+        settings.set_gtk_font_name(Some("Sans 18"));
         assert_library_fits_at_the_compact_breakpoint(&settings);
+    }
+
+    fn assert_wide_columns_share_space(selection: &gtk::SingleSelection) {
+        let (view, ..) = build_column_view(selection, Rc::new(|_| {}));
+        let scroll = scrolled(&view);
+        let window = gtk::Window::builder()
+            .default_width(1900)
+            .default_height(300)
+            .child(&scroll)
+            .build();
+        window.add_css_class("oxilift");
+        present_and_wait_for_layout(&window);
+        assert_fits_horizontally(&scroll);
+
+        let Some(version) = find_label(view.upcast_ref(), &gettext("Version")) else {
+            panic!("Missing Version column heading");
+        };
+        let Some(bounds) = version.compute_bounds(&view) else {
+            panic!("Expected bounds for the Version column heading");
+        };
+        assert!(
+            bounds.x() < view.width() as f32 * 0.4,
+            "Version heading starts at {} px in a {} px table",
+            bounds.x(),
+            view.width(),
+        );
+        window.close();
     }
 
     fn assert_library_fits_at_the_compact_breakpoint(settings: &gtk::Settings) {
