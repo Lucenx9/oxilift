@@ -5,6 +5,7 @@
 //! `glib::spawn_future_local`, so the main loop never blocks.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -558,17 +559,16 @@ fn build_snapshot(
         progress(entries.len(), total);
     }
 
-    let mut folders = vec![lib.paths().apps_dir.clone()];
-    folders.extend(watched.iter().cloned());
-    folders.dedup();
-    let locations = folders
-        .into_iter()
+    let mut seen = HashSet::new();
+    let locations = std::iter::once(&lib.paths().apps_dir)
+        .chain(watched)
+        .filter(|&dir| seen.insert(dir))
         .map(|dir| {
             let n = entries
                 .iter()
                 .filter(|e| e.path.parent() == Some(dir.as_path()))
                 .count();
-            (dir, n)
+            (dir.clone(), n)
         })
         .collect();
     let current: u64 = lib.apps().iter().map(|a| a.size).sum();
@@ -594,5 +594,23 @@ fn build_snapshot(
         disk: disk_size(&lib.paths().home),
         in_downloads,
         icons: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_lists_the_apps_folder_once_when_also_watched() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let apps = paths.apps_dir.clone();
+        let archive = root.path().join("Archive");
+        let library = Library::open(paths).unwrap();
+
+        let snapshot = build_snapshot(&library, &[archive.clone(), apps.clone()], None, |_, _| {});
+
+        assert_eq!(snapshot.locations, vec![(apps, 0), (archive, 0)]);
     }
 }
