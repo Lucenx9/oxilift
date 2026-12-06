@@ -269,6 +269,18 @@ def check_return_to_library(desktop, atspi):
     wait_for(lambda: search_text(search, atspi) == "after settings", "typing in the Library search")
 
 
+def check_launch_options_focus(desktop, atspi):
+    activate_button(desktop, atspi, "Details for Second")
+    activate_button(desktop, atspi, "Edit")
+    arguments = wait_for(
+        lambda: next((item for item in accessibles(desktop)
+                      if item.get_name() == "Arguments" and item.get_role() == atspi.Role.TEXT), None),
+        "the launch arguments field",
+    )
+    subprocess.run(["xdotool", "type", "--", "--example"], check=True)
+    wait_for(lambda: search_text(arguments, atspi) == "--example", "typing directly in launch arguments")
+
+
 def update_source_button(desktop, atspi, app_name):
     row = next(
         (item for item in accessibles(desktop)
@@ -365,6 +377,9 @@ def launch_native(handler):
     check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
     check_return_to_library(desktop, Atspi)
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(lambda: not search_text(search, Atspi), "the Library search to clear before opening Details")
+    check_launch_options_focus(desktop, Atspi)
     check_update_source_focus(window, desktop, Atspi)
     click_named(window, desktop, Atspi, "Import")
     check_sidebar_label(desktop, Atspi, "Install")
