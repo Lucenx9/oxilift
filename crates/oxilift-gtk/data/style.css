@@ -31,8 +31,9 @@ window.oxilift { font-size: 0.975rem; }
 .ox-nav > row:selected, .ox-nav > row.active { background: @ox_accent_subtle; color: @ox_accent_text; font-weight: 600; }
 .ox-nav > row:focus-visible { outline: 2px solid @ox_accent_text; outline-offset: -2px; }
 .ox-badge {
-  background: @ox_accent; color: @accent_fg_color; border-radius: 9999px;
-  min-width: 8px; min-height: 18px; padding: 0 5px;
+  background: @ox_accent_subtle; color: @ox_accent_text; border-radius: 9999px;
+  box-shadow: inset 0 0 0 1px alpha(@ox_accent_text, 0.35);
+  min-width: 0.75em; min-height: 1.6em; padding: 0 0.425em;
   font-size: 0.825rem; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .ox-dot { min-width: 7px; min-height: 7px; border-radius: 4px; }
@@ -48,8 +49,9 @@ box + .ox-source-unknown { border-top: 1px solid @ox_border; padding-top: 6px; }
 .ox-storage > .kept { background: @ox_text_subtle; min-height: 4px; }
 
 /* Icon rail (compact) */
-.ox-rail { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; padding: 12px 0; }
-.ox-rail button.flat.ox-icon { min-width: 36px; min-height: 36px; border-radius: 7px; }
+.ox-rail { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; padding-bottom: 12px; }
+.ox-rail-mark { min-height: 52px; }
+.ox-rail button.flat.ox-icon { min-width: 40px; min-height: 40px; border-radius: 7px; }
 .ox-rail button.flat.ox-icon.active { background: @ox_accent_subtle; color: @ox_accent_text; }
 button.flat.ox-icon.ox-restart {
   border: 2px solid transparent; border-radius: 9px;
@@ -108,7 +110,10 @@ menubutton.ox-sort > button {
   min-height: 34px; font-size: 0.9rem; color: @ox_text_muted; padding: 0 9px;
   background: transparent; border: 1px solid @ox_border; box-shadow: none;
 }
-menubutton.ox-sort > button:hover { background: alpha(@ox_text, 0.04); }
+menubutton.ox-sort > button:hover:not(:disabled) { background: alpha(@ox_text, 0.05); }
+menubutton.ox-sort > button:active, menubutton.ox-sort > button:checked {
+  background: alpha(@ox_text, 0.10); color: @ox_text;
+}
 
 /* Banner */
 .ox-banner {
@@ -226,9 +231,14 @@ button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus
 .ox-meta.missing { background: @ox_danger_subtle; color: @ox_danger; border-color: transparent; font-family: inherit; }
 .ox-meta .ox-dot { min-width: 6px; min-height: 6px; border-radius: 3px; }
 button.ox-outline { background: @ox_surface_raised; border: 1px solid @ox_border_strong; padding: 0 14px; min-height: 28px; font-weight: 500; }
-.ox-hero button.suggested-action { min-height: 30px; padding: 0 14px; }
-menubutton.ox-more > button { min-width: 28px; min-height: 28px; padding: 0; border: 1px solid @ox_border; background: transparent; }
-button.ox-outline:hover, button.ox-small:hover, menubutton.ox-more > button:hover {
+.ox-hero-actions > button.suggested-action, .ox-hero-actions > button.ox-outline {
+  min-height: 32px; padding: 2px 12px;
+}
+menubutton.ox-more > button {
+  min-width: 36px; min-height: 32px; padding: 2px 0;
+  border: 1px solid @ox_border; background: transparent;
+}
+button.ox-outline:hover:not(:disabled), button.ox-small:hover:not(:disabled), menubutton.ox-more > button:hover {
   background: alpha(@ox_text, 0.08);
 }
 button.ox-outline:active, button.ox-small:active, menubutton.ox-more > button:checked {

@@ -330,7 +330,8 @@ fn build_rail(
     rail.set_visible(false);
     let mark = gtk::Image::from_icon_name(crate::APP_ID);
     mark.set_pixel_size(22);
-    mark.set_margin_bottom(8);
+    mark.add_css_class("ox-rail-mark");
+    mark.set_accessible_role(gtk::AccessibleRole::Presentation);
     rail.append(&mark);
     let footer = vbox(4);
     footer.set_vexpand(true);
