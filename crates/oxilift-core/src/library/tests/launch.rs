@@ -139,7 +139,9 @@ fn running_image_is_visible_to_staging_when_launch_returns() {
     std::fs::remove_file(env.paths.app_meta_dir(ID).join("template.desktop")).unwrap();
     lib.update_settings(ID, |s| s.launch.args = vec!["2".into()])
         .unwrap();
-    let pid = launcher::launch_managed(&env.paths, lib.get(ID).unwrap()).unwrap();
+    let pid = launcher::launch_managed(&env.paths, lib.get(ID).unwrap())
+        .unwrap()
+        .pid();
     assert!(launcher::running_pids(&[image]).contains(&pid));
 }
 

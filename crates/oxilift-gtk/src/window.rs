@@ -657,11 +657,20 @@ impl Ui {
                 let ui = self.clone();
                 glib::spawn_future_local(async move {
                     let launches = crate::backend::blocking(move || {
-                        paths
+                        let launches = paths
                             .into_iter()
                             .map(|path| {
                                 let launched = oxilift_core::launcher::launch_unmanaged(&path);
                                 (path, launched)
+                            })
+                            .collect::<Vec<_>>();
+                        launches
+                            .into_iter()
+                            .map(|(path, launched)| {
+                                let checked = launched.and_then(|launch| {
+                                    launch.map(|l| l.check_startup()).transpose()
+                                });
+                                (path, checked)
                             })
                             .collect::<Vec<_>>()
                     })
@@ -671,9 +680,18 @@ impl Ui {
                             let mut others = Vec::new();
                             for (path, launched) in launches {
                                 match launched {
-                                    Ok(true) => {}
-                                    Ok(false) => others.push(path),
-                                    Err(e) => ui.toast(&format!("{e:#}")),
+                                    Ok(Some(())) => {}
+                                    Ok(None) => others.push(path),
+                                    Err(e) => {
+                                        let name = path
+                                            .file_name()
+                                            .unwrap_or(path.as_os_str())
+                                            .to_string_lossy();
+                                        ui.toast(&fill(
+                                            "Couldn’t launch {}: {}",
+                                            &[&name, &e.to_string()],
+                                        ));
+                                    }
                                 }
                             }
                             ui.import(others);
