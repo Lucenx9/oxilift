@@ -343,7 +343,10 @@ impl Inner {
             pending.inspect(&app)
         })
         .await??;
-        self.apply(job, installation, entry).await
+        if let Some(installation) = installation {
+            self.apply(job, installation, entry).await?;
+        }
+        Ok(())
     }
 
     fn installed_app(&self, id: &str) -> Result<AppRecord, UpdateError> {
@@ -459,11 +462,13 @@ impl Inner {
         }
         let keep_versions = cfg.keep_versions;
         drop(cfg);
+        let approved = control.borrow().approval == Approval::Granted;
+        pending.persist(&self.paths, entry, approved)?;
         match library.install_update(id, &pending.info, keep_versions) {
             Ok(()) => Ok(None),
             Err(LibraryError::Running(_)) => {
                 control.send_modify(|flags| flags.activity = Activity::Active);
-                pending.stage(&self.paths, entry, flags.approval == Approval::Granted)?;
+                pending.stage(&self.paths, entry, approved)?;
                 Ok(Some((pending, JobState::Staged)))
             }
             Err(error) => Err(error.into()),
@@ -512,13 +517,23 @@ impl Installation {
         entry: &HistoryEntry,
         approved: bool,
     ) -> Result<(), UpdateError> {
+        self.persist(paths, entry, approved)?;
+        self.image.keep();
+        Ok(())
+    }
+
+    fn persist(
+        &mut self,
+        paths: &Paths,
+        entry: &HistoryEntry,
+        approved: bool,
+    ) -> Result<(), UpdateError> {
         if self.image.staged() && self.approved_when_staged == approved {
             return Ok(());
         }
         self.image.stage(&paths.staging_dir())?;
         self.info.path = self.image.path().into();
         staged::save(self, entry, approved)?;
-        self.image.keep();
         self.approved_when_staged = approved;
         Ok(())
     }

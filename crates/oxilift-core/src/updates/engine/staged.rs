@@ -11,7 +11,7 @@ use crate::library::AppRecord;
 use crate::updates::client::{valid_hash, InstalledIdentity};
 use crate::updates::download::{self, Verified, STAGED_PREFIX, TRANSFER_PREFIX};
 use crate::updates::{valid_image_filename, Checksum, UpdateError};
-use crate::{fsutil, paths::Paths};
+use crate::{appimage, fsutil, paths::Paths};
 
 const RECORD_FILE: &str = "record.json";
 const RECORD_LIMIT: usize = 1024 * 1024;
@@ -50,7 +50,7 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    pub fn inspect(self, app: &AppRecord) -> Result<Installation, UpdateError> {
+    pub fn inspect(self, app: &AppRecord) -> Result<Option<Installation>, UpdateError> {
         let Record {
             installed,
             filename,
@@ -59,12 +59,16 @@ impl Pending {
             approved,
             ..
         } = self.record;
+        // A stop after commit can leave a staged record for the active image.
+        if app.sha256 == sha256 && appimage::sha256_file(&app.path)? == sha256 {
+            return Ok(None);
+        }
         installed.validate(app)?;
         let image = Verified::from_stage(self.dir.join(filename), sha256, checksum);
         image.revalidate()?;
         let mut installation = Installation::inspect(app, installed, image)?;
         installation.approved_when_staged = approved;
-        Ok(installation)
+        Ok(Some(installation))
     }
 }
 

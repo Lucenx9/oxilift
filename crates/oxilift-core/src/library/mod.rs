@@ -7,6 +7,7 @@
 
 mod identity;
 mod install;
+mod pending_update;
 mod record;
 mod removal;
 mod reviewed;
@@ -124,6 +125,9 @@ impl Library {
             apps,
             _writer_lock: None,
         };
+        if let Err(error) = library.recover_update() {
+            tracing::warn!(%error, "could not finish pending update recovery");
+        }
         library.recover_removals()?;
         Ok(library)
     }

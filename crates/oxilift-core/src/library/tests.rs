@@ -8,6 +8,8 @@ mod icons;
 mod identity;
 mod launch;
 mod removal;
+mod update_recovery;
+pub(super) use update_recovery::interrupt_update;
 
 struct Env {
     _dir: tempfile::TempDir,

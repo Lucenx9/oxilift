@@ -1,0 +1,208 @@
+use std::os::unix::process::ExitStatusExt;
+use std::process::Command;
+
+use super::*;
+
+const WORKER_HOME: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_HOME";
+const CHECKPOINT: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_CHECKPOINT";
+const UPDATE: &str = "Obsidian-2.0.AppImage";
+const ID: &str = "md.obsidian.Obsidian";
+
+pub(in crate::library) fn interrupt_update(checkpoint: &str) {
+    if std::env::var(CHECKPOINT).as_deref() == Ok(checkpoint) {
+        use rustix::process::{getpid, kill_process, Signal};
+        kill_process(getpid(), Signal::KILL).unwrap();
+    }
+}
+
+#[test]
+fn interrupted_update_restores_the_installed_version_and_can_retry() {
+    let env = env();
+    let paths = &env.paths;
+    let (old, new) = make_update(&env);
+    let desktop = std::fs::read(paths.desktop_file(ID)).unwrap();
+    interrupt_child(paths, "before-save");
+    assert_ne!(std::fs::read(paths.desktop_file(ID)).unwrap(), desktop);
+
+    let mut library = Library::open_exclusive(paths.clone()).unwrap();
+    assert_current_installation(&library, &old);
+    assert_eq!(std::fs::read(paths.desktop_file(ID)).unwrap(), desktop);
+    assert_eq!(
+        paths.bin_dir.join("obsidian").read_link().unwrap(),
+        paths.launcher(ID)
+    );
+    assert!(!paths.bin_dir.join("obsidian-editor").is_symlink());
+    assert_eq!(appimage::sha256_file(&new.path).unwrap(), new.sha256);
+
+    library.install_update(ID, &new, 2).unwrap();
+    let current = library.get(ID).unwrap();
+    assert_eq!(current.sha256, new.sha256);
+    assert_eq!(current.path, paths.apps_dir.join(UPDATE));
+    library.rollback(ID, &old.sha256, 2).unwrap();
+    assert_eq!(library.get(ID).unwrap().sha256, old.sha256);
+}
+
+#[test]
+fn committed_update_survives_interruption_before_cleanup() {
+    let env = env();
+    let paths = &env.paths;
+    let (old, new) = make_update(&env);
+    let pruned = &old.versions[0].path;
+    interrupt_child(paths, "after-save");
+    assert!(paths.bin_dir.join("obsidian").is_symlink());
+    assert!(pruned.is_file());
+
+    let mut library = Library::open_exclusive(paths.clone()).unwrap();
+    let current = library.get(ID).unwrap().clone();
+    assert_eq!(current.sha256, new.sha256);
+    assert_eq!(current.versions.len(), 1);
+    assert!(
+        !pruned.exists(),
+        "pruned version would reappear as unmanaged"
+    );
+    assert_current_installation(&library, &current);
+    assert!(!paths.bin_dir.join("obsidian").is_symlink());
+    assert_eq!(
+        paths.bin_dir.join("obsidian-editor").read_link().unwrap(),
+        paths.launcher(ID)
+    );
+    library.rollback(ID, &old.sha256, 2).unwrap();
+    assert_eq!(library.get(ID).unwrap().sha256, old.sha256);
+}
+
+#[test]
+fn recovery_keeps_a_version_started_after_the_retention_limit_was_saved() {
+    use std::time::{Duration, Instant};
+
+    let env = env();
+    let (old, _) = make_update(&env);
+    let previous = &old.versions[0];
+    interrupt_child(&env.paths, "after-save");
+
+    let mut process = Command::new("/bin/sleep")
+        .arg("10")
+        .env("APPIMAGE", &previous.path)
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !launcher::is_running(&previous.path) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let detected = launcher::is_running(&previous.path);
+    let library = Library::open_exclusive(env.paths.clone());
+    process.kill().unwrap();
+    process.wait().unwrap();
+
+    assert!(detected);
+    assert!(library
+        .unwrap()
+        .get(ID)
+        .unwrap()
+        .versions
+        .contains(previous));
+    assert_eq!(
+        appimage::sha256_file(&previous.path).unwrap(),
+        previous.sha256
+    );
+}
+
+#[test]
+fn recovery_preserves_launch_history_when_the_installed_image_matches() {
+    let env = env();
+    let paths = &env.paths;
+    let (old, _) = make_update(&env);
+    interrupt_child(paths, "before-save");
+    let mut launched = old;
+    launched.last_used = Some(22);
+    fsutil::write_atomic(
+        &paths.library_file(),
+        &serde_json::to_vec(&[&launched]).unwrap(),
+    )
+    .unwrap();
+
+    let library = Library::open_exclusive(paths.clone()).unwrap();
+    assert_current_installation(&library, &launched);
+}
+
+#[test]
+fn recovery_leaves_a_path_collision_retryable_without_blocking_startup() {
+    let env = env();
+    let paths = &env.paths;
+    let (old, _) = make_update(&env);
+    interrupt_child(paths, "before-save");
+    let command = paths.bin_dir.join("obsidian");
+    std::fs::remove_file(&command).unwrap();
+    std::fs::write(&command, b"other program").unwrap();
+
+    let mut library = Library::open_exclusive(paths.clone()).unwrap();
+    assert_eq!(library.get(ID).unwrap(), &old);
+    assert_eq!(paths.launcher(ID).read_link().unwrap(), old.path);
+    assert_eq!(std::fs::read(&command).unwrap(), b"other program");
+    // Saving other settings while the command is occupied keeps recovery possible.
+    library.mark_launched(ID).unwrap();
+    drop(library);
+    std::fs::remove_file(&command).unwrap();
+
+    let library = Library::open_exclusive(paths.clone()).unwrap();
+    assert_eq!(command.read_link().unwrap(), paths.launcher(ID));
+    assert!(!paths.bin_dir.join("obsidian-editor").is_symlink());
+    assert!(library.get(ID).unwrap().last_used.is_some());
+}
+
+#[test]
+fn updater_process() {
+    let Some(home) = std::env::var_os(WORKER_HOME) else {
+        return;
+    };
+    let paths = Paths::under(&PathBuf::from(home));
+    let image = appimage::inspect(&paths.staging_dir().join(UPDATE)).unwrap();
+    let mut library = Library::open_exclusive(paths).unwrap();
+    library.install_update(ID, &image, 1).unwrap();
+    panic!("expected the updater process to be interrupted");
+}
+
+fn make_update(env: &Env) -> (AppRecord, AppImageInfo) {
+    let paths = &env.paths;
+    let mut library = Library::open_exclusive(paths.clone()).unwrap();
+    let mut settings = AppSettings::default();
+    settings.integration.add_to_path = true;
+    library
+        .install(
+            &fixture(env, "Obsidian-0.9.AppImage", "0.9"),
+            &InstallOptions {
+                settings: Some(settings),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    library
+        .install_update(ID, &fixture(env, "Obsidian-1.0.AppImage", "1.0"), 1)
+        .unwrap();
+    let old = library.get(ID).unwrap().clone();
+    std::fs::create_dir_all(paths.staging_dir()).unwrap();
+    let source = paths.staging_dir().join(UPDATE);
+    Fixture::app(ID, "Obsidian Editor", "2.0")
+        .write_to(&source)
+        .unwrap();
+    (old, appimage::inspect(&source).unwrap())
+}
+
+fn interrupt_child(paths: &Paths, checkpoint: &str) {
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "library::tests::update_recovery::updater_process",
+        ])
+        .env(WORKER_HOME, &paths.home)
+        .env(CHECKPOINT, checkpoint)
+        .status()
+        .unwrap();
+    assert_eq!(
+        status.signal(),
+        Some(rustix::process::Signal::KILL.as_raw())
+    );
+    assert_eq!(
+        paths.launcher(ID).read_link().unwrap(),
+        paths.apps_dir.join(UPDATE)
+    );
+}

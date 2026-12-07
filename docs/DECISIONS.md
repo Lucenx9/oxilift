@@ -159,6 +159,16 @@ previous image at its original path for external launches. The library
 restores placement and integration on a save failure and prunes older,
 inactive versions only after the new record is saved.
 
+Before placing an updater download, the library writes a pending update
+record with the versions selected for pruning. The updater stages its verified
+source before placement. If the process stops before `library.json` is saved,
+the library restores the saved app's metadata and integration on open, and
+the updater can resume from staging. Recovery uses the installed path and
+digest to choose the saved version. An integration error leaves the recovery
+record in place for another attempt while the library opens. If the new record
+was saved, recovery removes the obsolete PATH link and prunes verified,
+inactive versions. A version that started running before cleanup stays tracked.
+
 ## D24 — Track verified bytes and enforce the checksum policy at apply
 
 Transfers and staged files live in private state directories. Downloads
@@ -167,7 +177,7 @@ Apply rehashes the staged bytes and requires a verified published SHA-256
 when the live policy calls for it. It also checks the inspected ELF
 architecture against the installed record.
 
-## D25 — Persist verified jobs that wait for approval or an app exit
+## D25 — Persist verified jobs before applying an update
 
 A private staging record stores the installed and downloaded identities,
 transfer totals and explicit approval. Startup recovers the job, rechecks

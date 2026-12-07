@@ -1,4 +1,5 @@
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::ExitStatusExt;
 use std::process::Command;
 
 use sha1::Digest;
@@ -26,6 +27,64 @@ fn updater_can_be_constructed_outside_its_runtime() {
 #[tokio::test]
 async fn restart_recovers_staged_update_and_cleans_abandoned_transfers() {
     restart_staged(false, crate::config::UpdatePolicy::Automatic).await;
+}
+
+#[tokio::test]
+async fn restart_resumes_an_interrupted_immediate_update_without_downloading_again() {
+    const WORKER_HOME: &str = "OXILIFT_TEST_IMMEDIATE_UPDATE_HOME";
+    let runtime = tokio::runtime::Handle::current();
+    if let Some(home) = std::env::var_os(WORKER_HOME) {
+        let paths = Paths::under(std::path::Path::new(&home));
+        let library = Library::open_exclusive(paths).unwrap();
+        let old = library.get(ID).unwrap().clone();
+        let (updater, mut events) = Updater::new(
+            Client::new(None).unwrap(),
+            Arc::new(Mutex::new(library)),
+            CFG,
+            runtime,
+        );
+        let server = Server::start().await;
+        updater.enqueue(server.update(&old, &fixture(ID, "2.0").bytes()));
+        panic!(
+            "expected interruption, got {:?}",
+            terminal(&mut events).await
+        );
+    }
+
+    for checkpoint in ["before-save", "after-save"] {
+        resume_interrupted_update(WORKER_HOME, checkpoint).await;
+    }
+}
+
+async fn resume_interrupted_update(worker_home: &str, checkpoint: &str) {
+    let h = Harness::new();
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "updates::tests::staged::restart_resumes_an_interrupted_immediate_update_without_downloading_again"])
+        .env(worker_home, &h.paths.home)
+        .env("OXILIFT_TEST_INTERRUPT_UPDATE_CHECKPOINT", checkpoint)
+        .status()
+        .unwrap();
+    assert_eq!(
+        status.signal(),
+        Some(rustix::process::Signal::KILL.as_raw())
+    );
+
+    let library = Arc::new(Mutex::new(
+        Library::open_exclusive(h.paths.clone()).unwrap(),
+    ));
+    let (_updater, mut events) = Updater::new(
+        Client::new(None).unwrap(),
+        library.clone(),
+        CFG,
+        tokio::runtime::Handle::current(),
+    );
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert_eq!(
+        library.lock().unwrap().get(ID).unwrap().version.as_deref(),
+        Some("2.0")
+    );
+    assert_eq!(h.paths.staging_dir().read_dir().unwrap().count(), 0);
+    h.assert_no_temps();
 }
 
 #[tokio::test]
