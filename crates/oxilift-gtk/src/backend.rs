@@ -160,13 +160,25 @@ impl AppsVolume {
         if self.device == Some(file.dev())
             || self
                 .btrfs_id
-                .is_some_and(|id| oxilift_core::fsutil::btrfs_filesystem_id(path) == Some(id))
+                .is_some_and(|id| btrfs_file_id(path, file.dev()) == Some(id))
         {
             file.len()
         } else {
             0
         }
     }
+}
+
+fn btrfs_file_id(path: &Path, device: u64) -> Option<[u8; 16]> {
+    oxilift_core::fsutil::btrfs_filesystem_id(path).or_else(|| {
+        // The size is known even if the image cannot be opened for reading.
+        let target = path.canonicalize().ok()?;
+        let parent = target.parent()?;
+        if parent.metadata().ok()?.dev() != device {
+            return None;
+        }
+        oxilift_core::fsutil::btrfs_filesystem_id(parent)
+    })
 }
 
 pub struct Backend {
