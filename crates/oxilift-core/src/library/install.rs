@@ -272,7 +272,7 @@ fn can_keep_previous(old: &AppRecord, keep_path: bool) -> Result<bool> {
     if keep_path {
         return match old.path.metadata() {
             Ok(meta) => Ok(meta.is_file()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) if fsutil::path_is_missing(&error) => Ok(false),
             Err(error) => Err(LibraryError::io("keeping previous version")(error)),
         };
     }

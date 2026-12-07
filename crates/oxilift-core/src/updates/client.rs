@@ -488,12 +488,7 @@ fn check_installed_image(path: &Path) -> Result<(), UpdateError> {
     match result {
         Ok(file) if file.is_file() => Ok(()),
         Ok(_) => Err(UpdateError::MissingImage { observed_at }),
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
+        Err(error) if crate::fsutil::path_is_missing(&error) => {
             Err(UpdateError::MissingImage { observed_at })
         }
         Err(error) => Err(error.into()),

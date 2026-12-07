@@ -151,6 +151,13 @@ pub(crate) fn open_regular_follow(path: &Path) -> io::Result<Option<std::fs::Fil
     open_regular_with(path, OFlags::empty())
 }
 
+pub(crate) fn path_is_missing(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
 fn open_regular_with(path: &Path, extra: OFlags) -> io::Result<Option<std::fs::File>> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY | extra;
     let file = std::fs::File::from(fs::open(path, flags, Mode::empty())?);
