@@ -57,7 +57,7 @@ Steps: Choose file → Inspect → Review & integrate → Install.
 - Security & compatibility checklist: valid AppImage type/runtime, arch + glibc match, checksum vs release, signature presence, sandbox note.
 - If the App ID is already installed: banner explains it installs as an update and keeps the old version.
 - Integration options (checkboxes), menu name, install location + **Change…**, move vs copy.
-- Footer: disk usage and free space, **Cancel**, primary action label reflects the case (*Install* / *Install update*).
+- Footer: disk usage and free space, **Cancel**, primary action label reflects the case (*Install* / *Install update*). Footer action labels can wrap at large text sizes, and the file card uses an icon with a tooltip for **Change file…** in the tight layout.
 
 ### 5. Settings
 Settings opens in the main window. The sidebar lists Storage, Updates, Desktop integration, Appearance, Notifications, Advanced & diagnostics, and Legal with symbolic icons. The selected category fills a single column. Each preference row has its label and optional description on the left and its control on the right.
