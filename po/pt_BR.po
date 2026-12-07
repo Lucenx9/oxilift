@@ -432,7 +432,7 @@ msgstr "String de atualização"
 #: crates/oxilift-gtk/src/import_page/review.rs:454
 #: crates/oxilift-gtk/src/remove_dialog.rs:51
 #: crates/oxilift-gtk/src/remove_dialog.rs:99
-#: crates/oxilift-gtk/src/updates_page/history.rs:100
+#: crates/oxilift-gtk/src/updates_page/history.rs:105
 #: crates/oxilift-gtk/src/updates_page/rows.rs:271
 #: crates/oxilift-gtk/src/updates_page/rows.rs:292
 msgid "Cancel"
@@ -1191,45 +1191,45 @@ msgstr "Mover para a Lixeira"
 msgid "Remove from library"
 msgstr "Remover da biblioteca"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:83
-msgid "{} · free {}"
-msgstr "{} · liberar {}"
+#: crates/oxilift-gtk/src/remove_dialog.rs:112
+msgid "Estimated space freed · {}"
+msgstr "Espaço estimado a liberar · {}"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:94
+#: crates/oxilift-gtk/src/remove_dialog.rs:90
 msgid "Remove {}?"
 msgstr "Remover {}?"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:132
+#: crates/oxilift-gtk/src/remove_dialog.rs:125
 msgid "Files you made with {} elsewhere are never touched."
 msgstr "Arquivos que você criou com {} em outros locais nunca são alterados."
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:159
+#: crates/oxilift-gtk/src/remove_dialog.rs:169
 msgid "Move AppImage to Trash"
 msgstr "Mover AppImage para a Lixeira"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:162
+#: crates/oxilift-gtk/src/remove_dialog.rs:172
 msgid "Remove desktop integration"
 msgstr "Remover integração com a área de trabalho"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:167
+#: crates/oxilift-gtk/src/remove_dialog.rs:177
 msgid "Delete previous version ({n})"
 msgid_plural "Delete previous versions ({n})"
 msgstr[0] "Excluir versão anterior ({n})"
 msgstr[1] "Excluir versões anteriores ({n})"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:174
+#: crates/oxilift-gtk/src/remove_dialog.rs:184
 msgid "Delete app data, settings and cache"
 msgstr "Excluir dados, configurações e cache do aplicativo"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:217
+#: crates/oxilift-gtk/src/remove_dialog.rs:221
 msgid "File paths"
 msgstr "Caminhos dos arquivos"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:221
+#: crates/oxilift-gtk/src/remove_dialog.rs:225
 msgid "File paths for {}"
 msgstr "Caminhos dos arquivos de {}"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:236
+#: crates/oxilift-gtk/src/remove_dialog.rs:240
 msgid "Included"
 msgstr "Incluído"
 
@@ -1811,34 +1811,33 @@ msgstr "Limpar histórico?"
 
 #: crates/oxilift-gtk/src/updates_page/history.rs:97
 msgid ""
-"This permanently deletes all recorded update events. Installed apps and "
-"updates in progress are kept."
+"This permanently deletes history. Installed apps and active updates stay."
 msgstr ""
-"Isso exclui permanentemente todos os eventos de atualização registrados. Os "
-"aplicativos instalados e as atualizações em andamento são mantidos."
+"O histórico será excluído permanentemente. Os aplicativos instalados e as "
+"atualizações em andamento serão mantidos."
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:101
+#: crates/oxilift-gtk/src/updates_page/history.rs:106
 msgid "Clear history"
 msgstr "Limpar histórico"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:113
+#: crates/oxilift-gtk/src/updates_page/history.rs:118
 msgid "Updated"
 msgstr "Atualizado"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:115
+#: crates/oxilift-gtk/src/updates_page/history.rs:120
 msgid "Cancelled"
 msgstr "Cancelado"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:117
+#: crates/oxilift-gtk/src/updates_page/history.rs:122
 #: crates/oxilift-gtk/src/updates_page/rows.rs:314
 msgid "Failed"
 msgstr "Falhou"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:132
+#: crates/oxilift-gtk/src/updates_page/history.rs:137
 msgid " · delta {}"
 msgstr " · delta {}"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:155
+#: crates/oxilift-gtk/src/updates_page/history.rs:160
 #: crates/oxilift-gtk/src/updates_page/rows.rs:346
 msgid "Not verified"
 msgstr "Não verificado"
