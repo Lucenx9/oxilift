@@ -118,6 +118,7 @@ pub struct Snapshot {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AppsVolume {
     device: Option<u64>,
+    btrfs_id: Option<[u8; 16]>,
     pub capacity: Option<u64>,
     pub current: u64,
     pub kept: u64,
@@ -133,13 +134,19 @@ impl AppsVolume {
         };
         Self {
             device: Some(device),
+            btrfs_id: oxilift_core::fsutil::btrfs_filesystem_id(existing),
             capacity: filesystem_bytes(existing, "filesystem::size"),
             ..Self::default()
         }
     }
 
-    fn size_here(&self, file: &std::fs::Metadata) -> u64 {
-        if self.device == Some(file.dev()) {
+    fn size_here(&self, path: &Path, file: &std::fs::Metadata) -> u64 {
+        // Btrfs gives subvolumes different devices but a shared capacity.
+        if self.device == Some(file.dev())
+            || self
+                .btrfs_id
+                .is_some_and(|id| oxilift_core::fsutil::btrfs_filesystem_id(path) == Some(id))
+        {
             file.len()
         } else {
             0
@@ -538,7 +545,9 @@ impl Entry {
     fn managed(paths: &Paths, r: &AppRecord, running: bool, volume: &mut AppsVolume) -> Self {
         let file = image_file_metadata(&r.path);
         if let Some(file) = &file {
-            volume.current = volume.current.saturating_add(volume.size_here(file));
+            volume.current = volume
+                .current
+                .saturating_add(volume.size_here(&r.path, file));
         }
         Self {
             name: r.name.clone(),
@@ -564,7 +573,7 @@ impl Entry {
                 .iter()
                 .filter_map(|v| {
                     let file = image_file_metadata(&v.path)?;
-                    volume.kept = volume.kept.saturating_add(volume.size_here(&file));
+                    volume.kept = volume.kept.saturating_add(volume.size_here(&v.path, &file));
                     Some((v.path.clone(), file.len()))
                 })
                 .collect(),
@@ -754,6 +763,28 @@ mod tests {
             assert_eq!(snapshot.apps_volume.current, current);
             assert_eq!(snapshot.apps_volume.kept, kept);
         }
+    }
+
+    #[test]
+    #[ignore = "requires the Btrfs fixture mounted under OXILIFT_TEST_BTRFS_ROOT"]
+    fn storage_meter_counts_sibling_btrfs_subvolumes_as_one_filesystem() {
+        let root =
+            PathBuf::from(std::env::var_os("OXILIFT_TEST_BTRFS_ROOT").expect("Btrfs fixture root"));
+        let volume = AppsVolume::at(&root.join("main/apps"));
+        let local = root.join("main/apps/Current.AppImage");
+        let sibling = root.join("main/retained/Previous.AppImage");
+        let other = root.join("other/Foreign.AppImage");
+        let local_file = local.metadata().unwrap();
+        let sibling_file = sibling.metadata().unwrap();
+        let other_file = other.metadata().unwrap();
+        assert_ne!(local_file.dev(), sibling_file.dev());
+        assert!(volume.capacity.is_some_and(|capacity| capacity > 0));
+        assert_eq!(volume.size_here(&local, &local_file), local_file.len());
+        assert_eq!(
+            volume.size_here(&sibling, &sibling_file),
+            sibling_file.len()
+        );
+        assert_eq!(volume.size_here(&other, &other_file), 0);
     }
 
     #[test]
