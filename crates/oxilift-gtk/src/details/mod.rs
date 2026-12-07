@@ -532,8 +532,8 @@ impl Sameness {
                 && old.running == new.running
                 && old.update == new.update
                 && old.icon == new.icon
-                && (&old.status, old.missing, &old.kept_sizes)
-                    == (&new.status, new.missing, &new.kept_sizes),
+                && (&old.status, old.missing, old.size, &old.kept_sizes)
+                    == (&new.status, new.missing, new.size, &new.kept_sizes),
             settings: same_app && integration_unchanged(old, new, old_record, record),
             launch: same_app && old_record.settings.launch == record.settings.launch,
         }
