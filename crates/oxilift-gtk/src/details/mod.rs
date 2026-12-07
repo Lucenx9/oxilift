@@ -12,7 +12,7 @@ use gtk::{gdk, gio, glib};
 
 use crate::backend::{Backend, Entry};
 use crate::i18n::{fill, gettext};
-use crate::widgets::{ellipsized, hbox, icon_button, label, vbox};
+use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
 mod files;
 mod hero;
@@ -47,6 +47,7 @@ pub struct DetailsPage {
     crumb: gtk::Label,
     hero: gtk::Box,
     tab_buttons: Vec<(&'static str, gtk::ToggleButton)>,
+    version_count: gtk::Label,
     columns: gtk::Grid,
     left: gtk::Box,
     right: gtk::Box,
@@ -98,7 +99,7 @@ impl DetailsPage {
             ] {
                 tabs.add_named(&tab_scroller(child), Some(name));
             }
-            let (strip, tab_buttons) = tab_strip(&tabs);
+            let (strip, tab_buttons, version_count) = tab_strip(&tabs);
             let body = vbox(0);
             body.append(&hero);
             body.append(&strip);
@@ -116,6 +117,7 @@ impl DetailsPage {
                 crumb,
                 hero,
                 tab_buttons,
+                version_count,
                 columns,
                 left,
                 right,
@@ -338,15 +340,25 @@ impl DetailsPage {
             [versions::versions(ctx), versions::versions_note(ctx)],
         );
         fill_box(&self.files, [files_file, files::installed_files(ctx)]);
-        let n = ctx.record.versions.len() + 1;
+        let count = (ctx.record.versions.len() + 1).to_string();
+        self.version_count.set_text(&count);
         if let Some((_, b)) = self.tab_buttons.iter().find(|(n, _)| *n == "versions") {
-            b.set_label(&fill("Versions {}", &[&n.to_string()]));
+            b.update_property(&[gtk::accessible::Property::Label(&fill(
+                "Versions {}",
+                &[&count],
+            ))]);
         }
     }
 }
 
 /// Text tabs aligned to the start of the row.
-fn tab_strip(stack: &gtk::Stack) -> (gtk::ScrolledWindow, Vec<(&'static str, gtk::ToggleButton)>) {
+fn tab_strip(
+    stack: &gtk::Stack,
+) -> (
+    gtk::ScrolledWindow,
+    Vec<(&'static str, gtk::ToggleButton)>,
+    gtk::Label,
+) {
     // Tab roles, so screen readers announce "tab 2 of 4, selected".
     let strip = glib::Object::builder::<gtk::Box>()
         .property("orientation", gtk::Orientation::Horizontal)
@@ -354,6 +366,8 @@ fn tab_strip(stack: &gtk::Stack) -> (gtk::ScrolledWindow, Vec<(&'static str, gtk
         .build();
     strip.add_css_class("ox-tabs");
     strip.update_property(&[gtk::accessible::Property::Label(&gettext("Sections"))]);
+    let version_count = widgets::count_badge();
+    version_count.set_accessible_role(gtk::AccessibleRole::Presentation);
     let mut buttons: Vec<(&'static str, gtk::ToggleButton)> = Vec::new();
     for (name, title) in [
         ("overview", gettext("Overview")),
@@ -362,9 +376,16 @@ fn tab_strip(stack: &gtk::Stack) -> (gtk::ScrolledWindow, Vec<(&'static str, gtk
         ("files", gettext("Files & data")),
     ] {
         let b = glib::Object::builder::<gtk::ToggleButton>()
-            .property("label", &title)
             .property("accessible-role", gtk::AccessibleRole::Tab)
             .build();
+        if name == "versions" {
+            let content = hbox(6);
+            content.append(&gtk::Label::new(Some(&title)));
+            content.append(&version_count);
+            b.set_child(Some(&content));
+        } else {
+            b.set_label(&title);
+        }
         // Each tab names its own panel, and the panel takes the tab's name.
         if let Some(panel) = stack.child_by_name(name) {
             b.update_relation(&[gtk::accessible::Relation::Controls(&[panel.upcast_ref()])]);
@@ -386,7 +407,7 @@ fn tab_strip(stack: &gtk::Stack) -> (gtk::ScrolledWindow, Vec<(&'static str, gtk
     }
     let scroll = crate::widgets::horizontal_strip(&strip);
     scroll.add_css_class("ox-tabs-frame");
-    (scroll, buttons)
+    (scroll, buttons, version_count)
 }
 
 fn fill_box(target: &gtk::Box, children: impl IntoIterator<Item = gtk::Widget>) {

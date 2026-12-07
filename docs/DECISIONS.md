@@ -95,10 +95,11 @@ the generated palette.
 ## D15 — Styling on top of libadwaita
 ColumnView row height is set on the cell (`44px`), and the list's side margins on
 the ColumnView itself (margins on rows overflow the header). libadwaita draws
-labels on buttons bold and pads text buttons to ~34 px; `style.css` sets weight
-500 (400 in tabs and filter chips) and drops the vertical padding so controls are
-the design's 30 px. Screenshots must run without `GTK_THEME` in the environment:
-even an empty value makes GTK load its fallback theme instead of libadwaita's.
+labels on buttons bold and pads text buttons to ~34 px. The stylesheet uses
+weight 500 for buttons and tabs and 400 for filter chips. Tabs keep the same weight
+when selected so their labels stay in place. Text buttons use less vertical padding
+to reach the design's 30 px. Run screenshots with `GTK_THEME` unset. An empty value
+makes GTK load its fallback theme.
 
 ## D16 — CodeScene: accepted "string-heavy arguments" in `widgets`
 `widgets.rs` wraps GTK label/button construction (`label(text, css_classes)`);

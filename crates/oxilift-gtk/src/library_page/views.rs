@@ -408,10 +408,11 @@ fn grid_card(entry: &Entry, emit: Emit) -> gtk::Widget {
     card.upcast()
 }
 
-fn build_empty(emit: Emit, weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label, gtk::Button) {
+fn build_empty(
+    emit: Emit,
+    weak: Weak<LibraryPage>,
+) -> (gtk::ScrolledWindow, gtk::Label, gtk::Button) {
     let b = vbox(12);
-    b.set_valign(gtk::Align::Center);
-    b.set_halign(gtk::Align::Center);
     let mark = gtk::Image::from_icon_name(crate::APP_ID_SYMBOLIC);
     mark.set_pixel_size(64);
     mark.add_css_class("ox-subtle");
@@ -420,15 +421,10 @@ fn build_empty(emit: Emit, weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label, gt
     let title = label(&gettext("No AppImages yet"), &["ox-empty-title"]);
     title.set_halign(gtk::Align::Center);
     b.append(&title);
-    let body = label("", &["ox-empty-body"]);
-    body.set_wrap(true);
-    body.set_max_width_chars(48);
+    let body = widgets::wrapped("", &["ox-empty-body"]);
     body.set_justify(gtk::Justification::Center);
-    body.set_halign(gtk::Align::Center);
+    body.set_xalign(0.5);
     b.append(&body);
-    let buttons = hbox(8);
-    buttons.set_halign(gtk::Align::Center);
-    buttons.set_margin_top(4);
     let choose = gtk::Button::with_label(&gettext("Choose file…"));
     choose.add_css_class("suggested-action");
     let e = emit.clone();
@@ -442,19 +438,45 @@ fn build_empty(emit: Emit, weak: Weak<LibraryPage>) -> (gtk::Box, gtk::Label, gt
             emit(Action::Adopt(paths));
         }
     });
-    buttons.append(&choose);
-    buttons.append(&adopt);
+    let buttons = gtk::FlowBox::new();
+    buttons.add_css_class("ox-empty-actions");
+    buttons.set_selection_mode(gtk::SelectionMode::None);
+    buttons.set_max_children_per_line(2);
+    buttons.set_column_spacing(8);
+    buttons.set_row_spacing(8);
+    buttons.set_halign(gtk::Align::Center);
+    buttons.set_margin_top(4);
+    for button in [&choose, &adopt] {
+        let child = gtk::FlowBoxChild::new();
+        child.set_focusable(false);
+        child.set_child(Some(button));
+        button
+            .bind_property("visible", &child, "visible")
+            .sync_create()
+            .build();
+        buttons.append(&child);
+    }
     b.append(&buttons);
     let note = widgets::wrapped(
         &gettext("No root needed. Everything stays in your home folder."),
-        &["ox-mono-small", "ox-subtle"],
+        &["ox-label", "ox-subtle"],
     );
     note.set_justify(gtk::Justification::Center);
-    note.set_max_width_chars(48);
-    note.set_halign(gtk::Align::Center);
-    note.set_margin_top(6);
+    note.set_xalign(0.5);
     b.append(&note);
-    (b, body, adopt)
+
+    let clamp = adw::Clamp::new();
+    clamp.set_maximum_size(416);
+    clamp.set_tightening_threshold(336);
+    clamp.set_margin_start(20);
+    clamp.set_margin_end(20);
+    clamp.set_margin_top(16);
+    clamp.set_margin_bottom(16);
+    clamp.set_valign(gtk::Align::Center);
+    clamp.set_child(Some(&b));
+    let scroll = scrolled(&clamp);
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    (scroll, body, adopt)
 }
 
 fn build_loading() -> (gtk::Box, gtk::Label) {

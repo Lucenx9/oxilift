@@ -407,8 +407,8 @@ fn build_nav(on_action: &OnAction) -> Nav {
     list.set_selection_mode(gtk::SelectionMode::None);
     list.set_margin_top(4);
     let library_count = label("", &["ox-mono-small", "ox-subtle"]);
-    let updates_badge = label("", &["ox-badge"]);
-    updates_badge.set_xalign(0.5);
+    let updates_badge = widgets::count_badge();
+    updates_badge.add_css_class("ox-badge-accent");
     updates_badge.set_visible(false);
     for (page, icon, text) in NAV {
         let trailing = match page {

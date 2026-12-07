@@ -278,6 +278,10 @@ def check_launch_options_focus(desktop, atspi):
         lambda: any(label.startswith("v0.11.3  ·  x86_64") for label in accessible_names(desktop)),
         "the Details header to show the existing version prefix once",
     )
+    wait_for(
+        lambda: "Versions 1" in accessible_names(desktop, atspi.Role.PAGE_TAB),
+        "the Versions tab to expose its count in its accessible name",
+    )
     activate_button(desktop, atspi, "Edit")
     arguments = wait_for(
         lambda: next((item for item in accessibles(desktop)

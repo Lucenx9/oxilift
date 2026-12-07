@@ -22,7 +22,7 @@ Tokens: [`design/tokens/tokens.json`](../design/tokens/tokens.json) is the sourc
 | < 820 px | Library moves version information under the app name. Details uses one column. |
 | Minimum | 640 × 480. |
 
-Headerbar: 52 px. The sidebar header holds the app mark, name and version. At the tightest text-scaled breakpoint, the Library’s update check appears as an icon with its accessible name.
+Headerbar: 52 px. The sidebar header holds the app mark, name and version. As space tightens, the Library switches the update check to an icon. At larger text sizes the add action can also switch to an icon. Both keep their tooltips and accessible names.
 Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources*, storage meter, Settings.
 
 ## Screens
@@ -83,7 +83,7 @@ Search spans every category and groups matching rows by category. In a narrow wi
 ## Accessibility
 
 - Text contrast ≥ 4.5:1 in both themes (`text.subtle` included).
-- White text only on `accent` (#B35A24, ~6.5:1) and `danger.fill`. Never on `accent.text`.
+- Use white button text on `accent` (#B35A24, 4.77:1) and `danger.fill`. Darken the copper fill on hover to keep white text above 4.5:1.
 - Status is never color-only: each chip has text or an icon.
 
 ## Icon

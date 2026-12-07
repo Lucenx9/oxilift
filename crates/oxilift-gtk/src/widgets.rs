@@ -35,6 +35,13 @@ pub fn label(text: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
+pub fn count_badge() -> gtk::Label {
+    let badge = label("", &["ox-badge"]);
+    badge.set_xalign(0.5);
+    badge.set_valign(gtk::Align::Center);
+    badge
+}
+
 /// Single-line label that ellipsizes (for paths and names).
 /// A label cut in the middle when short of room. Its full text shows as a
 /// tooltip only when it is actually cut; a tooltip set later wins.

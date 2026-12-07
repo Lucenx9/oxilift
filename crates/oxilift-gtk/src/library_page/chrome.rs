@@ -13,6 +13,7 @@ use crate::widgets::{ellipsized, hbox, label, vbox};
 
 pub(super) struct Header {
     pub bar: adw::HeaderBar,
+    pub add_label: gtk::Label,
     pub check_label: gtk::Label,
 }
 
@@ -24,7 +25,7 @@ pub(super) fn header(emit: &Emit) -> Header {
     title.set_margin_start(8);
     bar.pack_start(&title);
 
-    let (add, _) = header_action(
+    let (add, add_label) = header_action(
         "list-add-symbolic",
         &gettext("Add AppImage"),
         &gettext("Add AppImage (Ctrl+O)"),
@@ -37,11 +38,15 @@ pub(super) fn header(emit: &Emit) -> Header {
         &gettext("Check for updates"),
         &gettext("Check for updates (Ctrl+U)"),
     );
-    check.add_css_class("ox-library-check");
+    check.add_css_class("ox-outline");
     connect_emit(&check, emit, Action::CheckUpdates);
     bar.pack_end(&add);
     bar.pack_end(&check);
-    Header { bar, check_label }
+    Header {
+        bar,
+        add_label,
+        check_label,
+    }
 }
 
 fn header_action(icon: &str, title: &str, tooltip: &str) -> (gtk::Button, gtk::Label) {
@@ -54,6 +59,9 @@ fn header_action(icon: &str, title: &str, tooltip: &str) -> (gtk::Button, gtk::L
     button.set_tooltip_text(Some(tooltip));
     button.update_property(&[gtk::accessible::Property::Label(title)]);
     button.set_valign(gtk::Align::Center);
+    keep_focus(&button, |button| {
+        button.grab_focus();
+    });
     (button, label)
 }
 
@@ -69,7 +77,11 @@ fn search_field() -> (gtk::SearchEntry, gtk::Box) {
     search.add_css_class("ox-search");
     search.set_width_chars(10);
     search.set_valign(gtk::Align::Center);
-    keep_search_focus(&search);
+    keep_focus(&search, |search| {
+        if let Some(text) = search.delegate().and_downcast::<gtk::Text>() {
+            text.grab_focus_without_selecting();
+        }
+    });
 
     let shortcut = label("Ctrl K", &["ox-kbd"]);
     shortcut.set_accessible_role(gtk::AccessibleRole::Presentation);
@@ -91,32 +103,30 @@ fn search_field() -> (gtk::SearchEntry, gtk::Box) {
     (search, search_box)
 }
 
-fn keep_search_focus(search: &gtk::SearchEntry) {
-    search.connect_state_flags_changed(|search, previous| {
+fn keep_focus<W: IsA<gtk::Widget>>(widget: &W, restore: fn(&W)) {
+    widget.connect_state_flags_changed(move |widget, previous| {
         let focused = gtk::StateFlags::FOCUS_WITHIN;
-        if !previous.contains(focused) || search.state_flags().contains(focused) {
+        if !previous.contains(focused) || widget.state_flags().contains(focused) {
             return;
         }
-        if crate::widgets::hidden_by_breakpoint(search) {
-            restore_on_next_layout(search);
+        if crate::widgets::hidden_by_breakpoint(widget) {
+            restore_on_next_layout(widget, restore);
         }
     });
 }
 
-fn restore_on_next_layout(search: &gtk::SearchEntry) {
-    let Some(window) = search.root().and_downcast::<gtk::Window>() else {
+fn restore_on_next_layout<W: IsA<gtk::Widget>>(widget: &W, restore: fn(&W)) {
+    let Some(window) = widget.root().and_downcast::<gtk::Window>() else {
         return;
     };
-    let weak = search.downgrade();
+    let weak = widget.downgrade();
     let retry = Cell::new(true);
     window.add_tick_callback(move |_, _| {
-        let Some(search) = weak.upgrade() else {
+        let Some(widget) = weak.upgrade() else {
             return glib::ControlFlow::Break;
         };
-        if search.is_mapped() {
-            if let Some(text) = search.delegate().and_downcast::<gtk::Text>() {
-                text.grab_focus_without_selecting();
-            }
+        if widget.is_mapped() {
+            restore(&widget);
         } else if retry.replace(false) {
             return glib::ControlFlow::Continue;
         }
