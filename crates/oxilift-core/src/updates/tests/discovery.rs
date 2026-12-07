@@ -163,6 +163,29 @@ async fn latest_release_prefers_digest_and_uses_digest_if_current_version_unknow
 }
 
 #[tokio::test]
+async fn a_missing_installed_image_is_not_up_to_date() {
+    let h = Harness::new();
+    let app = h.app();
+    let server = Server::start().await;
+    let latest = format!("{RELEASES}/latest");
+    server.json(
+        &latest,
+        release(
+            "v1.0",
+            &[server.asset("Demo-1.AppImage", Some(&app.sha256))],
+        ),
+    );
+    std::fs::remove_file(&app.path).unwrap();
+    let result = server.client().check(&app).await;
+
+    assert!(
+        matches!(result, Err(UpdateError::MissingImage)),
+        "{result:?}"
+    );
+    assert!(server.requests().is_empty());
+}
+
+#[tokio::test]
 async fn prerelease_skips_drafts_and_reads_only_matching_sha256sums_entry() {
     let h = Harness::new();
     let server = Server::start().await;

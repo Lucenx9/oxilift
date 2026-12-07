@@ -18,6 +18,7 @@ pub(super) enum CheckMessage {
 pub(super) enum Reason {
     SelfUpdating,
     UnknownSource,
+    MissingImage,
     NoAsset(String),
     Failure(FailureReason),
     Timeout(String),
@@ -31,6 +32,7 @@ impl From<&UpdateError> for CheckMessage {
         let reason = match error {
             E::SelfUpdating => Reason::SelfUpdating,
             E::InvalidSource(_) | E::UnknownSource => Reason::UnknownSource,
+            E::MissingImage => Reason::MissingImage,
             E::NoAsset(pattern) => Reason::NoAsset(pattern.clone()),
             E::NoChecksum => Reason::Failure(FailureReason::NoChecksum),
             E::ChecksumMismatch { .. } => Reason::Failure(FailureReason::ChecksumMismatch),
@@ -73,6 +75,7 @@ impl CheckMessage {
             Self::Reason(reason) => match reason {
                 Reason::SelfUpdating => gettext("This app updates itself."),
                 Reason::UnknownSource => gettext("No supported update source."),
+                Reason::MissingImage => gettext("File missing"),
                 Reason::NoAsset(pattern) => {
                     fill("The latest release has no file matching {}.", &[pattern])
                 }
