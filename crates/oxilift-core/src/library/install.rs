@@ -287,6 +287,12 @@ fn can_keep_previous(old: &AppRecord, previous: PreviousVersion) -> Result<bool>
     }
     match super::removal::verify_current_image(old, None) {
         Err(LibraryError::Changed(_)) => Ok(false),
+        Err(LibraryError::Io { source, .. })
+            if previous == PreviousVersion::VerifyAndKeep
+                && source.kind() == io::ErrorKind::PermissionDenied =>
+        {
+            Ok(false)
+        }
         other => other,
     }
 }

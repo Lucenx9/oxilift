@@ -209,10 +209,11 @@ lock. It refuses when the installed app's SHA-256 differs from the one the
 review compared against, and changes only what the review shows
 (integration, menu name), so edits made in Details meanwhile survive.
 Replacing an app keeps the previous file at its original path for rollback
-if it still matches the recorded SHA-256. A changed file is left in place
-and does not take a slot from an older rollback version. After a Move, the
-user's original is deleted only if it is still the same inode and
-still holds the reviewed bytes, and only after the lock is released.
+if it can be verified against the recorded SHA-256. A changed file or one
+without read permission is left in place and does not take a slot from an
+older rollback version. After a Move, the user's original is deleted only
+if it is still the same inode and still holds the reviewed bytes, and only
+after the lock is released.
 
 The review records the installed app as it saw it (file SHA-256, integration,
 menu name); any difference at install time means *review again*. A removal

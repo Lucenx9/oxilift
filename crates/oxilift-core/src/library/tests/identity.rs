@@ -178,6 +178,40 @@ fn a_reviewed_upgrade_keeps_the_last_usable_rollback_version() {
 }
 
 #[test]
+fn a_reviewed_upgrade_leaves_an_unreadable_previous_image_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let original = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let replacement = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    let installed = lib
+        .install(&original, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let permissions = installed.path.metadata().unwrap().permissions();
+    std::fs::set_permissions(&installed.path, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let review = review_of(&replacement, Some(&installed), InstallMode::Copy);
+    let updated = install_reviewed(&mut lib, &env, &replacement.path, review).unwrap();
+    assert_eq!(updated.sha256, replacement.sha256);
+    assert!(updated.versions.is_empty());
+    assert_eq!(
+        installed.path.metadata().unwrap().permissions().mode() & 0o777,
+        0
+    );
+
+    std::fs::set_permissions(&installed.path, permissions).unwrap();
+    assert_eq!(
+        appimage::sha256_file(&installed.path).unwrap(),
+        original.sha256
+    );
+}
+
+#[test]
 fn legacy_conflict_can_be_kept_separate_across_reopen_rollback_and_removal() {
     let env = env();
     let (mut lib, notebook) = install_first(&env);
