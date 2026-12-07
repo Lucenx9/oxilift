@@ -407,13 +407,21 @@ def oxilift_window():
 
 
 def check_menu_status(desktop, atspi):
+    from gi.repository import GLib
+
     def first_has_status(status):
-        for row in accessibles(desktop):
-            if row.get_role() == atspi.Role.TABLE_ROW:
-                labels = set(accessible_names(row, atspi.Role.LABEL))
-                if {"First", status} <= labels:
-                    return True
-        return False
+        try:
+            return any(
+                {"First", status} <= set(accessible_names(row, atspi.Role.LABEL))
+                for row in accessibles(desktop)
+                if row.get_role() == atspi.Role.TABLE_ROW
+            )
+        except GLib.Error as error:
+            # A Library refresh can remove a row while AT-SPI is reading it.
+            missing_accessible = 'No such interface “org.a11y.atspi.Accessible”'
+            if error.domain == "atspi_error" and error.message.startswith(missing_accessible):
+                return False
+            raise
 
     wait_for(lambda: first_has_status("Outside app menu"), "First outside the app menu")
     directory = Path(os.environ["XDG_DATA_HOME"]) / "applications"
