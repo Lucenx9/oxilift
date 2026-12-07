@@ -431,7 +431,7 @@ impl Ui {
             .set_snapshot(snap, move |p| backend.display(p));
         self.pages()
             .sidebar
-            .set_storage(snap.storage.0, snap.storage.1, snap.disk);
+            .set_storage(snap.storage, snap.apps_volume);
     }
 
     /// Keeps an open details page in step with the library; leaves it if

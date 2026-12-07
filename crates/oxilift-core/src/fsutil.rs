@@ -90,6 +90,43 @@ pub fn disk_usage(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
+/// Btrfs filesystem UUID, shared by all subvolumes on the filesystem.
+pub fn btrfs_filesystem_id(path: &Path) -> Option<[u8; 16]> {
+    use rustix::ioctl::{self, Opcode, Updater};
+
+    // The Linux BTRFS_IOC_FS_INFO buffer is 1 KiB. Only the UUID is used.
+    #[repr(C)]
+    struct FsInfo {
+        max_id: u64,
+        num_devices: u64,
+        fsid: [u8; 16],
+        rest: [u8; 992],
+    }
+
+    const BTRFS_SUPER_MAGIC: u32 = 0x9123_683e;
+    const FS_INFO: Opcode = ioctl::opcode::read::<FsInfo>(0x94, 31);
+
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY;
+    let file = fs::open(path, flags, Mode::empty()).ok()?;
+    if fs::fstatfs(&file).ok()?.f_type as u32 != BTRFS_SUPER_MAGIC {
+        return None;
+    }
+    let kind = FileType::from_raw_mode(fs::fstat(&file).ok()?.st_mode);
+    if !matches!(kind, FileType::RegularFile | FileType::Directory) {
+        return None;
+    }
+    let mut info = FsInfo {
+        max_id: 0,
+        num_devices: 0,
+        fsid: [0; 16],
+        rest: [0; 992],
+    };
+    // SAFETY: The descriptor refers to a Btrfs file or directory. The
+    // initialized buffer matches the Linux ioctl's size, alignment and layout.
+    unsafe { ioctl::ioctl(file, Updater::<FS_INFO, _>::new(&mut info)) }.ok()?;
+    Some(info.fsid)
+}
+
 /// Removes a file, symlink or directory tree; missing is not an error.
 pub fn remove_path(path: &Path) -> io::Result<()> {
     let result = match std::fs::symlink_metadata(path) {

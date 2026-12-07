@@ -110,12 +110,51 @@ pub struct Snapshot {
     pub locations: Vec<(PathBuf, usize)>,
     /// Bytes of current AppImages and of kept versions.
     pub storage: (u64, u64),
-    /// Size of the filesystem holding the apps folder, when known.
-    pub disk: Option<u64>,
+    pub apps_volume: AppsVolume,
     /// AppImages in the user's Downloads folder (for the empty state).
     pub in_downloads: Vec<PathBuf>,
     /// App icons, decoded on the worker.
     pub icons: Vec<(PathBuf, gtk::gdk::Texture)>,
+}
+
+/// Managed AppImage bytes on the filesystem that holds the apps folder.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AppsVolume {
+    device: Option<u64>,
+    btrfs_id: Option<[u8; 16]>,
+    pub capacity: Option<u64>,
+    pub current: u64,
+    pub kept: u64,
+}
+
+impl AppsVolume {
+    fn at(dir: &Path) -> Self {
+        let Some((existing, device)) = dir
+            .ancestors()
+            .find_map(|path| path.metadata().ok().map(|file| (path, file.dev())))
+        else {
+            return Self::default();
+        };
+        Self {
+            device: Some(device),
+            btrfs_id: oxilift_core::fsutil::btrfs_filesystem_id(existing),
+            capacity: filesystem_bytes(existing, "filesystem::size"),
+            ..Self::default()
+        }
+    }
+
+    fn size_here(&self, path: &Path, file: &std::fs::Metadata) -> u64 {
+        // Btrfs gives subvolumes different devices but a shared capacity.
+        if self.device == Some(file.dev())
+            || self
+                .btrfs_id
+                .is_some_and(|id| oxilift_core::fsutil::btrfs_filesystem_id(path) == Some(id))
+        {
+            file.len()
+        } else {
+            0
+        }
+    }
 }
 
 pub struct Backend {
@@ -341,7 +380,12 @@ impl Backend {
             if let Some(l) = leftover {
                 l.remove();
             }
-            let entry = Entry::managed(&paths, &record, launcher::is_running(&record.path));
+            let entry = Entry::managed(
+                &paths,
+                &record,
+                launcher::is_running(&record.path),
+                &mut AppsVolume::default(),
+            );
             let icon = entry
                 .icon
                 .as_ref()
@@ -444,14 +488,6 @@ impl Backend {
     }
 }
 
-fn disk_size(path: &Path) -> Option<u64> {
-    use gtk::gio::prelude::FileExt;
-    gtk::gio::File::for_path(path)
-        .query_filesystem_info("filesystem::size", gtk::gio::Cancellable::NONE)
-        .ok()
-        .map(|i| i.attribute_uint64("filesystem::size"))
-}
-
 /// An inspected file and the installed app with the same id, if any.
 #[derive(Debug, Clone)]
 pub struct Inspected {
@@ -478,12 +514,16 @@ fn matches_installed_copy(app: &AppRecord, incoming: &appimage::AppImageInfo) ->
 /// Free bytes on the filesystem holding `dir` (or its nearest existing
 /// parent, for an apps folder that isn't created yet).
 pub(crate) fn free_space(dir: &Path) -> Option<u64> {
+    filesystem_bytes(dir, "filesystem::free")
+}
+
+fn filesystem_bytes(dir: &Path, attribute: &str) -> Option<u64> {
     use gtk::gio::prelude::FileExt;
     let existing = dir.ancestors().find(|p| p.exists())?;
     gtk::gio::File::for_path(existing)
-        .query_filesystem_info("filesystem::free", gtk::gio::Cancellable::NONE)
+        .query_filesystem_info(attribute, gtk::gio::Cancellable::NONE)
         .ok()
-        .map(|i| i.attribute_uint64("filesystem::free"))
+        .map(|i| i.attribute_uint64(attribute))
 }
 
 /// Locks the library, recovering from a poisoned lock (a panic elsewhere
@@ -505,14 +545,19 @@ pub fn source_kind(record: &AppRecord) -> SourceKind {
 
 impl Entry {
     /// Library row for an installed app.
-    fn managed(paths: &Paths, r: &AppRecord, running: bool) -> Self {
+    fn managed(paths: &Paths, r: &AppRecord, running: bool, volume: &mut AppsVolume) -> Self {
         let probe_started = Instant::now();
-        let file_size = image_file_size(&r.path);
+        let file = image_file_metadata(&r.path);
+        if let Some(file) = &file {
+            volume.current = volume
+                .current
+                .saturating_add(volume.size_here(&r.path, file));
+        }
         Self {
             name: r.name.clone(),
             version: r.version.clone(),
             path: r.path.clone(),
-            size: file_size.unwrap_or(r.size),
+            size: file.as_ref().map_or(r.size, std::fs::Metadata::len),
             status: if r.settings.integration.is_integrated()
                 && integration::menu_entry_allows_display(paths, &r.id)
             {
@@ -526,23 +571,24 @@ impl Entry {
             last_used: r.last_used,
             installed_at: r.installed_at,
             update: None,
-            missing: file_size.is_none(),
-            present_at: file_size.map(|_| probe_started),
+            missing: file.is_none(),
+            present_at: file.map(|_| probe_started),
             kept_sizes: r
                 .versions
                 .iter()
-                .filter_map(|v| Some((v.path.clone(), image_file_size(&v.path)?)))
+                .filter_map(|v| {
+                    let file = image_file_metadata(&v.path)?;
+                    volume.kept = volume.kept.saturating_add(volume.size_here(&v.path, &file));
+                    Some((v.path.clone(), file.len()))
+                })
                 .collect(),
             record: Some(r.clone()),
         }
     }
 }
 
-fn image_file_size(path: &Path) -> Option<u64> {
-    path.metadata()
-        .ok()
-        .filter(std::fs::Metadata::is_file)
-        .map(|file| file.len())
+fn image_file_metadata(path: &Path) -> Option<std::fs::Metadata> {
+    path.metadata().ok().filter(std::fs::Metadata::is_file)
 }
 
 pub fn in_apps_folder(source: &Path, destination: &Path) -> bool {
@@ -601,9 +647,11 @@ fn build_snapshot(
     );
     let total = managed.len() + unmanaged.len();
     let mut entries = Vec::with_capacity(total);
+    let mut apps_volume = AppsVolume::at(&lib.paths().apps_dir);
     for record in managed {
         let running = running.contains(&record.path);
-        entries.push(Entry::managed(lib.paths(), record, running));
+        let entry = Entry::managed(lib.paths(), record, running, &mut apps_volume);
+        entries.push(entry);
         progress(entries.len(), total);
     }
     let current = entries
@@ -646,7 +694,7 @@ fn build_snapshot(
         entries,
         locations,
         storage: (current, kept),
-        disk: disk_size(&lib.paths().home),
+        apps_volume,
         in_downloads,
         icons: Vec::new(),
     }
@@ -672,6 +720,77 @@ mod tests {
             &root.path().join("Example.AppImage"),
             &apps
         ));
+    }
+
+    #[test]
+    fn storage_meter_counts_only_appimages_on_the_selected_volume() {
+        let root = tempfile::tempdir().unwrap();
+        let Ok(other) = tempfile::tempdir_in("/dev/shm") else {
+            return;
+        };
+        if root.path().metadata().unwrap().dev() == other.path().metadata().unwrap().dev() {
+            return;
+        }
+        let mut library = Library::open(Paths::under(root.path())).unwrap();
+        let apps = library.paths().apps_dir.clone();
+        for version in ["1.0", "2.0"] {
+            let image = root.path().join(format!("Demo-{version}.AppImage"));
+            Fixture::app("org.example.Demo", "Demo", version)
+                .write_to(&image)
+                .unwrap();
+            let info = appimage::inspect(&image).unwrap();
+            library.install(&info, &InstallOptions::default()).unwrap();
+        }
+        let demo = library.get("org.example.Demo").unwrap();
+        let local = (demo.size, demo.versions[0].size);
+        let foreign = other.path().join("Foreign.AppImage");
+        Fixture::app("org.example.Foreign", "Foreign", "1.0")
+            .write_to(&foreign)
+            .unwrap();
+        let info = appimage::inspect(&foreign).unwrap();
+        let foreign_size = library
+            .install(
+                &info,
+                &InstallOptions {
+                    mode: oxilift_core::library::InstallMode::InPlace,
+                    ..InstallOptions::default()
+                },
+            )
+            .unwrap()
+            .size;
+
+        for (dir, (current, kept)) in [
+            (apps, local),
+            (other.path().join("Not created yet"), (foreign_size, 0)),
+        ] {
+            library.set_apps_dir(dir);
+            let snapshot = build_snapshot(&library, &[], None, |_, _| {});
+            assert_eq!(snapshot.storage, (local.0 + foreign_size, local.1));
+            assert_eq!(snapshot.apps_volume.current, current);
+            assert_eq!(snapshot.apps_volume.kept, kept);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the Btrfs fixture mounted under OXILIFT_TEST_BTRFS_ROOT"]
+    fn storage_meter_counts_sibling_btrfs_subvolumes_as_one_filesystem() {
+        let root =
+            PathBuf::from(std::env::var_os("OXILIFT_TEST_BTRFS_ROOT").expect("Btrfs fixture root"));
+        let volume = AppsVolume::at(&root.join("main/apps"));
+        let local = root.join("main/apps/Current.AppImage");
+        let sibling = root.join("main/retained/Previous.AppImage");
+        let other = root.join("other/Foreign.AppImage");
+        let local_file = local.metadata().unwrap();
+        let sibling_file = sibling.metadata().unwrap();
+        let other_file = other.metadata().unwrap();
+        assert_ne!(local_file.dev(), sibling_file.dev());
+        assert!(volume.capacity.is_some_and(|capacity| capacity > 0));
+        assert_eq!(volume.size_here(&local, &local_file), local_file.len());
+        assert_eq!(
+            volume.size_here(&sibling, &sibling_file),
+            sibling_file.len()
+        );
+        assert_eq!(volume.size_here(&other, &other_file), 0);
     }
 
     #[test]

@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-07 01:47+0000\n"
+"POT-Creation-Date: 2026-12-07 01:56+0000\n"
 "PO-Revision-Date: 2026-12-04 18:00+0100\n"
 "Last-Translator: Oxilift contributors\n"
 "Language-Team: Italian\n"
@@ -1251,7 +1251,7 @@ msgstr "Sezioni delle impostazioni"
 
 #: crates/oxilift-gtk/src/settings_page/mod.rs:158
 #: crates/oxilift-gtk/src/settings_page/mod.rs:556
-#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:349
+#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:359
 #: crates/oxilift-gtk/src/sidebar/footer.rs:37
 msgid "Settings"
 msgstr "Impostazioni"
@@ -1680,44 +1680,44 @@ msgstr "Fonte sconosciuta"
 msgid "No apps in the library"
 msgstr "Nessuna app in libreria"
 
-#: crates/oxilift-gtk/src/sidebar.rs:264
+#: crates/oxilift-gtk/src/sidebar.rs:252
 msgid "{} in current versions, {} kept for rollback"
 msgstr "{} nelle versioni attuali, {} conservati per il ripristino"
 
-#: crates/oxilift-gtk/src/sidebar.rs:396
+#: crates/oxilift-gtk/src/sidebar.rs:406
 msgid "Main"
 msgstr "Principale"
 
-#: crates/oxilift-gtk/src/sidebar.rs:440
+#: crates/oxilift-gtk/src/sidebar.rs:450
 msgid "Download queue"
 msgstr "Coda di download"
 
-#: crates/oxilift-gtk/src/sidebar.rs:444
+#: crates/oxilift-gtk/src/sidebar.rs:454
 msgid "Active"
 msgstr "Attivi"
 
-#: crates/oxilift-gtk/src/sidebar.rs:475
+#: crates/oxilift-gtk/src/sidebar.rs:485
 msgid "{} of {}"
 msgstr "{} di {}"
 
-#: crates/oxilift-gtk/src/sidebar.rs:488
+#: crates/oxilift-gtk/src/sidebar.rs:498
 #: crates/oxilift-gtk/src/updates_page/rows.rs:85
 msgid "{}/s"
 msgstr "{}/s"
 
-#: crates/oxilift-gtk/src/sidebar.rs:495
+#: crates/oxilift-gtk/src/sidebar.rs:505
 msgid "done"
 msgstr "completato"
 
-#: crates/oxilift-gtk/src/sidebar.rs:496
+#: crates/oxilift-gtk/src/sidebar.rs:506
 msgid "current step"
 msgstr "passo attuale"
 
-#: crates/oxilift-gtk/src/sidebar.rs:497
+#: crates/oxilift-gtk/src/sidebar.rs:507
 msgid "not started"
 msgstr "non iniziato"
 
-#: crates/oxilift-gtk/src/sidebar.rs:517
+#: crates/oxilift-gtk/src/sidebar.rs:527
 msgid "Import steps"
 msgstr "Passi dell’importazione"
 
@@ -1726,9 +1726,9 @@ msgstr "Passi dell’importazione"
 msgid "Restart to update"
 msgstr "Riavvia per aggiornare"
 
-#: crates/oxilift-gtk/src/sidebar/footer.rs:93
-msgid "Disk space used by AppImages"
-msgstr "Spazio su disco usato dalle AppImage"
+#: crates/oxilift-gtk/src/sidebar/footer.rs:92
+msgid "AppImage storage on the apps volume"
+msgstr "Spazio occupato dalle AppImage sul volume delle app"
 
 #: crates/oxilift-gtk/src/sidebar/locations.rs:87
 msgid "Show apps in {}"
@@ -2235,6 +2235,9 @@ msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] "{n} file"
 msgstr[1] "{n} file"
+
+#~ msgid "Disk space used by AppImages"
+#~ msgstr "Spazio su disco usato dalle AppImage"
 
 #~ msgid "Integrated"
 #~ msgstr "Integrata"
