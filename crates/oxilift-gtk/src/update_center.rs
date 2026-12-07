@@ -258,8 +258,6 @@ impl State {
         };
         self.examined = found.examined;
         self.failures = found.failures;
-        self.searched.extend(found.searched);
-        self.suggestions.extend(found.suggestions);
         let new = newly_found(&self.pending, &found.available);
         merge(&mut self.pending, found.available, |id| {
             !stale.contains(id) && (waiting_retries.contains(id) || self.failures.contains_key(id))
@@ -380,6 +378,8 @@ pub struct UpdateCenter {
     retry: RefCell<HashSet<String>>,
     /// A check was asked for while one ran; it may predate the request.
     check_again: Cell<bool>,
+    suggesting: Cell<bool>,
+    suggest_again: Cell<bool>,
     listener: RefCell<Option<Listener>>,
 }
 
@@ -414,6 +414,8 @@ impl UpdateCenter {
             require_checksum: Cell::new(config.updates.require_checksum),
             retry: RefCell::default(),
             check_again: Cell::default(),
+            suggesting: Cell::default(),
+            suggest_again: Cell::default(),
             listener: RefCell::default(),
         });
         // tokio's channel doesn't need the tokio runtime to be awaited.
@@ -508,24 +510,58 @@ impl UpdateCenter {
             self.check_again.set(true);
             return;
         }
-        let searched = {
+        {
             let mut state = self.state.borrow_mut();
             state.checking = true;
             state.changed_during_check.clear();
             state.present_during_check.clear();
-            state.searched.clone()
-        };
+        }
         let retries = std::mem::take(&mut *self.retry.borrow_mut());
         self.notify(Change::List);
         let weak = self.me.clone();
         let (client, library) = (self.client.clone(), self.library.clone());
         glib::spawn_future_local(async move {
             let found = runtime()
-                .spawn(check_all(client, library, searched))
+                .spawn(check_all(client, library))
                 .await
                 .map_err(|e| anyhow!("update check failed: {e}"));
             if let Some(center) = weak.upgrade() {
                 center.finish_check(found, retries);
+            }
+        });
+        self.suggest_sources();
+    }
+
+    fn suggest_sources(&self) {
+        if self.suggesting.replace(true) {
+            self.suggest_again.set(true);
+            return;
+        }
+        let weak = self.me.clone();
+        let (client, library) = (self.client.clone(), self.library.clone());
+        let searched = self.state.borrow().searched.clone();
+        glib::spawn_future_local(async move {
+            let found = runtime()
+                .spawn(check::suggest(client, library, searched))
+                .await;
+            let Some(center) = weak.upgrade() else { return };
+            center.suggesting.set(false);
+            match found {
+                Ok((suggestions, answered)) => {
+                    let changed = !suggestions.is_empty();
+                    {
+                        let mut state = center.state.borrow_mut();
+                        state.searched.extend(answered);
+                        state.suggestions.extend(suggestions);
+                    }
+                    if changed {
+                        center.notify(Change::List);
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "GitHub suggestion lookup failed"),
+            }
+            if center.suggest_again.take() {
+                center.suggest_sources();
             }
         });
     }
@@ -1031,16 +1067,9 @@ mod tests {
         let mut state = State::default();
         state.reconcile(std::iter::once(&original));
         let repo = ("owner".into(), "example".into());
-        state.record(
-            Found {
-                suggestions: HashMap::from([(original.name.clone(), repo.clone())]),
-                searched: vec![original.name.clone()],
-                examined: installed_apps(std::iter::once(&original)),
-                ..Found::default()
-            },
-            1,
-            &HashSet::new(),
-        );
+        state
+            .suggestions
+            .insert(original.name.clone(), repo.clone());
         assert_eq!(state.github_suggestion(&original), Some(&repo));
 
         let mut replacement = original;
