@@ -17,6 +17,16 @@ allow = [
     "Zlib",
 ]
 
+# The character encoding tables and helpers used by the gettext catalog reader.
+exceptions = [
+    { crate = "encoding-index-japanese@1.20141219.5", allow = ["CC0-1.0"] },
+    { crate = "encoding-index-korean@1.20141219.5", allow = ["CC0-1.0"] },
+    { crate = "encoding-index-simpchinese@1.20141219.5", allow = ["CC0-1.0"] },
+    { crate = "encoding-index-singlebyte@1.20141219.5", allow = ["CC0-1.0"] },
+    { crate = "encoding-index-tradchinese@1.20141219.5", allow = ["CC0-1.0"] },
+    { crate = "encoding_index_tests@0.1.4", allow = ["CC0-1.0"] },
+]
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"

@@ -61,6 +61,8 @@ Steps: Choose file → Inspect → Review & integrate → Install.
 ### 5. Settings
 Settings opens in the main window. The sidebar lists Storage, Updates, Desktop integration, Appearance, Notifications, Advanced & diagnostics, and Legal with symbolic icons. The selected category fills a single column. Each preference row has its label and optional description on the left and its control on the right.
 
+Appearance includes a Language dropdown. Auto follows the system language. Selecting a language updates the open window and keeps keyboard focus on the dropdown. Labels supplied by GTK, libadwaita and system dialogs follow the desktop language. Launched AppImages inherit the desktop locale.
+
 Search spans every category and groups matching rows by category. In a narrow window, **All categories** returns from the selected category to the category list.
 
 ### 6. States

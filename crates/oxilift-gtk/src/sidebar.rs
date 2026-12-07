@@ -54,7 +54,7 @@ const NAV: [(Page, &str, &str); 3] = [
 ];
 
 impl Sidebar {
-    pub fn new(on_action: Rc<dyn Fn(SidebarAction)>, app: &adw::Application) -> Rc<Self> {
+    pub fn new(on_action: Rc<dyn Fn(SidebarAction)>, window: &adw::ApplicationWindow) -> Rc<Self> {
         let root = vbox(0);
         root.add_css_class("ox-sidebar");
         root.set_size_request(216, -1);
@@ -84,10 +84,10 @@ impl Sidebar {
         middle.append(&steps.0);
         let queue = QueueCard::new();
         middle.append(&queue.root);
-        let (footer, storage_label, storage_bar) = footer::build(&on_action, app);
+        let (footer, storage_label, storage_bar) = footer::build(&on_action, window);
         root.append(&footer);
 
-        let (rail, rail_buttons, rail_dot) = build_rail(on_action, app);
+        let (rail, rail_buttons, rail_dot) = build_rail(on_action, window);
         Rc::new(Self {
             root,
             rail,
@@ -149,7 +149,11 @@ impl Sidebar {
             {
                 b.grab_focus();
             }
-        } else if let Some(row) = self.nav_rows().find(|row| row.has_css_class("active")) {
+        } else if let Some(row) = self
+            .nav_rows()
+            .chain(self.locations.rows())
+            .find(|row| row.has_css_class("active"))
+        {
             row.grab_focus();
         }
     }
@@ -322,7 +326,7 @@ fn nav_row(icon: &str, text: &str, trailing: Option<&gtk::Label>) -> gtk::ListBo
 
 fn build_rail(
     on_action: Rc<dyn Fn(SidebarAction)>,
-    app: &adw::Application,
+    window: &adw::ApplicationWindow,
 ) -> (gtk::Box, Vec<(Page, gtk::Button)>, gtk::Box) {
     let rail = vbox(4);
     rail.add_css_class("ox-rail");
@@ -336,7 +340,7 @@ fn build_rail(
     let footer = vbox(4);
     footer.set_vexpand(true);
     footer.set_valign(gtk::Align::End);
-    footer.append(&footer::restart_button(app));
+    footer.append(&footer::restart_button(window));
     let mut buttons = Vec::new();
     let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     for (page, icon, text) in
@@ -529,7 +533,7 @@ fn build_steps() -> (gtk::Box, Vec<gtk::Box>) {
                 Some("check"),
             );
             row.append(&badge);
-            let title = widgets::wrapped(&gettext(*name), &[]);
+            let title = widgets::wrapped(&gettext(name), &[]);
             title.set_hexpand(true);
             row.append(&title);
             list.append(&row);

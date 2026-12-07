@@ -137,6 +137,8 @@ pub enum LibraryView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
+    /// Translation language code. None follows the desktop language.
+    pub language: Option<String>,
     pub theme: Theme,
     pub accent: Accent,
     pub density: Density,
@@ -203,6 +205,7 @@ impl Default for Notifications {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
+            language: None,
             theme: Theme::System,
             accent: Accent::Copper,
             density: Density::Comfortable,
@@ -274,6 +277,7 @@ mod tests {
         cfg.storage.keep_versions = 5;
         cfg.updates.auto_update_oxilift = false;
         cfg.appearance.theme = Theme::Dark;
+        cfg.appearance.language = Some("it".into());
         cfg.integration.watch_folders = vec!["/home/u/Downloads".into()];
         cfg.save(&path).unwrap();
         assert_eq!(Config::load(&path).unwrap(), cfg);

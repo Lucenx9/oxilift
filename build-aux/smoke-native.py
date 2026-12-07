@@ -34,6 +34,7 @@ def isolate_desktop(root, prefix):
     os.environ["GDK_BACKEND"] = "x11"
     os.environ["GTK_A11Y"] = "atspi"
     os.environ["LC_ALL"] = "C.UTF-8"
+    os.environ["LANGUAGE"] = "en"
     config = root / "config" / "oxilift"
     config.mkdir()
     (config / "config.toml").write_text(
@@ -346,6 +347,14 @@ def check_update_source_focus(window, desktop, atspi):
     )
 
 
+def oxilift_window():
+    return subprocess.check_output(
+        ["xdotool", "search", "--sync", "--onlyvisible", "--name", "^Oxilift$"],
+        text=True,
+        timeout=15,
+    ).splitlines()[0]
+
+
 def launch_native(handler):
     import gi
 
@@ -354,11 +363,7 @@ def launch_native(handler):
 
     if not handler.launch([], None):
         raise RuntimeError("GIO could not launch the native installation")
-    window = subprocess.check_output(
-        ["xdotool", "search", "--sync", "--onlyvisible", "--name", "^Oxilift$"],
-        text=True,
-        timeout=15,
-    ).splitlines()[0]
+    window = oxilift_window()
     desktop = Atspi.get_desktop(0)
     resize_window(window, 640, 480)
     subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
@@ -385,10 +390,31 @@ def launch_native(handler):
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     wait_for(lambda: not search_text(search, Atspi), "the Library search to clear before opening Details")
     check_launch_options_focus(desktop, Atspi)
+    check_language_switch(window, desktop, Atspi)
     check_update_source_focus(window, desktop, Atspi)
     click_named(window, desktop, Atspi, "Import")
     check_sidebar_label(desktop, Atspi, "Install")
     subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
+    wait_for_quit(Gio, GLib)
+    # English was chosen explicitly. Reopen on an Italian desktop with the same config.
+    context = Gio.AppLaunchContext()
+    context.setenv("LANGUAGE", "it_IT:en")
+    if not handler.launch([], context):
+        raise RuntimeError("GIO could not relaunch Oxilift")
+    window = oxilift_window()
+    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+    wait_for(lambda: "Add AppImage" in accessible_names(desktop), "saved English after relaunch")
+    subprocess.run(["xdotool", "key", "ctrl+comma"], check=True)
+    click_named(window, desktop, Atspi, "Appearance")
+    open_language_dropdown(desktop, Atspi, "Language")
+    subprocess.run(["xdotool", "key", "Home", "Return"], check=True)
+    wait_for(lambda: "Auto usa la lingua del sistema" in accessible_names(desktop),
+             "Auto to return to the Italian desktop language")
+    subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
+    wait_for_quit(Gio, GLib)
+
+
+def wait_for_quit(Gio, GLib):
     bus = Gio.DBusProxy.new_for_bus_sync(
         Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
         "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", None,
@@ -400,6 +426,41 @@ def launch_native(handler):
         return not reply.unpack()[0]
 
     wait_for(app_closed, "Oxilift to quit")
+
+
+def open_language_dropdown(desktop, atspi, title):
+    dropdown = wait_for(
+        lambda: next((item for item in accessibles(desktop)
+                      if item.get_role() == atspi.Role.COMBO_BOX and item.get_name() == title), None),
+        "the language dropdown",
+    )
+    toggle = next(item for item in accessibles(dropdown) if item.get_role() == atspi.Role.TOGGLE_BUTTON)
+    if not toggle.get_action_iface().do_action(0):
+        raise RuntimeError("Could not open the language dropdown")
+    wait_for(lambda: {"Auto", "English", "Italiano"}.issubset(accessible_names(desktop)),
+             "language choices in the open dropdown")
+
+
+def check_language_switch(window, desktop, atspi):
+    def choose(category, title, keys, translated):
+        subprocess.run(["xdotool", "key", "ctrl+comma"], check=True)
+        click_named(window, desktop, atspi, category)
+        open_language_dropdown(desktop, atspi, title)
+        subprocess.run(["xdotool", "key", *keys, "Return"], check=True)
+        wait_for(lambda: translated in accessible_names(desktop), "Settings to change language in place")
+        wait_for(lambda: any(has_focus(item, atspi) and item.get_name() in ("Language", "Lingua")
+                             for item in accessibles(desktop)), "focus on the translated language dropdown")
+        subprocess.run(["xdotool", "key", "Escape"], check=True)
+
+    choose("Appearance", "Language", ["Home", "Down", "Down"], "Auto usa la lingua del sistema")
+    draft = wait_for(lambda: next((item for item in accessibles(desktop)
+                                   if item.get_name() == "Argomenti" and item.get_role() == atspi.Role.TEXT), None),
+                     "the translated launch options editor")
+    if search_text(draft, atspi) != "--example":
+        raise RuntimeError("Changing language discarded the unsaved launch arguments")
+    choose("Aspetto", "Lingua", ["Home", "Down"], "Auto follows the system language")
+    subprocess.run(["xdotool", "key", "alt+Left"], check=True)
+    library_search(desktop, atspi)
 
 
 def check_file_argument(root, prefix, handler):

@@ -85,7 +85,7 @@ impl Sort {
         Self::ALL
             .iter()
             .find(|(s, _, _)| *s == self)
-            .map(|(_, _, t)| gettext(*t))
+            .map(|(_, _, t)| gettext(t))
             .unwrap_or_default()
     }
 
@@ -198,6 +198,7 @@ pub struct LibraryPage {
     filter: gtk::CustomFilter,
     selection: gtk::SingleSelection,
     query: Rc<Query>,
+    sort: Rc<Cell<Sort>>,
     view: Cell<LibraryView>,
     check_label: gtk::Label,
     toolbar: chrome::Toolbar,
@@ -247,6 +248,46 @@ impl LibraryPage {
 
     pub fn widget(&self) -> gtk::Widget {
         self.root.clone().upcast()
+    }
+
+    pub fn restore_from(&self, old: &Self) {
+        self.set_view(old.view.get());
+        self.set_location(old.location(), old.query.location_name.borrow().clone());
+        let search = old.toolbar.search.text();
+        self.query.set_text(&search);
+        self.toolbar.search.set_text(&search);
+        self.focus_filter(old.query.filter.get());
+        if let Some((_, id, _)) = Sort::ALL
+            .iter()
+            .find(|(sort, _, _)| *sort == old.sort.get())
+        {
+            let _ = self
+                .root
+                .activate_action("lib.sort", Some(&id.to_variant()));
+        }
+    }
+
+    pub fn restore_selection(&self, old: &Self) {
+        self.select_entry(
+            old.selection
+                .selected_item()
+                .and_then(|item| entry_of(&item)),
+        );
+    }
+
+    fn select_entry(&self, selected: Option<Entry>) -> Option<u32> {
+        let selected = selected?;
+        let position = (0..self.selection.n_items()).find(|&i| {
+            self.selection
+                .item(i)
+                .and_then(|item| entry_of(&item))
+                .is_some_and(|entry| {
+                    (selected.id().is_some() && selected.id() == entry.id())
+                        || selected.path == entry.path
+                })
+        })?;
+        self.selection.set_selected(position);
+        Some(position)
     }
 
     pub fn focus_search(&self) {
@@ -384,28 +425,13 @@ impl LibraryPage {
             .collect();
         // A refresh replaces every item; keep the selected app selected so
         // keyboard actions (Enter, Delete) still have a target.
-        let key = |e: &Entry| (e.id().map(str::to_owned), e.path.clone());
         let focused = self.focused_in_views();
         let selected = self
             .selection
             .selected_item()
-            .and_then(|o| entry_of(&o))
-            .map(|e| key(&e));
+            .and_then(|item| entry_of(&item));
         self.store.splice(0, self.store.n_items(), &objects);
-        let position = selected.and_then(|selected| {
-            (0..self.selection.n_items()).find(|&i| {
-                self.selection
-                    .item(i)
-                    .and_then(|o| entry_of(&o))
-                    .is_some_and(|e| {
-                        let k = key(&e);
-                        (k.0.is_some() && k.0 == selected.0) || k.1 == selected.1
-                    })
-            })
-        });
-        if let Some(position) = position {
-            self.selection.set_selected(position);
-        }
+        let position = self.select_entry(selected);
         // If the original action disappeared, leave focus somewhere Enter is safe.
         if focused.is_some_and(|w| !position.is_some_and(|pos| self.states.focus_item(pos, &w))) {
             self.focus_search();
@@ -552,6 +578,7 @@ impl LibraryPage {
             filter: a.filter,
             selection: a.selection,
             query: a.query,
+            sort: a.sort,
             view: Cell::new(LibraryView::List),
             check_label: header.check_label,
             toolbar,

@@ -107,6 +107,7 @@ fn window(
     let loaded = Backend::load().and_then(|b| {
         let center = {
             let cfg = b.config.borrow();
+            crate::i18n::set_language(cfg.appearance.language.as_deref());
             UpdateCenter::new(&cfg, &b.paths, b.library.clone())?
         };
         Ok((Rc::new(b), center))

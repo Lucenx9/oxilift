@@ -12,7 +12,7 @@ const SHOWN: usize = 50;
 pub(super) struct Pane {
     root: gtk::Box,
     empty: gtk::Box,
-    toggle: gtk::Expander,
+    pub(super) toggle: gtk::Expander,
     list: gtk::Box,
     clear: gtk::Button,
 }
