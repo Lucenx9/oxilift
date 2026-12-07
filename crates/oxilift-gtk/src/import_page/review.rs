@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
+use gtk::pango::WrapMode;
 use oxilift_core::appimage::AppImageInfo;
 use oxilift_core::library::{AppRecord, InstallMode, Integration};
 
@@ -129,7 +130,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     details.add_css_class("ox-import-disclosures");
     details.set_selection_mode(gtk::SelectionMode::None);
     let (primary, location, form) = if blocked {
-        let change = review_button(&gettext("Choose another file…"));
+        let change = review_button(&gettext("Choose another file…"), WrapMode::WordChar);
         connect_change_file(&change, handlers);
         (change, None, None)
     } else {
@@ -160,11 +161,11 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     content.append(&columns);
 
     let usage = usage_label(&checks, same_file, info.size, inspected.free);
-    let (bar, cancel) = footer(&usage, &primary, handlers);
+    let footer = footer(&usage, primary, handlers);
     View {
-        widget: adaptive_panel(&content, &columns, &bar, change_caption.as_ref()),
-        primary,
-        cancel,
+        widget: adaptive_panel(&content, &columns, &footer, change_caption.as_ref()),
+        primary: footer.primary,
+        cancel: footer.cancel,
         location,
         form,
         usage,
@@ -189,7 +190,7 @@ fn install_button(
     form: Rc<Form>,
     location: Rc<Location>,
 ) -> gtk::Button {
-    let primary = review_button(label);
+    let primary = review_button(label, WrapMode::WordChar);
     let install = handlers.install.clone();
     primary.connect_clicked(move |button| {
         button.set_sensitive(false);
@@ -206,7 +207,7 @@ fn install_button(
 fn adaptive_panel(
     content: &gtk::Box,
     columns: &gtk::Box,
-    footer: &gtk::Box,
+    footer: &Footer,
     change_caption: Option<&gtk::Label>,
 ) -> gtk::Widget {
     let clamp = adw::Clamp::new();
@@ -220,7 +221,7 @@ fn adaptive_panel(
 
     let page = vbox(0);
     page.append(&scroller);
-    page.append(footer);
+    page.append(&footer.bar);
     let adaptive = adw::BreakpointBin::new();
     adaptive.set_size_request(460, 120);
     let settings = columns.settings();
@@ -236,12 +237,20 @@ fn adaptive_panel(
         breakpoint.add_setter(columns, "homogeneous", Some(&false.to_value()));
     }
     tight.add_setter(
-        footer,
+        &footer.bar,
         "orientation",
         Some(&gtk::Orientation::Vertical.to_value()),
     );
     if let Some(caption) = change_caption {
         tight.add_setter(caption, "visible", Some(&false.to_value()));
+    }
+    // Let long actions request less width in the compact footer.
+    if let Some(caption) = footer.primary.child().and_downcast::<gtk::Label>() {
+        tight.add_setter(
+            &caption,
+            "natural-wrap-mode",
+            Some(&gtk::NaturalWrapMode::Inherit.to_value()),
+        );
     }
     adaptive.set_child(Some(&page));
     adaptive.add_breakpoint(narrow);
@@ -301,11 +310,13 @@ fn connect_change_file(change: &gtk::Button, handlers: &Handlers) {
     change.connect_clicked(move |_| open());
 }
 
-fn review_button(title: &str) -> gtk::Button {
+fn review_button(title: &str, wrap_mode: WrapMode) -> gtk::Button {
     let button = gtk::Button::with_label(title);
     if let Some(caption) = button.child().and_downcast::<gtk::Label>() {
         caption.set_wrap(true);
-        caption.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        caption.set_wrap_mode(wrap_mode);
+        // Prefer a full line when there is room, even in a taller footer.
+        caption.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
         caption.set_justify(gtk::Justification::Center);
     }
     button
@@ -470,28 +481,34 @@ fn space_summary(size: u64, free: Option<u64>) -> String {
     text
 }
 
-fn footer(
-    usage: &gtk::Label,
-    primary: &gtk::Button,
-    handlers: &Handlers,
-) -> (gtk::Box, gtk::Button) {
+struct Footer {
+    bar: gtk::Box,
+    primary: gtk::Button,
+    cancel: gtk::Button,
+}
+
+fn footer(usage: &gtk::Label, primary: gtk::Button, handlers: &Handlers) -> Footer {
     let bar = hbox(8);
     bar.add_css_class("ox-import-footer");
     primary.add_css_class("suggested-action");
     usage.set_hexpand(true);
     usage.set_valign(gtk::Align::Center);
     bar.append(usage);
-    let cancel = review_button(&gettext("Cancel"));
+    let cancel = review_button(&gettext("Cancel"), WrapMode::Word);
     let h = handlers.cancel.clone();
     cancel.connect_clicked(move |_| h());
     let actions = hbox(8);
     actions.set_halign(gtk::Align::End);
     actions.set_valign(gtk::Align::Center);
     actions.append(&cancel);
-    actions.append(primary);
+    actions.append(&primary);
     bar.append(&actions);
-    focus_review(&bar, primary);
-    (bar, cancel)
+    focus_review(&bar, &primary);
+    Footer {
+        bar,
+        primary,
+        cancel,
+    }
 }
 
 fn focus_review(bar: &gtk::Box, primary: &gtk::Button) {
@@ -521,4 +538,26 @@ fn focus_review(bar: &gtk::Box, primary: &gtk::Button) {
             button.grab_focus();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn review_button_prefers_a_full_line_even_when_tall_enough_to_wrap() {
+        let button = review_button("Installa aggiornamento", WrapMode::WordChar);
+        let horizontal = gtk::Orientation::Horizontal;
+        let vertical = gtk::Orientation::Vertical;
+        let (_, full_width, ..) = button.measure(horizontal, -1);
+        let (_, line_height, ..) = button.measure(vertical, full_width);
+        let (minimum, preferred, ..) = button.measure(horizontal, line_height * 2);
+
+        assert_eq!(preferred, full_width);
+        assert!(
+            minimum < full_width,
+            "the long action must still be able to wrap"
+        );
+    }
 }
