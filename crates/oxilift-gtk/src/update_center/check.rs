@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use oxilift_core::config::CheckInterval;
 use oxilift_core::library::{AppRecord, Library};
@@ -29,13 +30,16 @@ pub(super) struct Found {
 pub(crate) struct CheckFailure {
     installed: InstalledIdentity,
     message: CheckMessage,
+    #[serde(skip)]
+    observed_at: Option<Instant>,
 }
 
 impl CheckFailure {
-    fn new(app: &AppRecord, message: CheckMessage) -> Self {
+    pub(super) fn new(app: &AppRecord, message: CheckMessage) -> Self {
         Self {
             installed: InstalledIdentity::from_record(app),
             message,
+            observed_at: Some(Instant::now()),
         }
     }
 
@@ -43,8 +47,9 @@ impl CheckFailure {
         self.installed.validate(app).is_ok()
     }
 
-    pub(super) fn is_missing_image(&self) -> bool {
+    pub(super) fn was_missing_before(&self, before: Instant) -> bool {
         matches!(self.message, CheckMessage::Reason(Reason::MissingImage))
+            && self.observed_at.is_none_or(|at| at < before)
     }
 
     pub(crate) fn text(&self) -> String {
@@ -62,14 +67,13 @@ impl CheckFailure {
 }
 
 impl Found {
-    fn record(&mut self, app: AppRecord, outcome: Result<CheckOutcome, updates::UpdateError>) {
+    fn record(&mut self, app: AppRecord, outcome: Result<CheckOutcome, CheckFailure>) {
         match outcome {
             Ok(CheckOutcome::Available(a)) => {
                 self.available.insert(app.id, *a);
             }
             Ok(CheckOutcome::UpToDate) => {}
-            Err(e) => {
-                let failure = CheckFailure::new(&app, CheckMessage::from(&e));
+            Err(failure) => {
                 self.failures.insert(app.id, failure);
             }
         }
@@ -123,7 +127,7 @@ pub(super) fn installed_apps<'a>(
         .collect()
 }
 
-type Checks = tokio::task::JoinSet<(AppRecord, Result<CheckOutcome, updates::UpdateError>)>;
+type Checks = tokio::task::JoinSet<(AppRecord, Result<CheckOutcome, CheckFailure>)>;
 
 /// Starts a check for each app with an update source; returns those and
 /// the apps with none (not yet looked up on GitHub).
@@ -139,7 +143,10 @@ fn start_checks(
             Support::Supported(_) => {
                 let client = client.clone();
                 checks.spawn(async move {
-                    let outcome = client.check(&app).await;
+                    let outcome = client
+                        .check(&app)
+                        .await
+                        .map_err(|error| CheckFailure::new(&app, CheckMessage::from(&error)));
                     (app, outcome)
                 });
             }

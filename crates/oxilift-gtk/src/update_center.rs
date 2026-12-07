@@ -7,6 +7,7 @@ use std::cell::{Cell, Ref, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anyhow::{anyhow, Result};
 use gtk::glib;
@@ -123,6 +124,8 @@ pub struct State {
     searched: HashSet<String>,
     /// Apps that changed while a check ran.
     changed_during_check: HashSet<String>,
+    /// File presence from the latest library snapshot applied during a check.
+    present_during_check: Option<(Instant, HashSet<String>)>,
     installed: HashMap<String, InstalledIdentity>,
     examined: HashMap<String, InstalledIdentity>,
 }
@@ -172,16 +175,27 @@ impl State {
         }
     }
 
-    fn clear_restored_image_failures<'a>(&mut self, present: impl Iterator<Item = &'a str>) {
+    fn observe_present_images<'a>(
+        &mut self,
+        present: impl Iterator<Item = &'a str>,
+        snapshot_started: Instant,
+    ) {
+        let mut present_during_check = HashSet::new();
         for id in present {
+            if self.checking {
+                present_during_check.insert(id.to_owned());
+            }
             if self
                 .failures
                 .get(id)
-                .is_some_and(CheckFailure::is_missing_image)
+                .is_some_and(|failure| failure.was_missing_before(snapshot_started))
             {
                 self.failures.remove(id);
                 self.checked = 0;
             }
+        }
+        if self.checking {
+            self.present_during_check = Some((snapshot_started, present_during_check));
         }
     }
 
@@ -214,9 +228,20 @@ impl State {
         found
             .available
             .retain(|id, _| !stale.contains(id) && !waiting_retries.contains(id));
-        found.failures.retain(|id, _| !stale.contains(id));
+        let present = self.present_during_check.take();
+        let failures_before = found.failures.len();
+        found.failures.retain(|id, failure| {
+            !stale.contains(id)
+                && !present.as_ref().is_some_and(|(started, ids)| {
+                    ids.contains(id) && failure.was_missing_before(*started)
+                })
+        });
         self.last_checked = Some(now);
-        self.checked = if stale.is_empty() { found.checked } else { 0 };
+        self.checked = if stale.is_empty() && found.failures.len() == failures_before {
+            found.checked
+        } else {
+            0
+        };
         self.examined = found.examined;
         self.failures = found.failures;
         self.searched.extend(found.searched);
@@ -397,15 +422,16 @@ impl UpdateCenter {
         Ok(())
     }
 
-    pub fn reconcile(&self, entries: &[crate::backend::Entry]) {
+    pub fn reconcile(&self, entries: &[crate::backend::Entry], snapshot_started: Instant) {
         let mut state = self.state.borrow_mut();
         state.reconcile(entries.iter().filter_map(|entry| entry.record.as_ref()));
-        if !state.failures.is_empty() {
-            state.clear_restored_image_failures(
+        if state.checking || !state.failures.is_empty() {
+            state.observe_present_images(
                 entries
                     .iter()
                     .filter(|entry| !entry.missing)
                     .filter_map(|entry| entry.id()),
+                snapshot_started,
             );
         }
     }
@@ -450,6 +476,7 @@ impl UpdateCenter {
             let mut state = self.state.borrow_mut();
             state.checking = true;
             state.changed_during_check.clear();
+            state.present_during_check = None;
             state.searched.clone()
         };
         let retries = std::mem::take(&mut *self.retry.borrow_mut());
@@ -880,12 +907,42 @@ mod tests {
             ..State::default()
         };
 
-        state.clear_restored_image_failures(["restored", "network-error"].into_iter());
+        state.observe_present_images(["restored", "network-error"].into_iter(), Instant::now());
 
         assert!(!state.failures.contains_key("restored"));
         assert!(state.failures.contains_key("still-missing"));
         assert!(state.failures.contains_key("network-error"));
         assert_eq!(state.checked, 0);
+    }
+
+    #[test]
+    fn a_late_missing_file_failure_yields_only_to_a_newer_snapshot() {
+        let app = example_app();
+        let before_check_read = Instant::now();
+        let failure = CheckFailure::new(
+            &app,
+            check_message::CheckMessage::from(&updates::UpdateError::MissingImage),
+        );
+        let after_check_read = Instant::now() + std::time::Duration::from_secs(1);
+        for (started, still_missing) in [(before_check_read, true), (after_check_read, false)] {
+            let mut state = State {
+                checking: true,
+                ..State::default()
+            };
+            state.observe_present_images(std::iter::once(app.id.as_str()), started);
+            state.record(
+                Found {
+                    checked: 1,
+                    failures: BTreeMap::from([(app.id.clone(), failure.clone())]),
+                    ..Found::default()
+                },
+                1,
+                &HashSet::new(),
+            );
+
+            assert_eq!(state.failures.contains_key(&app.id), still_missing);
+            assert_eq!(state.checked, usize::from(still_missing));
+        }
     }
 
     #[test]
