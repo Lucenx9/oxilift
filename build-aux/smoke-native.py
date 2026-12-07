@@ -456,6 +456,41 @@ def launch_native(handler):
     wait_for_quit(Gio, GLib)
 
 
+def check_large_text_library(handler):
+    from gi.repository import Atspi, Gio, GLib
+
+    settings = Path(os.environ["XDG_CONFIG_HOME"]) / "gtk-4.0"
+    settings.mkdir()
+    (settings / "settings.ini").write_text("[Settings]\ngtk-font-name=Sans 18\n", encoding="utf-8")
+    if not handler.launch([], None):
+        raise RuntimeError("GIO could not launch Oxilift with large text")
+    window = oxilift_window()
+    desktop = Atspi.get_desktop(0)
+    resize_window(window, 640, 480)
+    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+    wait_for(
+        lambda: {"File missing", "Details for First"}.issubset(accessible_names(desktop))
+        and "Status" not in accessible_names(desktop),
+        "large-text Library status inline with the app name",
+    )
+
+    def second_row_fits():
+        items = {item.get_name(): item for item in accessibles(desktop)
+                 if item.get_name() in ("Details for Second", "Not checked yet")}
+        if len(items) != 2:
+            return False
+        action = items["Details for Second"].get_extents(Atspi.CoordType.WINDOW)
+        footer = items["Not checked yet"].get_extents(Atspi.CoordType.WINDOW)
+        return action.height > 0 and 0 < action.y and action.y + action.height <= footer.y
+
+    wait_for(second_row_fits, "the second Library row to fit above the footer")
+    check_library_search(window, desktop, Atspi, "first")
+    resize_window(window, 1100, 750)
+    wait_for(lambda: "Status" in accessible_names(desktop), "the Library Status column at wide size")
+    subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
+    wait_for_quit(Gio, GLib)
+
+
 def wait_for_quit(Gio, GLib):
     bus = Gio.DBusProxy.new_for_bus_sync(
         Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
@@ -549,6 +584,7 @@ def exercise_install(root):
     if DESKTOP_ID not in {app.get_id() for app in Gio.AppInfo.get_all_for_type(APPIMAGE_MIME)}:
         raise RuntimeError("The native install is missing from AppImage Open With")
     launch_native(handler)
+    check_large_text_library(handler)
     check_file_argument(root, prefix, handler)
 
 

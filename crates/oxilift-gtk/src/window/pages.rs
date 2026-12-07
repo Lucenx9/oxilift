@@ -71,7 +71,8 @@ impl Pages {
         let compact = widgets::width_breakpoint(900.0, &settings);
         let narrow = widgets::width_breakpoint(820.0, &settings);
         let tight = widgets::width_breakpoint(575.0, &settings);
-        let smallest = widgets::width_breakpoint(400.0, &settings);
+        // Move status inline before large action and status labels crowd out app names.
+        let smallest = widgets::width_breakpoint_with_text_allowance(400.0, 320.0, &settings);
         for bp in [&compact, &narrow, &tight, &smallest] {
             bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
             self.settings.add_compact_setters(bp);

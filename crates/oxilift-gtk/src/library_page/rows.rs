@@ -1,11 +1,11 @@
 //! The identity, version, status and actions shared by the Library views.
 
-use gtk::prelude::*;
+use gtk::{glib, prelude::*};
 
 use super::{Action, Emit};
 use crate::backend::{Entry, Status};
 use crate::i18n::{fill, gettext};
-use crate::widgets::{ellipsized, hbox, label, vbox, wrapped};
+use crate::widgets::{ellipsized, hbox, label, text_scale, vbox, wrapped};
 
 pub(super) const LAUNCH: &str = "library-launch";
 pub(super) const DETAILS: &str = "library-details";
@@ -37,9 +37,20 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
 }
 
 pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
-    let status_label = |text: &str, classes: &[&str]| {
+    let status_label = |text: &str, classes: &[&str], lines| {
         if compact {
             let label = wrapped(text, classes);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            // Reserve another line for very large text while keeping smaller rows short.
+            label
+                .settings()
+                .bind_property("gtk-font-name", &label, "lines")
+                .transform_to(move |binding, _: Option<glib::GString>| {
+                    let settings = binding.source()?.downcast::<gtk::Settings>().ok()?;
+                    Some(lines + i32::from(text_scale(&settings) >= 2.0))
+                })
+                .sync_create()
+                .build();
             label.set_tooltip_text(Some(text));
             label
         } else {
@@ -60,13 +71,14 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
         Status::NotIntegrated => gettext("Outside app menu"),
         Status::Unmanaged => gettext("Ready to import"),
     };
-    let description = status_label(&description, &["ox-label", "ox-muted"]);
+    let description = status_label(&description, &["ox-label", "ox-muted"], 1);
     menu.append(&description);
     status.append(&menu);
     if entry.missing {
         let missing = status_label(
             &gettext("File missing"),
             &["ox-label", "ox-library-missing"],
+            2,
         );
         missing.set_tooltip_text(Some(&fill(
             "Not found at {}",
