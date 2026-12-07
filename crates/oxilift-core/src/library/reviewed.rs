@@ -19,7 +19,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use super::install::InstallTarget;
+use super::install::{InstallTarget, PreviousVersion};
 use super::{AppRecord, InstallMode, InstallOptions, Integration, Library, LibraryError, Result};
 use crate::appimage::{self, AppImageInfo};
 use crate::paths::Paths;
@@ -193,8 +193,8 @@ impl Library {
     /// Installs a [`stage`]d file with the reviewed choices. Refuses if the
     /// installed app (its file or its integration) changed since the
     /// review. Settings the review doesn't show (launch options, update
-    /// source) are kept from the current record. Replacing an app keeps
-    /// the previous version (at least one), as the review promised.
+    /// source) are kept from the current record. A previous version still
+    /// matching its recorded digest is kept at its original path.
     ///
     /// After a Move, also returns the user's original to remove.
     pub fn install_reviewed(
@@ -237,7 +237,7 @@ impl Library {
                 &opts,
                 InstallTarget {
                     id: &id,
-                    keep_previous_path: true,
+                    previous: PreviousVersion::VerifyAndKeep,
                 },
             )?
             .clone();
