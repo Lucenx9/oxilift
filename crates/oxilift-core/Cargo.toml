@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glib = { version = "0.22", features = ["v2_66"] }
+gio-unix = "0.22"
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -33,7 +34,6 @@ rustix = { version = "1", features = ["fs", "process"] }
 tar = { version = "0.4", default-features = false }
 
 [dev-dependencies]
-gio-unix = "0.22"
 gio = "0.22"
 
 [features]
