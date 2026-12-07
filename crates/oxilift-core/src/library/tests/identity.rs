@@ -30,6 +30,43 @@ fn install_first(env: &Env) -> (Library, AppRecord) {
 }
 
 #[test]
+fn replacing_an_appimage_with_a_full_length_name_preserves_rollback() {
+    let name = format!("{}.AppImage", "ë".repeat(123));
+    assert_eq!(name.len(), 255);
+    let opts = InstallOptions {
+        keep_versions: 1,
+        ..Default::default()
+    };
+    for reviewed in [false, true] {
+        let env = env();
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        let old = fixture(&env, &name, "1.0");
+        let original = lib.install(&old, &opts).unwrap().path.clone();
+        let new = fixture(&env, &name, "2.0");
+        let app = if reviewed {
+            let review = review_of(&new, lib.get(&old.app_id), InstallMode::Move);
+            install_reviewed(&mut lib, &env, &new.path, review).unwrap()
+        } else {
+            lib.install(&new, &opts).unwrap().clone()
+        };
+
+        assert_eq!(appimage::sha256_file(&app.path).unwrap(), new.sha256);
+        assert_eq!(
+            appimage::sha256_file(&app.versions[0].path).unwrap(),
+            old.sha256
+        );
+        lib.rollback(&old.app_id, &old.sha256, 1).unwrap();
+        let restored = lib.get(&old.app_id).unwrap();
+        assert_eq!(restored.path, original);
+        assert_eq!(appimage::sha256_file(&restored.path).unwrap(), old.sha256);
+        assert_eq!(
+            appimage::sha256_file(&restored.versions[0].path).unwrap(),
+            new.sha256
+        );
+    }
+}
+
+#[test]
 fn legacy_conflict_can_be_kept_separate_across_reopen_rollback_and_removal() {
     let env = env();
     let (mut lib, notebook) = install_first(&env);
