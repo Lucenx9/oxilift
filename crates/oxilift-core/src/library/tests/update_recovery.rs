@@ -1,5 +1,7 @@
+use std::io::ErrorKind;
 use std::os::unix::process::ExitStatusExt;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use super::*;
 
@@ -25,7 +27,7 @@ fn interrupted_update_restores_the_installed_version_and_can_retry() {
     interrupt_child(paths, "before-save");
     assert_ne!(std::fs::read(paths.desktop_file(ID)).unwrap(), desktop);
 
-    let mut library = Library::open_exclusive(paths.clone()).unwrap();
+    let mut library = open_test_library(paths).unwrap();
     assert_current_installation(&library, &old);
     assert_eq!(std::fs::read(paths.desktop_file(ID)).unwrap(), desktop);
     assert_eq!(
@@ -52,7 +54,7 @@ fn recovery_keeps_the_update_if_the_source_was_already_in_place() {
     std::fs::rename(&update.path, &source).unwrap();
     interrupt_child_from(paths, "before-save", &source);
 
-    let library = Library::open_exclusive(paths.clone()).unwrap();
+    let library = open_test_library(paths).unwrap();
 
     assert_current_installation(&library, &old);
     assert_eq!(appimage::sha256_file(&source).unwrap(), update.sha256);
@@ -66,7 +68,7 @@ fn recovery_keeps_the_placed_image_when_the_staged_source_is_missing() {
     interrupt_child(paths, "before-save");
     std::fs::remove_file(&update.path).unwrap();
 
-    let library = Library::open_exclusive(paths.clone()).unwrap();
+    let library = open_test_library(paths).unwrap();
 
     assert_current_installation(&library, &old);
     let placed = paths.apps_dir.join(UPDATE);
@@ -83,7 +85,7 @@ fn committed_update_survives_interruption_before_cleanup() {
     assert!(paths.bin_dir.join("obsidian").is_symlink());
     assert!(pruned.is_file());
 
-    let mut library = Library::open_exclusive(paths.clone()).unwrap();
+    let mut library = open_test_library(paths).unwrap();
     let current = library.get(ID).unwrap().clone();
     assert_eq!(current.sha256, new.sha256);
     assert_eq!(current.versions.len(), 1);
@@ -103,8 +105,6 @@ fn committed_update_survives_interruption_before_cleanup() {
 
 #[test]
 fn recovery_keeps_a_version_started_after_the_retention_limit_was_saved() {
-    use std::time::{Duration, Instant};
-
     let env = env();
     let (old, _) = make_update(&env);
     let previous = &old.versions[0];
@@ -120,7 +120,7 @@ fn recovery_keeps_a_version_started_after_the_retention_limit_was_saved() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let detected = launcher::is_running(&previous.path);
-    let library = Library::open_exclusive(env.paths.clone());
+    let library = open_test_library(&env.paths);
     process.kill().unwrap();
     process.wait().unwrap();
 
@@ -151,7 +151,7 @@ fn recovery_preserves_launch_history_when_the_installed_image_matches() {
     )
     .unwrap();
 
-    let library = Library::open_exclusive(paths.clone()).unwrap();
+    let library = open_test_library(paths).unwrap();
     assert_current_installation(&library, &launched);
 }
 
@@ -161,6 +161,7 @@ fn recovery_waits_for_both_the_saved_path_and_digest_to_match() {
         let env = env();
         let paths = &env.paths;
         let (old, update) = make_update(&env);
+        let original_desktop = std::fs::read(paths.desktop_file(ID)).unwrap();
         interrupt_child(paths, "before-save");
         let interrupted_desktop = std::fs::read(paths.desktop_file(ID)).unwrap();
         let original_image = std::fs::read(&old.path).unwrap();
@@ -175,7 +176,7 @@ fn recovery_waits_for_both_the_saved_path_and_digest_to_match() {
         let record = paths.library_file();
         fsutil::write_atomic(&record, &serde_json::to_vec(&[&changed]).unwrap()).unwrap();
 
-        let library = Library::open_exclusive(paths.clone()).unwrap();
+        let library = open_test_library(paths).unwrap();
         assert_eq!(library.get(ID).unwrap(), &changed);
         assert_eq!(
             std::fs::read(paths.desktop_file(ID)).unwrap(),
@@ -186,8 +187,12 @@ fn recovery_waits_for_both_the_saved_path_and_digest_to_match() {
         // The metadata backup must still allow recovery when the original install returns.
         std::fs::write(&old.path, original_image).unwrap();
         fsutil::write_atomic(&record, &serde_json::to_vec(&[&old]).unwrap()).unwrap();
-        let library = Library::open_exclusive(paths.clone()).unwrap();
+        let library = open_test_library(paths).unwrap();
         assert_current_installation(&library, &old);
+        assert_eq!(
+            std::fs::read(paths.desktop_file(ID)).unwrap(),
+            original_desktop
+        );
     }
 }
 
@@ -202,7 +207,7 @@ fn recovery_leaves_a_path_collision_retryable_without_blocking_startup() {
     std::fs::remove_file(&command).unwrap();
     std::fs::write(&command, b"other program").unwrap();
 
-    let mut library = Library::open_exclusive(paths.clone()).unwrap();
+    let mut library = open_test_library(paths).unwrap();
     assert_eq!(library.get(ID).unwrap(), &old);
     assert_eq!(paths.launcher(ID).read_link().unwrap(), old.path);
     assert_eq!(std::fs::read(&command).unwrap(), b"other program");
@@ -211,7 +216,7 @@ fn recovery_leaves_a_path_collision_retryable_without_blocking_startup() {
     drop(library);
     std::fs::remove_file(&command).unwrap();
 
-    let library = Library::open_exclusive(paths.clone()).unwrap();
+    let library = open_test_library(paths).unwrap();
     assert_eq!(command.read_link().unwrap(), paths.launcher(ID));
     assert_eq!(std::fs::read(paths.desktop_file(ID)).unwrap(), desktop);
     assert!(!paths.bin_dir.join("obsidian-editor").is_symlink());
@@ -227,14 +232,14 @@ fn updater_process() {
     let source = std::env::var_os(WORKER_SOURCE)
         .map_or_else(|| paths.staging_dir().join(UPDATE), PathBuf::from);
     let image = appimage::inspect(&source).unwrap();
-    let mut library = Library::open_exclusive(paths).unwrap();
+    let mut library = open_test_library(&paths).unwrap();
     library.install_update(ID, &image, 1).unwrap();
     panic!("expected the updater process to be interrupted");
 }
 
 fn make_update(env: &Env) -> (AppRecord, AppImageInfo) {
     let paths = &env.paths;
-    let mut library = Library::open_exclusive(paths.clone()).unwrap();
+    let mut library = open_test_library(paths).unwrap();
     let mut settings = AppSettings::default();
     settings.integration.add_to_path = true;
     library
@@ -256,6 +261,21 @@ fn make_update(env: &Env) -> (AppRecord, AppImageInfo) {
         .write_to(&source)
         .unwrap();
     (old, appimage::inspect(&source).unwrap())
+}
+
+fn open_test_library(paths: &Paths) -> Result<Library> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match Library::open_exclusive(paths.clone()) {
+            // Parallel test subprocesses can briefly retain the lock while starting up.
+            Err(LibraryError::Io { source, .. })
+                if source.kind() == ErrorKind::WouldBlock && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
 }
 
 fn interrupt_child(paths: &Paths, checkpoint: &str) {
