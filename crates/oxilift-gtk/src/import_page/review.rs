@@ -109,7 +109,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     let existing = inspected.existing.as_ref().filter(|_| !subject.keep_both);
     let replacing = existing.filter(|_| inspected.existing_file_present);
     let checks = checks::checks(info, &inspected.host);
-    let same_file = replacing.is_some() && inspected.is_installed_copy();
+    let same_file = replacing.is_some() && inspected.installed_copy;
     let blocked = checks.blocker().is_some() || same_file;
 
     let content = vbox(8);
@@ -142,13 +142,13 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
         let form = Form::new(backend, info, existing);
         details.append(&form.row(info));
         columns.append(&location.card);
+        let label = match replacing {
+            Some(record) if record.sha256 == info.sha256 => gettext("Reinstall"),
+            Some(_) => gettext("Install update"),
+            None => gettext("Install"),
+        };
         (
-            install_button(
-                handlers,
-                replacing.is_some(),
-                form.clone(),
-                location.clone(),
-            ),
+            install_button(handlers, &label, form.clone(), location.clone()),
             Some(location),
             Some(form),
         )
@@ -185,15 +185,11 @@ fn usage_label(checks: &Checks, same_file: bool, size: u64, free: Option<u64>) -
 
 fn install_button(
     handlers: &Handlers,
-    replacing: bool,
+    label: &str,
     form: Rc<Form>,
     location: Rc<Location>,
 ) -> gtk::Button {
-    let primary = gtk::Button::with_label(&if replacing {
-        gettext("Install update")
-    } else {
-        gettext("Install")
-    });
+    let primary = gtk::Button::with_label(label);
     let install = handlers.install.clone();
     primary.connect_clicked(move |button| {
         button.set_sensitive(false);
@@ -404,6 +400,8 @@ fn existing_banner(info: &AppImageInfo, record: &AppRecord, same_file: bool) -> 
     let installed = fill("{} {} is already installed.", &[&record.name, current]);
     let rest = if same_file {
         gettext("This is the same file, so there is nothing to install.")
+    } else if info.sha256 == record.sha256 {
+        gettext("This will reinstall the recorded version.")
     } else if info.version.as_deref() == record.version.as_deref() {
         gettext("This will replace it and keep the current file for rollback.")
     } else {
