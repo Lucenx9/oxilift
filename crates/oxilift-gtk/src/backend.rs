@@ -5,7 +5,8 @@
 //! `glib::spawn_future_local`, so the main loop never blocks.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -89,6 +90,8 @@ pub struct Entry {
     /// deleted outside Oxilift). Kept for Details and removal; not
     /// launchable.
     pub missing: bool,
+    /// Retained AppImage files that still exist and their current sizes.
+    pub kept_sizes: HashMap<PathBuf, u64>,
 }
 
 impl Entry {
@@ -310,6 +313,7 @@ impl Backend {
                 ambiguous,
                 host: Host::current(),
                 free: free_space(&apps_dir),
+                in_place: in_apps_folder(&path, &apps_dir),
                 destination: apps_dir,
             })
         })
@@ -450,6 +454,7 @@ pub struct Inspected {
     pub host: Host,
     /// Free bytes where the app would be installed.
     pub free: Option<u64>,
+    pub in_place: bool,
     pub destination: PathBuf,
     /// The embedded icon, decoded (PNG or SVG).
     pub icon: Option<gtk::gdk::Texture>,
@@ -516,6 +521,11 @@ impl Entry {
             installed_at: r.installed_at,
             update: None,
             missing: file_size.is_none(),
+            kept_sizes: r
+                .versions
+                .iter()
+                .filter_map(|v| Some((v.path.clone(), image_file_size(&v.path)?)))
+                .collect(),
             record: Some(r.clone()),
         }
     }
@@ -526,6 +536,19 @@ fn image_file_size(path: &Path) -> Option<u64> {
         .ok()
         .filter(std::fs::Metadata::is_file)
         .map(|file| file.len())
+}
+
+pub fn in_apps_folder(source: &Path, destination: &Path) -> bool {
+    let Some(parent) = source.parent() else {
+        return false;
+    };
+    if parent == destination {
+        return true;
+    }
+    let (Ok(parent), Ok(destination)) = (parent.metadata(), destination.metadata()) else {
+        return false;
+    };
+    parent.is_dir() && (parent.dev(), parent.ino()) == (destination.dev(), destination.ino())
 }
 
 fn unmanaged_entry(path: PathBuf, running: bool) -> Entry {
@@ -549,6 +572,7 @@ fn unmanaged_entry(path: PathBuf, running: bool) -> Entry {
         installed_at: 0,
         update: None,
         missing: false,
+        kept_sizes: HashMap::new(),
         path,
     }
 }
@@ -597,10 +621,9 @@ fn build_snapshot(
             (dir.clone(), n)
         })
         .collect();
-    let kept = managed
+    let kept = entries
         .iter()
-        .flat_map(|a| &a.versions)
-        .filter_map(|v| image_file_size(&v.path))
+        .flat_map(|entry| entry.kept_sizes.values())
         .sum();
     let in_downloads = downloads
         .filter(|d| !watched.iter().any(|w| w == d))
@@ -626,6 +649,22 @@ mod tests {
     use super::*;
     use oxilift_core::library::InstallOptions;
     use oxilift_core::testing::Fixture;
+
+    #[test]
+    fn import_recognizes_the_same_apps_folder_through_a_symlink() {
+        let root = tempfile::tempdir().unwrap();
+        let apps = root.path().join("Applications");
+        let alias = root.path().join("Alias");
+        std::fs::create_dir(&apps).unwrap();
+        std::os::unix::fs::symlink(&apps, &alias).unwrap();
+
+        assert!(in_apps_folder(&apps.join("Example.AppImage"), &alias));
+        assert!(in_apps_folder(&alias.join("Example.AppImage"), &apps));
+        assert!(!in_apps_folder(
+            &root.path().join("Example.AppImage"),
+            &apps
+        ));
+    }
 
     #[test]
     fn storage_counts_the_files_still_on_disk() {
@@ -654,14 +693,17 @@ mod tests {
             .unwrap()
             .set_len(kept_size)
             .unwrap();
+        let snapshot = build_snapshot(&library, &[], None, |_, _| {});
+        assert_eq!(snapshot.storage, (0, kept_size));
         assert_eq!(
-            build_snapshot(&library, &[], None, |_, _| {}).storage,
-            (0, kept_size)
+            snapshot.entries[0].kept_sizes.get(&kept.path),
+            Some(&kept_size)
         );
         std::fs::remove_file(&kept.path).unwrap();
         let snapshot = build_snapshot(&library, &[], None, |_, _| {});
         assert_eq!(snapshot.storage, (0, 0));
         assert!(snapshot.entries[0].missing);
+        assert!(snapshot.entries[0].kept_sizes.is_empty());
     }
 
     #[test]

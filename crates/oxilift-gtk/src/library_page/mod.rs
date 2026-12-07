@@ -654,6 +654,7 @@ mod tests {
             installed_at: 0,
             update: None,
             missing: false,
+            kept_sizes: Default::default(),
         };
         let query = Query::default();
         for text in ["CAFFÈ", "CAFFE\u{300}", "CAFÉ.APPIMAGE"] {
