@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Exercise the native install under xvfb-run and dbus-run-session."""
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -420,10 +421,19 @@ def wait_for_quit(Gio, GLib):
         "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", None,
     )
     name = GLib.Variant("(s)", (APP_ID,))
+    library_lock = Path(os.environ["XDG_DATA_HOME"]) / "oxilift/library.lock"
 
     def app_closed():
         reply = bus.call_sync("NameHasOwner", name, Gio.DBusCallFlags.NONE, 1000, None)
-        return not reply.unpack()[0]
+        if reply.unpack()[0]:
+            return False
+        # The bus name can go away while the previous writer still holds its lock.
+        with library_lock.open("r+b") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            return True
 
     wait_for(app_closed, "Oxilift to quit")
 
