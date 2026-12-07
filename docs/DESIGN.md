@@ -41,6 +41,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu. File metadata stays on one line. The narrow layout also keeps the name to one line. Tooltips show the full text when it abbreviates.
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview cards: Desktop integration (switches: menu entry, icon, URL scheme handler, add to PATH) · Launch arguments & environment · Update source (provider, channel, asset pattern, verification) · Versions & rollback (available, current, kept versions with **Roll back**) · File (location, SHA-256, App ID, data dir) · Remove.
+- The update source editor keeps its input and action buttons visible as instructions and validation messages scroll.
 
 ### 3. Updates
 - **Check now** sits in the header. Check status and time appear above the results at every window width.
@@ -104,4 +105,4 @@ Concept: a package (AppImage) whose lid is lifted (integration), in three copper
 | Preference row | `RowLayout` in `Pane` | `AdwSwitchRow`, `AdwComboRow`, `AdwActionRow` |
 | Toast | `Popup` (bottom) | `AdwToastOverlay` |
 | Drop zone | `DropArea` | `GtkDropTarget` |
-| Dialog | `Dialog` | `AdwAlertDialog` |
+| Dialog | `Dialog` | `AdwDialog` for forms, `AdwAlertDialog` for confirmations |

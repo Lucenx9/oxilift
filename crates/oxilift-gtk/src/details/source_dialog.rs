@@ -21,7 +21,7 @@ pub(crate) fn source_dialog<F: Future<Output = anyhow::Result<()>> + 'static>(
 }
 
 struct SourceEditor {
-    dialog: adw::AlertDialog,
+    dialog: adw::Dialog,
     entry: gtk::Entry,
     error: gtk::Label,
     cancel: gtk::Button,
@@ -32,17 +32,10 @@ impl SourceEditor {
     fn new(parent: &impl IsA<gtk::Widget>, record: &AppRecord) -> Self {
         let current = record.settings.update_source.as_deref();
         let embedded = record.update_info.as_deref();
-        let dialog = adw::AlertDialog::new(Some(&gettext("Update source")), None);
+        let dialog = adw::Dialog::new();
+        dialog.set_title(&gettext("Update source"));
         dialog.add_css_class("ox-dialog");
         dialog.set_follows_content_size(true);
-
-        let instructions = wrapped(&source_dialog_body(current, embedded), &[]);
-        let scroll = gtk::ScrolledWindow::new();
-        scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
-        scroll.set_overlay_scrolling(false);
-        scroll.set_propagate_natural_height(true);
-        scroll.set_max_content_height(112);
-        scroll.set_child(Some(&instructions));
 
         let entry = gtk::Entry::new();
         entry.add_css_class("ox-mono");
@@ -55,23 +48,9 @@ impl SourceEditor {
         error.set_visible(false);
         error.set_accessible_role(gtk::AccessibleRole::Alert);
 
-        // The form closes after the write succeeds. Alert responses close immediately.
         let cancel = gtk::Button::with_label(&gettext("Cancel"));
         let save = gtk::Button::with_label(&gettext("Save"));
         save.add_css_class("suggested-action");
-        let actions = hbox(8);
-        actions.set_halign(gtk::Align::End);
-        actions.append(&cancel);
-        actions.append(&save);
-        let body = vbox(8);
-        let width = (320.0 * text_scale(&parent.settings())).min(492.0) as i32;
-        body.set_width_request(width);
-        body.append(&scroll);
-        body.append(&entry);
-        body.append(&error);
-        body.append(&actions);
-        dialog.set_extra_child(Some(&body));
-        dialog.set_default_widget(Some(&save));
         cancel.connect_clicked(glib::clone!(
             #[weak]
             dialog,
@@ -85,13 +64,67 @@ impl SourceEditor {
             &save,
             embedded.is_some() || current.is_some(),
         );
-        Self {
+        let editor = Self {
             dialog,
             entry,
             error,
             cancel,
             save,
-        }
+        };
+        let width = (360.0 * text_scale(&parent.settings())).min(540.0) as i32;
+        let instructions = source_dialog_body(current, embedded);
+        editor
+            .dialog
+            .set_child(Some(&editor.layout(&instructions, width)));
+        editor.dialog.set_default_widget(Some(&editor.save));
+        editor
+    }
+
+    fn layout(&self, instructions: &str, width: i32) -> adw::ToolbarView {
+        let instructions = wrapped(instructions, &[]);
+        instructions.set_selectable(true);
+        let messages = vbox(8);
+        messages.set_margin_top(8);
+        messages.set_margin_start(18);
+        messages.set_margin_end(18);
+        messages.set_margin_bottom(8);
+        messages.append(&self.error);
+        messages.append(&instructions);
+        let scroll = gtk::ScrolledWindow::new();
+        scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        scroll.set_propagate_natural_height(true);
+        scroll.set_max_content_height(220);
+        scroll.set_child(Some(&messages));
+        let position = scroll.vadjustment();
+        self.error.connect_visible_notify(move |error| {
+            if error.is_visible() {
+                position.set_value(position.lower());
+            }
+        });
+
+        let header = adw::HeaderBar::new();
+        header.set_tooltip_text(Some(&self.dialog.title()));
+        header.set_show_start_title_buttons(false);
+        header.set_show_end_title_buttons(false);
+        self.entry.set_margin_top(6);
+        self.entry.set_margin_start(18);
+        self.entry.set_margin_end(18);
+        let actions = hbox(8);
+        actions.set_halign(gtk::Align::End);
+        actions.set_margin_top(8);
+        actions.set_margin_start(18);
+        actions.set_margin_end(18);
+        actions.set_margin_bottom(12);
+        actions.append(&self.cancel);
+        actions.append(&self.save);
+
+        let view = adw::ToolbarView::new();
+        view.set_width_request(width);
+        view.add_top_bar(&header);
+        view.add_top_bar(&self.entry);
+        view.set_content(Some(&scroll));
+        view.add_bottom_bar(&actions);
+        view
     }
 
     fn connect_save<F: Future<Output = anyhow::Result<()>> + 'static>(
