@@ -242,8 +242,12 @@ impl Ui {
         let paths = entries
             .iter()
             .filter_map(|entry| entry.record.as_ref())
-            .flat_map(|app| std::iter::once(&app.path).chain(app.versions.iter().map(|v| &v.path)))
-            .filter_map(|path| std::path::absolute(path).ok())
+            .flat_map(|app| {
+                std::iter::once(&app.path)
+                    .chain(app.versions.iter().map(|version| &version.path))
+                    .filter_map(|path| std::path::absolute(path).ok())
+                    .chain(std::path::absolute(self.backend.paths.desktop_file(&app.id)).ok())
+            })
             .collect();
         if *self.folders.managed_files.borrow() != paths {
             self.folders.managed_files.replace(paths);

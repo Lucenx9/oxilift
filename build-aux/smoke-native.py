@@ -360,6 +360,25 @@ def oxilift_window():
     ).splitlines()[0]
 
 
+def check_menu_status(desktop, atspi):
+    def first_has_status(status):
+        for row in accessibles(desktop):
+            if row.get_role() == atspi.Role.TABLE_ROW:
+                labels = set(accessible_names(row, atspi.Role.LABEL))
+                if {"First", status} <= labels:
+                    return True
+        return False
+
+    wait_for(lambda: first_has_status("Outside app menu"), "First outside the app menu")
+    directory = Path(os.environ["XDG_DATA_HOME"]) / "applications"
+    directory.mkdir(exist_ok=True)
+    entry = directory / "oxilift-first.desktop"
+    entry.write_text("[Desktop Entry]\nType=Application\nName=First\nExec=/usr/bin/true\n", encoding="utf-8")
+    wait_for(lambda: first_has_status("In app menu"), "First to detect the new menu entry")
+    entry.unlink()
+    wait_for(lambda: first_has_status("Outside app menu"), "First to detect the removed menu entry")
+
+
 def launch_native(handler):
     import gi
 
@@ -389,6 +408,7 @@ def launch_native(handler):
     )
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     wait_for(lambda: not search_text(search, Atspi), "Escape to clear the Library search")
+    check_menu_status(desktop, Atspi)
     check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
     check_return_to_library(desktop, Atspi)
