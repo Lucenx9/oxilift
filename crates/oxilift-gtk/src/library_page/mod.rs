@@ -200,7 +200,7 @@ pub struct LibraryPage {
     query: Rc<Query>,
     sort: Rc<Cell<Sort>>,
     view: Cell<LibraryView>,
-    check_label: gtk::Label,
+    header: chrome::Header,
     toolbar: chrome::Toolbar,
     footer: chrome::Footer,
     states: views::States,
@@ -410,7 +410,12 @@ impl LibraryPage {
     }
 
     pub fn add_tight_setters(&self, bp: &adw::Breakpoint) {
-        bp.add_setter(&self.check_label, "visible", Some(&false.to_value()));
+        bp.add_setter(&self.header.check_label, "visible", Some(&false.to_value()));
+    }
+
+    pub fn add_header_icon_setters(&self, bp: &adw::Breakpoint) {
+        self.add_tight_setters(bp);
+        bp.add_setter(&self.header.add_label, "visible", Some(&false.to_value()));
     }
 
     fn replace_entries(&self, mut entries: Vec<Entry>) {
@@ -580,7 +585,7 @@ impl LibraryPage {
             query: a.query,
             sort: a.sort,
             view: Cell::new(LibraryView::List),
-            check_label: header.check_label,
+            header,
             toolbar,
             footer,
             states,

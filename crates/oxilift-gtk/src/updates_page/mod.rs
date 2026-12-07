@@ -74,7 +74,8 @@ impl Manual {
     fn new() -> Self {
         let name = gettext("Not checked automatically");
         let title = widgets::wrapped(&name, &["ox-section-title"]);
-        let count = widgets::label("", &["ox-muted", "ox-label"]);
+        let count = widgets::count_badge();
+        count.set_accessible_role(gtk::AccessibleRole::Presentation);
         let heading = hbox(8);
         heading.append(&title);
         heading.append(&count);
@@ -411,7 +412,7 @@ impl UpdatesPage {
             n += 1;
         }
         let count = plural("{n} app", "{n} apps", n);
-        self.manual.count.set_text(&count);
+        self.manual.count.set_text(&n.to_string());
         self.manual
             .toggle
             .update_property(&[gtk::accessible::Property::Description(&count)]);
@@ -504,11 +505,6 @@ fn adaptive_content(
     stacked.add_setter(bulk, "halign", Some(&gtk::Align::Start.to_value()));
     for breakpoint in [compact, stacked] {
         breakpoint.add_setter(&check.text, "visible", Some(&false.to_value()));
-        breakpoint.add_setter(
-            &check.button,
-            "css-classes",
-            Some(&gtk::glib::StrV::from(["ox-outline", "ox-check-compact"]).to_value()),
-        );
         bin.add_breakpoint(breakpoint);
     }
     bin
