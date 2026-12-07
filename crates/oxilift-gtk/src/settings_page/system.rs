@@ -324,23 +324,33 @@ fn fuse() -> String {
 }
 
 async fn portal() -> bool {
+    const PORTAL: &str = "org.freedesktop.portal.Desktop";
     let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
         return false;
     };
-    bus.call_future(
-        Some("org.freedesktop.DBus"),
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-        "NameHasOwner",
-        Some(&("org.freedesktop.portal.Desktop",).to_variant()),
-        Some(glib::VariantTy::new("(b)").unwrap_or(glib::VariantTy::ANY)),
-        gio::DBusCallFlags::NONE,
-        1000,
-    )
-    .await
-    .ok()
-    .and_then(|v| v.get::<(bool,)>())
-    .is_some_and(|(owned,)| owned)
+    let lookup = |method, parameters: Option<&glib::Variant>| {
+        bus.call_future(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            method,
+            parameters,
+            None,
+            gio::DBusCallFlags::NONE,
+            1000,
+        )
+    };
+    let active = lookup("NameHasOwner", Some(&(PORTAL,).to_variant()))
+        .await
+        .ok()
+        .and_then(|v| v.get::<(bool,)>())
+        .is_some_and(|(owned,)| owned);
+    active
+        || lookup("ListActivatableNames", None)
+            .await
+            .ok()
+            .and_then(|v| v.get::<(Vec<String>,)>())
+            .is_some_and(|(names,)| names.iter().any(|name| name == PORTAL))
 }
 
 async fn system() -> System {
