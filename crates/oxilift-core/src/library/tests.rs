@@ -9,6 +9,7 @@ mod identity;
 mod launch;
 mod removal;
 mod update_recovery;
+mod version_sequences;
 pub(super) use update_recovery::interrupt_update;
 
 struct Env {
