@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -312,6 +313,7 @@ impl Backend {
                 ambiguous,
                 host: Host::current(),
                 free: free_space(&apps_dir),
+                in_place: in_apps_folder(&path, &apps_dir),
                 destination: apps_dir,
             })
         })
@@ -452,6 +454,7 @@ pub struct Inspected {
     pub host: Host,
     /// Free bytes where the app would be installed.
     pub free: Option<u64>,
+    pub in_place: bool,
     pub destination: PathBuf,
     /// The embedded icon, decoded (PNG or SVG).
     pub icon: Option<gtk::gdk::Texture>,
@@ -533,6 +536,19 @@ fn image_file_size(path: &Path) -> Option<u64> {
         .ok()
         .filter(std::fs::Metadata::is_file)
         .map(|file| file.len())
+}
+
+pub fn in_apps_folder(source: &Path, destination: &Path) -> bool {
+    let Some(parent) = source.parent() else {
+        return false;
+    };
+    if parent == destination {
+        return true;
+    }
+    let (Ok(parent), Ok(destination)) = (parent.metadata(), destination.metadata()) else {
+        return false;
+    };
+    parent.is_dir() && (parent.dev(), parent.ino()) == (destination.dev(), destination.ino())
 }
 
 fn unmanaged_entry(path: PathBuf, running: bool) -> Entry {
@@ -633,6 +649,22 @@ mod tests {
     use super::*;
     use oxilift_core::library::InstallOptions;
     use oxilift_core::testing::Fixture;
+
+    #[test]
+    fn import_recognizes_the_same_apps_folder_through_a_symlink() {
+        let root = tempfile::tempdir().unwrap();
+        let apps = root.path().join("Applications");
+        let alias = root.path().join("Alias");
+        std::fs::create_dir(&apps).unwrap();
+        std::os::unix::fs::symlink(&apps, &alias).unwrap();
+
+        assert!(in_apps_folder(&apps.join("Example.AppImage"), &alias));
+        assert!(in_apps_folder(&alias.join("Example.AppImage"), &apps));
+        assert!(!in_apps_folder(
+            &root.path().join("Example.AppImage"),
+            &apps
+        ));
+    }
 
     #[test]
     fn storage_counts_the_files_still_on_disk() {

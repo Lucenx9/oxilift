@@ -1,7 +1,7 @@
 //! Desktop integration and AppImage placement controls.
 
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -218,7 +218,6 @@ fn set_check_label(check: &gtk::CheckButton, markup: &str) {
 
 pub(super) struct Location {
     pub card: gtk::Box,
-    source: PathBuf,
     folder: gtk::Label,
     in_place: Cell<bool>,
     note: gtk::Label,
@@ -228,7 +227,12 @@ pub(super) struct Location {
 }
 
 impl Location {
-    pub fn new(backend: &Backend, source: &Path, open_settings: &Rc<dyn Fn()>) -> Self {
+    pub fn new(
+        backend: &Backend,
+        source: &Path,
+        in_place: bool,
+        open_settings: &Rc<dyn Fn()>,
+    ) -> Self {
         let change_label = gettext("Open storage settings");
         let change = gtk::Button::new();
         change.set_child(Some(&wrapped(&change_label, &[])));
@@ -270,7 +274,6 @@ impl Location {
         body.append(&transfer);
         let location = Self {
             card,
-            source: source.to_owned(),
             folder,
             in_place: Cell::new(false),
             note,
@@ -278,14 +281,13 @@ impl Location {
             move_button,
             copy_button: copy,
         };
-        location.set_folder(backend, &backend.apps_dir());
+        location.set_folder(backend, &backend.apps_dir(), in_place);
         location
     }
 
-    pub fn set_folder(&self, backend: &Backend, dir: &Path) {
+    pub fn set_folder(&self, backend: &Backend, dir: &Path, in_place: bool) {
         self.folder.set_text(&backend.display(dir));
         self.folder.set_tooltip_text(Some(&backend.display(dir)));
-        let in_place = self.source.parent() == Some(dir);
         self.in_place.set(in_place);
         self.note.set_visible(in_place);
         self.transfer.set_visible(!in_place);
