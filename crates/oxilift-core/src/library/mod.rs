@@ -173,7 +173,7 @@ impl Library {
     /// AppImages in the apps folder and `watched` folders that the library
     /// does not manage. Not recursive.
     pub fn find_unmanaged(&self, watched: &[PathBuf]) -> Vec<PathBuf> {
-        let managed: Vec<PathBuf> = self
+        let managed: HashSet<PathBuf> = self
             .apps
             .iter()
             .flat_map(|a| std::iter::once(&a.path).chain(a.versions.iter().map(|v| &v.path)))
