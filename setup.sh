@@ -267,16 +267,19 @@ main() {
         [ "$(printf '%s\n%s\n' "$version" "$current" | sort -V | tail -n 1)" = "$current" ]; then
         if release_has_executables "$root/current" &&
             [ -f "$root/current/share/$desktop_file" ]; then
-            ensure_launcher
-            ensure_integration "$root/current"
             preflight "$root/current/bin/oxilift" "$current"
-            write_desktop_entry "$root/current" "$current"
-            stage_desktop_entry "$root/current" || die "the Oxilift desktop entry could not be installed"
-            publish_desktop_entry
-            refresh_menus
-            touch "$root/.last-check"
-            say "Oxilift $current is up to date"
-            exit 0
+            reported=$("$root/current/bin/oxilift" --version)
+            if [ "$reported" = "Oxilift $current" ]; then
+                ensure_launcher
+                ensure_integration "$root/current"
+                write_desktop_entry "$root/current" "$current"
+                stage_desktop_entry "$root/current" || die "the Oxilift desktop entry could not be installed"
+                publish_desktop_entry
+                refresh_menus
+                touch "$root/.last-check"
+                say "Oxilift $current is up to date"
+                exit 0
+            fi
         fi
         [ "$version" = "$current" ] || die "the active Oxilift $current installation is incomplete"
     fi
@@ -317,7 +320,12 @@ main() {
         done <"$tmp/integration"
         for executable in $release_executables; do
             path=$destination/$executable
-            is_executable "$path" && continue
+            if [ "$executable" = bin/oxilift ] && is_executable "$path"; then
+                reported=$("$path" --version 2>/dev/null) || reported=
+                [ "$reported" != "Oxilift $version" ] || continue
+            else
+                is_executable "$path" && continue
+            fi
             mkdir -p "$(dirname "$path")"
             mv -fT -- "$new/$executable" "$path"
         done
