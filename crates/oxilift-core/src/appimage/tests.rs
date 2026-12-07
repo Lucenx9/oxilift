@@ -77,6 +77,29 @@ fn falls_back_to_filename_and_themed_icon() {
 }
 
 #[test]
+fn skips_empty_version_metadata_when_inspecting() {
+    let dir = tempfile::tempdir().unwrap();
+    for (desktop, appstream, expected) in [
+        ("", "", "3.1.0"),
+        (" ", "3.0", "3.0"),
+        ("4.0", "3.0", "4.0"),
+    ] {
+        let xml = format!(
+            "<component><releases><release version=\"{appstream}\"/></releases></component>"
+        );
+        let fixture = Fixture::app("org.example.Tool", "Tool", desktop).file(
+            "usr/share/metainfo/org.example.Tool.metainfo.xml",
+            xml.as_bytes(),
+        );
+        let image = write(&dir, "Tool-3.1.0.AppImage", &fixture);
+
+        let info = inspect(&image).unwrap();
+
+        assert_eq!(info.version.as_deref(), Some(expected));
+    }
+}
+
+#[test]
 fn detects_electron_self_updater() {
     let dir = tempfile::tempdir().unwrap();
     let fx = Fixture::app("com.example.Chat", "Chat", "5.0")

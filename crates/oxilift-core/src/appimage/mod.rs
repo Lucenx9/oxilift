@@ -247,11 +247,15 @@ fn assemble(
         .map(str::to_owned)
         .or_else(|| stream.and_then(|s| s.name.clone()))
         .unwrap_or_else(|| name_from_filename(&file_name));
-    let version = desktop
-        .and_then(|d| d.main("X-AppImage-Version"))
-        .map(str::to_owned)
-        .or_else(|| stream.and_then(|s| s.version.clone()))
-        .or_else(|| version_from_filename(&file_name));
+    let version = [
+        desktop.and_then(|d| d.main("X-AppImage-Version")),
+        stream.and_then(|s| s.version.as_deref()),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|version| !version.trim().is_empty())
+    .map(str::to_owned)
+    .or_else(|| version_from_filename(&file_name));
     let (app_id, declared_id) = package_ids(&p, &name);
 
     AppImageInfo {
