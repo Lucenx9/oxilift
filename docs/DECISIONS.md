@@ -159,6 +159,13 @@ previous image at its original path for external launches. The library
 restores placement and integration on a save failure and prunes older,
 inactive versions only after the new record is saved.
 
+Before placing an updater download, the library writes a pending update
+record. The updater retains its verified source through the commit. If the
+process stops before `library.json` is saved, the library restores the saved
+app's metadata and integration on open, leaving the staged download available
+for retry. If the new record was saved, recovery keeps the new version and
+removes the obsolete PATH link.
+
 ## D24 — Track verified bytes and enforce the checksum policy at apply
 
 Transfers and staged files live in private state directories. Downloads

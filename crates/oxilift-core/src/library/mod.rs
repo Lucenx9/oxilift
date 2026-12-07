@@ -7,6 +7,7 @@
 
 mod identity;
 mod install;
+mod pending_update;
 mod record;
 mod removal;
 mod reviewed;
@@ -124,6 +125,7 @@ impl Library {
             apps,
             _writer_lock: None,
         };
+        library.recover_update()?;
         library.recover_removals()?;
         Ok(library)
     }
