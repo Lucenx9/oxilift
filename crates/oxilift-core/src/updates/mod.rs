@@ -61,6 +61,8 @@ pub enum UpdateError {
     SelfUpdating,
     #[error("no supported update source")]
     UnknownSource,
+    #[error("installed AppImage file is missing")]
+    MissingImage,
     #[error("GitHub release has no matching AppImage for {0}")]
     NoAsset(String),
     #[error("invalid zsync control file: {0}")]

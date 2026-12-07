@@ -182,6 +182,18 @@ impl Client {
             Support::Unavailable => return Err(UpdateError::SelfUpdating),
             Support::Unknown => return Err(UpdateError::UnknownSource),
         };
+        let metadata =
+            tokio::fs::metadata(&app.path)
+                .await
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => {
+                        UpdateError::MissingImage
+                    }
+                    _ => error.into(),
+                })?;
+        if !metadata.is_file() {
+            return Err(UpdateError::MissingImage);
+        }
         let with_zsync = matches!(source, Source::GithubReleases { zsync: true, .. });
         let available = match source {
             Source::GithubReleases {
