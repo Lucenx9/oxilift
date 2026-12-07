@@ -331,6 +331,9 @@ impl LibraryPage {
 
     /// Newer versions found by the update checker, by app id.
     pub fn set_updates(&self, updates: HashMap<String, String>) {
+        if *self.updates.borrow() == updates {
+            return;
+        }
         *self.updates.borrow_mut() = updates;
         if self.store.n_items() == 0 {
             return; // Nothing to annotate; keeps an error or loading state up.
@@ -623,9 +626,8 @@ mod tests {
     use super::*;
     use crate::backend::SourceKind;
 
-    #[test]
-    fn search_matches_canonically_equivalent_names_and_paths() {
-        let mut entry = Entry {
+    fn sample_entry() -> Entry {
+        Entry {
             record: None,
             name: "Caffè".into(),
             version: None,
@@ -641,7 +643,25 @@ mod tests {
             missing: false,
             present_at: None,
             kept_sizes: Default::default(),
-        };
+        }
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn unchanged_update_versions_preserve_library_items() {
+        assert!(adw::init().is_ok());
+        let page = LibraryPage::new(Rc::new(|_| {}));
+        page.replace_entries(vec![sample_entry()]);
+        let before = page.store.item(0).expect("the Library entry");
+
+        page.set_updates(HashMap::new());
+
+        assert_eq!(page.store.item(0), Some(before));
+    }
+
+    #[test]
+    fn search_matches_canonically_equivalent_names_and_paths() {
+        let mut entry = sample_entry();
         let query = Query::default();
         for text in ["CAFFÈ", "CAFFE\u{300}", "CAFÉ.APPIMAGE"] {
             query.set_text(text);
