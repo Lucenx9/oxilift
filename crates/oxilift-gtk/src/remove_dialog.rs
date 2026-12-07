@@ -89,13 +89,10 @@ async fn choose(
 ) -> Option<RemovalPlan> {
     let dialog = adw::AlertDialog::new(Some(&fill("Remove {}?", &[name])), None);
     dialog.add_css_class("ox-dialog");
-    dialog.set_follows_content_size(false);
     let scale = widgets::text_scale(&parent.settings());
     if scale > 2.0 {
         dialog.add_css_class("ox-compact-confirmation");
     }
-    let width = 360.0 * scale;
-    dialog.set_content_width(width.min(540.0) as i32);
     dialog.add_response("cancel", &gettext("Cancel"));
     dialog.add_response(REMOVE, &action_label(&plan));
     dialog.set_response_appearance(REMOVE, adw::ResponseAppearance::Destructive);
