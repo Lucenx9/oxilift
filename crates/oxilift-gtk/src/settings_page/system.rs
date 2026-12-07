@@ -120,10 +120,11 @@ fn restore(lists: &[Snapshot]) -> std::io::Result<()> {
     lists.iter().try_for_each(Snapshot::restore)
 }
 
-/// Whether Oxilift opens AppImage files now. Blocking.
+/// Whether Oxilift opens either AppImage type. A partial default still
+/// needs an active switch so the user can turn it off. Blocking.
 pub(super) fn is_file_handler() -> bool {
     let handlers = installed_handlers();
-    APPIMAGE_TYPES.iter().all(|t| is_default(t, &handlers))
+    APPIMAGE_TYPES.iter().any(|t| is_default(t, &handlers))
 }
 
 fn is_default(mime: &str, handlers: &[DesktopAppInfo]) -> bool {
