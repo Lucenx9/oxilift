@@ -49,12 +49,29 @@ pub fn normalize_search(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }
-    glib::normalize(text.to_lowercase(), glib::NormalizeMode::DefaultCompose).into()
+    // Decompose before folding so combining marks are in canonical order.
+    let decomposed = glib::normalize(text, glib::NormalizeMode::Default);
+    glib::normalize(
+        glib::casefold(decomposed),
+        glib::NormalizeMode::DefaultCompose,
+    )
+    .into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_matches_unicode_case_variants() {
+        for (name, query) in [
+            ("Straße", "STRASSE"),
+            ("Σ", "ς"),
+            ("α\u{345}\u{301}", "Α\u{301}Ι"),
+        ] {
+            assert_eq!(normalize_search(name), normalize_search(query), "{name:?}");
+        }
+    }
 
     #[test]
     fn fill_preserves_braces_in_arguments() {
