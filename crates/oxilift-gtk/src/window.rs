@@ -7,7 +7,7 @@ mod pages;
 use pages::Pages;
 use std::cell::{Ref, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -47,8 +47,9 @@ pub struct Ui {
 
 #[derive(Default)]
 struct FolderWatch {
-    monitors: std::cell::RefCell<Vec<gio::FileMonitor>>,
+    monitors: RefCell<Vec<gio::FileMonitor>>,
     reload_pending: std::cell::Cell<Option<bool>>,
+    managed_files: RefCell<BTreeSet<PathBuf>>,
 }
 
 /// A move higher in the tree can leave a content monitor attached to the
@@ -57,37 +58,57 @@ fn folder_ancestors(paths: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, BTreeSet<Pat
     let mut parents: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
     for path in paths {
         for (child, parent) in path.ancestors().zip(path.ancestors().skip(1)) {
-            if parent.is_dir() {
-                parents
-                    .entry(parent.to_path_buf())
-                    .or_default()
-                    .insert(child.to_path_buf());
-            }
+            parents
+                .entry(parent.to_path_buf())
+                .or_default()
+                .insert(child.to_path_buf());
         }
     }
+    parents.retain(|parent, _| parent.is_dir());
     parents
 }
 
-/// A watched path may contain a symlink whose target is temporarily gone.
-fn folder_target(path: &Path) -> PathBuf {
-    let mut unresolved = path.to_path_buf();
-    // Bound the walk like Linux pathname resolution when links cycle.
-    for _ in 0..40 {
-        let found = unresolved.ancestors().find_map(|ancestor| {
-            let suffix = unresolved.strip_prefix(ancestor).ok()?;
-            if let Ok(resolved) = ancestor.canonicalize() {
-                return Some((resolved.join(suffix), false));
-            }
-            let link = ancestor.read_link().ok()?;
-            Some((ancestor.parent()?.join(link).join(suffix), true))
-        });
-        match found {
-            Some((path, false)) => return path,
-            Some((path, true)) => unresolved = path,
-            None => break,
+#[derive(Default)]
+struct WatchResolver {
+    links: BTreeSet<PathBuf>,
+    read_links: BTreeMap<PathBuf, Option<PathBuf>>,
+}
+
+impl WatchResolver {
+    /// Remember every symlink on the route, including links to missing paths.
+    fn target(&mut self, path: &Path) -> PathBuf {
+        let mut pending = path.to_path_buf();
+        // Bound the walk like Linux pathname resolution when links cycle.
+        for _ in 0..=40 {
+            let mut prefix = PathBuf::new();
+            let mut parts = pending.components();
+            let next = parts.find_map(|part| self.next_link(&mut prefix, part));
+            let Some(target) = next else {
+                return prefix;
+            };
+            pending = prefix.join(target).join(parts.as_path());
         }
+        path.to_path_buf()
     }
-    path.to_path_buf()
+
+    fn next_link(&mut self, prefix: &mut PathBuf, part: Component<'_>) -> Option<PathBuf> {
+        if part == Component::ParentDir && prefix.is_dir() {
+            prefix.pop();
+            return None;
+        }
+        prefix.push(part.as_os_str());
+        if !matches!(part, Component::Normal(_)) {
+            return None;
+        }
+        let target = self
+            .read_links
+            .entry(prefix.clone())
+            .or_insert_with(|| prefix.read_link().ok())
+            .clone()?;
+        self.links.insert(prefix.clone());
+        prefix.pop();
+        Some(target)
+    }
 }
 
 impl Ui {
@@ -197,13 +218,36 @@ impl Ui {
         for monitor in monitors.drain(..) {
             monitor.cancel();
         }
-        let targets: BTreeSet<_> = paths.iter().map(|path| folder_target(path)).collect();
-        let watched_paths = paths.union(&targets).cloned().collect();
-        for (parent, children) in folder_ancestors(&watched_paths) {
-            monitors.extend(self.monitor_directory(&parent, children));
-        }
+        let mut resolver = WatchResolver::default();
+        let targets: BTreeSet<_> = paths.iter().map(|path| resolver.target(path)).collect();
+        let managed = self.folders.managed_files.borrow();
+        let managed_targets: Vec<_> = managed.iter().map(|path| resolver.target(path)).collect();
+        let watched_paths = paths
+            .union(&targets)
+            .cloned()
+            .chain(managed.iter().cloned())
+            .chain(managed_targets)
+            .chain(resolver.links)
+            .collect();
+        let mut directories = folder_ancestors(&watched_paths);
         for path in targets.iter().filter(|path| path.is_dir()) {
-            monitors.extend(self.monitor_directory(path, BTreeSet::new()));
+            directories.entry(path.clone()).or_default();
+        }
+        for (path, children) in directories {
+            monitors.extend(self.monitor_directory(&path, children, targets.contains(&path)));
+        }
+    }
+
+    fn watch_managed_files(self: &Rc<Self>, entries: &[Entry]) {
+        let paths = entries
+            .iter()
+            .filter_map(|entry| entry.record.as_ref())
+            .flat_map(|app| std::iter::once(&app.path).chain(app.versions.iter().map(|v| &v.path)))
+            .filter_map(|path| std::path::absolute(path).ok())
+            .collect();
+        if *self.folders.managed_files.borrow() != paths {
+            self.folders.managed_files.replace(paths);
+            self.watch_folders();
         }
     }
 
@@ -211,12 +255,12 @@ impl Ui {
         self: &Rc<Self>,
         path: &Path,
         children: BTreeSet<PathBuf>,
+        watch_contents: bool,
     ) -> Option<gio::FileMonitor> {
         let monitor = gio::File::for_path(path)
             .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
             .ok()?;
         let directory = path.to_owned();
-        let rewatch = !children.is_empty();
         let weak = Rc::downgrade(self);
         monitor.connect_changed(move |_, file, other, event| {
             if matches!(
@@ -225,15 +269,14 @@ impl Ui {
             ) {
                 return;
             }
-            if rewatch {
-                let touched = [Some(file), other]
+            let rewatch = !children.is_empty()
+                && [Some(file), other]
                     .into_iter()
                     .flatten()
                     .filter_map(gio::File::path)
                     .any(|changed| changed == directory || children.contains(&changed));
-                if !touched {
-                    return;
-                }
+            if !watch_contents && !rewatch {
+                return;
             }
             if let Some(ui) = weak.upgrade() {
                 ui.queue_folder_reload(rewatch);
@@ -359,6 +402,7 @@ impl Ui {
             match result {
                 Ok(snap) => {
                     ui.reload_error.borrow_mut().take();
+                    ui.watch_managed_files(&snap.entries);
                     ui.center.reconcile(&snap.entries);
                     ui.apply_snapshot(&snap);
                     ui.refresh_details(&snap);
@@ -1098,4 +1142,28 @@ fn describe_drop(label: &gtk::Label, value: Option<&glib::Value>) {
             }
         },
     );
+}
+
+#[cfg(test)]
+mod folder_watch_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn watches_the_links_between_the_installed_path_and_its_target() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        for dir in ["adopted", "channel", "released"] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+        }
+        let adopted = root.join("adopted/App.AppImage");
+        let current = root.join("channel/Current.AppImage");
+        let released = root.join("released/Release.AppImage");
+        symlink("../channel/Current.AppImage", &adopted).unwrap();
+        symlink("../released/Release.AppImage", &current).unwrap();
+
+        let mut resolver = WatchResolver::default();
+        assert_eq!(resolver.target(&adopted), released);
+        assert_eq!(resolver.links, BTreeSet::from([adopted, current]));
+    }
 }
