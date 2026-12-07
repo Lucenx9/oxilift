@@ -580,7 +580,8 @@ fn place_copy(from: &Path, to: &Path) -> io::Result<()> {
     let mut temp = tempfile::NamedTempFile::new_in(private)?;
     io::copy(&mut image, temp.as_file_mut())?;
     let mut mode = image.metadata()?.permissions();
-    mode.set_mode(mode.mode() | 0o755);
+    // The copy may have a different owner. Keep it readable by the installer.
+    mode.set_mode(mode.mode() | 0o500);
     temp.as_file().set_permissions(mode)?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(to).map_err(|error| error.error)?;

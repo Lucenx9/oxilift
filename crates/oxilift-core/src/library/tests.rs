@@ -6,6 +6,7 @@ use crate::testing::Fixture;
 mod desktop;
 mod icons;
 mod identity;
+mod install;
 mod launch;
 mod removal;
 mod update_recovery;
