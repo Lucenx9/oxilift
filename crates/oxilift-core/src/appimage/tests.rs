@@ -419,6 +419,41 @@ fn recognizes_svg_icon_with_long_license_header() {
     assert_eq!(icon.format, IconFormat::Svg);
 }
 
+#[test]
+fn describes_the_appimage_from_the_metadata_linked_to_its_desktop_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = Fixture::default()
+        .file(
+            "org.example.Sketch.desktop",
+            b"[Desktop Entry]\nType=Application\nName=Sketch\nExec=AppRun\n",
+        )
+        .file(
+            "usr/share/metainfo/org.example.Addon.metainfo.xml",
+            br#"<component type="addon">
+                <id>org.example.Addon</id><summary>Accessory for Sketch</summary>
+                <releases><release version="99.0"/></releases>
+            </component>"#,
+        )
+        .file(
+            "usr/share/metainfo/org.example.Editor.metainfo.xml",
+            br#"<component type="desktop-application">
+                <id>org.example.Editor</id><summary>Sketch editor</summary>
+                <launchable type="desktop-id">org.example.Sketch.desktop</launchable>
+                <releases><release version="2.0"/></releases>
+            </component>"#,
+        );
+    let info = inspect(&write(&dir, "Sketch-2.0.AppImage", &fx)).unwrap();
+
+    assert_eq!(
+        (info.version.as_deref(), info.summary.as_deref()),
+        (Some("2.0"), Some("Sketch editor"))
+    );
+    assert_eq!(
+        (info.app_id.as_str(), info.declared_id.as_deref()),
+        ("org.example.Sketch", Some("org.example.Addon"))
+    );
+}
+
 mod dwarfs {
     use super::*;
     use crate::library::{InstallOptions, Library};

@@ -292,9 +292,8 @@ fn package_ids(payload: &payload::Payload, name: &str) -> (String, Option<String
         .as_deref()
         .and_then(|n| n.strip_suffix(".desktop"));
     let component = payload
-        .appstream
-        .as_ref()
-        .and_then(|s| s.id.as_deref())
+        .original_component_id
+        .as_deref()
         .map(|id| id.trim_end_matches(".desktop"))
         .filter(|id| !id.is_empty());
     // Keep the historical storage ID for existing libraries.
