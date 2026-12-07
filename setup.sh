@@ -267,9 +267,10 @@ main() {
         [ "$(printf '%s\n%s\n' "$version" "$current" | sort -V | tail -n 1)" = "$current" ]; then
         if release_has_executables "$root/current" &&
             [ -f "$root/current/share/$desktop_file" ]; then
-            preflight "$root/current/bin/oxilift" "$current"
-            reported=$("$root/current/bin/oxilift" --version)
-            if [ "$reported" = "Oxilift $current" ]; then
+            # Only the published version can be restored from a download.
+            [ "$version" = "$current" ] || preflight "$root/current/bin/oxilift" "$current"
+            if reported=$("$root/current/bin/oxilift" --version 2>/dev/null) &&
+                [ "$reported" = "Oxilift $current" ]; then
                 ensure_launcher
                 ensure_integration "$root/current"
                 write_desktop_entry "$root/current" "$current"
