@@ -9,7 +9,7 @@ use adw::prelude::*;
 use gtk::{gio, glib, glib::Unichar};
 use oxilift_core::config::LibraryView;
 
-use crate::backend::{Entry, Snapshot, Status};
+use crate::backend::{path_in_location, Entry, LocationIds, Snapshot, Status};
 use crate::i18n::{fill, gettext, n_, normalize_search, plural};
 use crate::widgets::vbox;
 
@@ -120,6 +120,7 @@ struct Query {
     filter: Cell<Filter>,
     text: RefCell<SearchText>,
     location: RefCell<Option<PathBuf>>,
+    location_ids: RefCell<LocationIds>,
     /// How the location reads in the results summary (`~/Downloads`).
     location_name: RefCell<String>,
 }
@@ -147,7 +148,7 @@ impl Query {
         self.location
             .borrow()
             .as_ref()
-            .is_none_or(|location| e.path.parent() == Some(location.as_path()))
+            .is_none_or(|location| path_in_location(&e.path, location, &self.location_ids.borrow()))
     }
 }
 
@@ -368,6 +369,7 @@ impl LibraryPage {
     }
 
     pub fn set_snapshot(&self, snap: &Snapshot) {
+        self.query.location_ids.replace(snap.location_ids.clone());
         self.replace_entries(snap.entries.clone());
         let n = snap.in_downloads.len();
         *self.adoptable.borrow_mut() = snap.in_downloads.clone();

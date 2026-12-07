@@ -30,6 +30,20 @@ fn install_first(env: &Env) -> (Library, AppRecord) {
 }
 
 #[test]
+fn finds_each_unmanaged_image_once_when_watched_folders_alias_one_another() {
+    let env = env();
+    let lib = Library::open(env.paths.clone()).unwrap();
+    let info = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let alias = env._dir.path().join("Downloads Alias");
+    std::os::unix::fs::symlink(&env.downloads, &alias).unwrap();
+
+    assert_eq!(
+        lib.find_unmanaged(&[env.downloads.clone(), alias]),
+        vec![info.path]
+    );
+}
+
+#[test]
 fn replacing_an_appimage_with_a_full_length_name_preserves_rollback() {
     let name = format!("{}.AppImage", "ë".repeat(123));
     assert_eq!(name.len(), 255);
@@ -62,6 +76,51 @@ fn replacing_an_appimage_with_a_full_length_name_preserves_rollback() {
         assert_eq!(
             appimage::sha256_file(&restored.versions[0].path).unwrap(),
             new.sha256
+        );
+    }
+}
+
+#[test]
+fn replaces_an_appimage_when_its_old_parent_becomes_a_file() {
+    for reviewed in [false, true] {
+        let env = env();
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        let old_dir = env._dir.path().join("External");
+        let saved_dir = env._dir.path().join("Moved");
+        std::fs::create_dir(&old_dir).unwrap();
+        let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+        let old_path = old_dir.join(old.path.file_name().unwrap());
+        std::fs::rename(&old.path, &old_path).unwrap();
+        let info = appimage::inspect(&old_path).unwrap();
+        let installed = lib
+            .install(
+                &info,
+                &InstallOptions {
+                    mode: InstallMode::InPlace,
+                    ..InstallOptions::default()
+                },
+            )
+            .unwrap()
+            .clone();
+        std::fs::rename(&old_dir, &saved_dir).unwrap();
+        std::fs::write(&old_dir, b"unrelated file").unwrap();
+
+        let new = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+        let app = if reviewed {
+            let review = review_of(&new, Some(&installed), InstallMode::Copy);
+            install_reviewed(&mut lib, &env, &new.path, review).unwrap()
+        } else {
+            lib.install(&new, &InstallOptions::default())
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(app.id, installed.id);
+        assert_eq!(appimage::sha256_file(&app.path).unwrap(), new.sha256);
+        assert!(app.versions.is_empty());
+        assert_eq!(std::fs::read(&old_dir).unwrap(), b"unrelated file");
+        assert_eq!(
+            appimage::sha256_file(&saved_dir.join(old_path.file_name().unwrap())).unwrap(),
+            old.sha256
         );
     }
 }
