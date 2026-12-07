@@ -25,18 +25,22 @@ See the [installation guide](#installing) for system requirements and other ways
   <img src="docs/screenshots/import-demo.gif" alt="Oxilift filters the library to find Upscayl, shows its AppImage details and SHA-256 checksum, then installs it and opens its overview.">
 </picture>
 
-<sub>Importing Upscayl from Downloads into the app menu. Recorded with a demo library at <a href="https://github.com/Lucenx9/oxilift/commit/ddeb993834fa1ee70a9f1aba8889ff133c7f79cc">ddeb993</a>.</sub>
+<sub>Importing Upscayl from Downloads into the app menu. The demo and screenshots use a sample library on <a href="https://github.com/Lucenx9/oxilift/commit/c1126286a21d4dc69e4354807d6297ce7c347ed7">commit c112628</a>.</sub>
 
 <details>
 <summary>Screenshots</summary>
 
 <p align="center">
-  <img src="docs/screenshots/library-dark.png" width="49%" alt="Library, dark">
-  <img src="docs/screenshots/import-light.png" width="49%" alt="Reviewing an AppImage before installing it, light">
+  <img src="docs/screenshots/library-dark.png" width="49%" alt="Dark library list showing installed versions and available updates">
+  <img src="docs/screenshots/library-light.png" width="49%" alt="Light library grid with Launch, Details and Import actions">
 </p>
 <p align="center">
-  <img src="docs/screenshots/updates-dark.png" width="49%" alt="Updates, dark">
-  <img src="docs/screenshots/details-dark.png" width="49%" alt="App details, dark">
+  <img src="docs/screenshots/import-light.png" width="49%" alt="Upscayl import review with the destination folder and desktop integration choices">
+  <img src="docs/screenshots/details-dark.png" width="49%" alt="Installed Upscayl overview with its app menu entry, file and update source">
+</p>
+<p align="center">
+  <img src="docs/screenshots/updates-dark.png" width="49%" alt="Updates available for Obsidian and Krita in the sample library">
+  <img src="docs/screenshots/settings-light.png" width="49%" alt="Language choices in Appearance settings">
 </p>
 
 </details>
@@ -44,12 +48,12 @@ See the [installation guide](#installing) for system requirements and other ways
 ## Features
 
 - **Library** of installed AppImages with search, filters, list and grid views, and drag-and-drop install.
-- **Clear management state**: integrated, update available, or unmanaged (found but not integrated).
+- **Watched folders** surface AppImages that are ready to import. The library shows which apps are in the app menu and which have updates available.
 - **Desktop integration**: menu entry, icon, URL scheme handlers, optional PATH entry.
 - **Updates** from embedded update info (GitHub Releases, zsync delta updates), with batch updates, staging while the app runs, checksum verification and history.
 - **Honest sources**: apps that update themselves, or have no known source, are shown as such — with a detected match when one exists.
 - **Rollback** to kept previous versions.
-- **Import inspection**: type, arch, glibc, SHA-256, whether it is signed — before anything is copied, and without running it.
+- **Import review** reads the AppImage without running it. Check its type, system compatibility, SHA-256 checksum and signature presence, then choose how to store the file and integrate it with your desktop.
 - **Launch options**: arguments and environment variables per app.
 - **Clean removal** with itemized cleanup.
 
@@ -167,7 +171,7 @@ association. The development AppImage build runs on manual dispatch.
 
 ## Translations
 
-Choose **Settings → Appearance → Language** to switch immediately. **Auto** follows your system language. Each available language is listed under its own name.
+Choose **Settings → Appearance → Language** to switch immediately. **Auto** follows your system language. Oxilift includes English, Italian, German, Spanish, French, Simplified and Traditional Chinese, and Portuguese for Portugal and Brazil.
 
 Run `build-aux/update-pot.sh` to extract strings into `po/oxilift.pot`. To add a language, copy the template to `po/<lang>.po` and add its code to `po/LINGUAS`. Use `msgmerge -U po/<lang>.po po/oxilift.pot` to refresh an existing translation. Cargo compiles and bundles the listed catalogs when you build Oxilift. To preview a compiled override, place it at `<directory>/<lang>/LC_MESSAGES/oxilift.mo` and set `OXILIFT_LOCALEDIR=<directory>`.
 
