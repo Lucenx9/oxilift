@@ -13,7 +13,14 @@ use crate::{fsutil, integration, launcher};
 
 pub(super) struct InstallTarget<'a> {
     pub id: &'a str,
-    pub keep_previous_path: bool,
+    pub previous: PreviousVersion,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PreviousVersion {
+    Archive,
+    VerifyAndKeep,
+    KeepVerified,
 }
 
 impl Library {
@@ -29,13 +36,14 @@ impl Library {
             opts,
             InstallTarget {
                 id: &id,
-                keep_previous_path: false,
+                previous: PreviousVersion::Archive,
             },
         )
     }
 
     /// Keep the previous image at its original path for launches outside the
     /// shared library lock, such as launchers invoked by the desktop shell.
+    /// The update engine checks the installed digest before calling this.
     pub(crate) fn install_update(
         &mut self,
         id: &str,
@@ -55,7 +63,7 @@ impl Library {
             &opts,
             InstallTarget {
                 id,
-                keep_previous_path: true,
+                previous: PreviousVersion::KeepVerified,
             },
         )
         .map(|_| ())
@@ -65,10 +73,7 @@ impl Library {
         &mut self,
         info: &AppImageInfo,
         opts: &InstallOptions,
-        InstallTarget {
-            id,
-            keep_previous_path,
-        }: InstallTarget<'_>,
+        InstallTarget { id, previous }: InstallTarget<'_>,
     ) -> Result<&AppRecord> {
         self.check_source(&info.path, Some(id))?;
         let existing = self.apps.iter().position(|a| a.id == id);
@@ -79,8 +84,8 @@ impl Library {
         }
         let kept = replaced
             // A reinstall of the recorded digest doesn't add a distinct rollback version.
-            .filter(|old| !keep_previous_path || old.sha256 != info.sha256)
-            .map(|old| self.keep_version(old, keep_previous_path))
+            .filter(|old| previous == PreviousVersion::Archive || old.sha256 != info.sha256)
+            .map(|old| self.keep_version(old, previous))
             .transpose()?
             .flatten();
         let dest = self.install_destination(id, info, opts.mode)?;
@@ -194,11 +199,15 @@ impl Library {
         result
     }
 
-    fn keep_version(&self, old: &AppRecord, keep_path: bool) -> Result<Option<KeptVersion>> {
-        if !can_keep_previous(old, keep_path)? {
+    fn keep_version(
+        &self,
+        old: &AppRecord,
+        previous: PreviousVersion,
+    ) -> Result<Option<KeptVersion>> {
+        if !can_keep_previous(old, previous)? {
             return Ok(None);
         }
-        let path = if keep_path || old.path.is_symlink() {
+        let path = if previous != PreviousVersion::Archive || old.path.is_symlink() {
             old.path.clone()
         } else {
             let short = old.sha256.get(..12).unwrap_or(&old.sha256);
@@ -268,8 +277,8 @@ impl Library {
     }
 }
 
-fn can_keep_previous(old: &AppRecord, keep_path: bool) -> Result<bool> {
-    if keep_path {
+fn can_keep_previous(old: &AppRecord, previous: PreviousVersion) -> Result<bool> {
+    if previous == PreviousVersion::KeepVerified {
         return match old.path.metadata() {
             Ok(meta) => Ok(meta.is_file()),
             Err(error) if fsutil::path_is_missing(&error) => Ok(false),
@@ -278,6 +287,12 @@ fn can_keep_previous(old: &AppRecord, keep_path: bool) -> Result<bool> {
     }
     match super::removal::verify_current_image(old, None) {
         Err(LibraryError::Changed(_)) => Ok(false),
+        Err(LibraryError::Io { source, .. })
+            if previous == PreviousVersion::VerifyAndKeep
+                && source.kind() == io::ErrorKind::PermissionDenied =>
+        {
+            Ok(false)
+        }
         other => other,
     }
 }
