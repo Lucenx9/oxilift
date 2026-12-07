@@ -774,8 +774,10 @@ fn newly_found(
     found
         .iter()
         .filter(|(id, a)| {
-            let known = pending.get(*id).and_then(|p| p.available.as_ref());
-            known.map(|k| &k.new_version) != Some(&a.new_version)
+            pending.get(*id).is_none_or(|p| {
+                !in_flight(p)
+                    && p.available.as_ref().map(|k| &k.new_version) != Some(&a.new_version)
+            })
         })
         .map(|(id, _)| id.clone())
         .collect()
@@ -1127,6 +1129,31 @@ mod tests {
         app.settings.update_source = Some("zsync|https://example.org/new.zsync".into());
 
         assert_eq!(load(&app).checked, 0);
+    }
+
+    #[test]
+    fn checks_announce_a_new_release_only_when_it_can_replace_the_current_offer() {
+        let mut state = State::default();
+        let found = |version: &str| {
+            let mut update = example_update();
+            update.new_version = Some(version.into());
+            Found {
+                available: BTreeMap::from([("example".into(), update)]),
+                ..Found::default()
+            }
+        };
+        let retries = HashSet::new();
+        assert_eq!(state.record(found("2.0"), 1, &retries), ["example"]);
+        state.set_job_state("example".into(), JobState::AwaitingApproval);
+
+        assert!(state.record(found("3.0"), 2, &retries).is_empty());
+        assert!(state.record(found("3.0"), 3, &retries).is_empty());
+        assert_eq!(state.versions()["example"], "2.0");
+
+        state.set_job_state("example".into(), JobState::Cancelled);
+        assert_eq!(state.record(found("3.0"), 4, &retries), ["example"]);
+        assert_eq!(state.versions()["example"], "3.0");
+        assert!(state.record(found("3.0"), 5, &retries).is_empty());
     }
 
     #[test]
