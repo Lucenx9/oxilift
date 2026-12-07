@@ -36,7 +36,7 @@ pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
         ));
     };
     // A list that can't be read can't be put back: change nothing.
-    let before: Vec<Snapshot> = mimeapps_lists()
+    let before: Vec<Snapshot> = mimeapps_lists(&glib::user_config_dir())
         .into_iter()
         .map(Snapshot::take)
         .collect::<std::io::Result<_>>()
@@ -159,9 +159,10 @@ fn make_default(ours: &DesktopAppInfo) -> Result<(), String> {
 /// for AppImages, then has GIO mark it as not handling them (its desktop
 /// entry still declares the types). Other choices are left as they are.
 fn stop_handling(handlers: &[DesktopAppInfo]) -> Result<(), String> {
-    mimeapps_lists()
+    mimeapps_lists(&glib::user_config_dir())
         .iter()
         .try_for_each(|file| strip_list(file))
+        .and_then(|()| strip_legacy_lists())
         .map_err(|e| e.to_string())?;
     for ours in handlers {
         APPIMAGE_TYPES
@@ -178,16 +179,15 @@ fn stop_handling(handlers: &[DesktopAppInfo]) -> Result<(), String> {
     }
 }
 
-/// The user's `mimeapps.list` and the current desktops' own lists.
-fn mimeapps_lists() -> Vec<PathBuf> {
-    let dir = glib::user_config_dir();
+/// The generic and desktop-specific MIME lists in a user directory.
+fn mimeapps_lists(dir: &Path) -> Vec<PathBuf> {
     let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     std::iter::once("mimeapps.list".to_owned())
         .chain(
             desktops
                 .split(':')
                 .filter(|d| !d.is_empty() && !d.contains('/'))
-                .map(|d| format!("{}-mimeapps.list", d.to_lowercase())),
+                .map(|d| format!("{}-mimeapps.list", d.to_ascii_lowercase())),
         )
         .map(|name| dir.join(name))
         .collect()
@@ -200,7 +200,26 @@ fn strip_list(file: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let kept = without_default(&text);
+    strip_associations(file, &text)
+}
+
+fn strip_legacy_lists() -> std::io::Result<()> {
+    let legacy = glib::user_data_dir().join("applications");
+    mimeapps_lists(&legacy)
+        .into_iter()
+        .chain(std::iter::once(legacy.join("defaults.list")))
+        .try_for_each(|file| {
+            // GIO ignores unreadable legacy lists. Leave them in place
+            // and let the final default check verify the opt-out.
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                return Ok(());
+            };
+            strip_associations(&file, &text)
+        })
+}
+
+fn strip_associations(file: &Path, text: &str) -> std::io::Result<()> {
+    let kept = without_default(text);
     if kept != text {
         oxilift_core::fsutil::write_atomic(file, kept.as_bytes())?;
     }
@@ -212,19 +231,18 @@ fn strip_list(file: &Path) -> std::io::Result<()> {
 fn without_default(text: &str) -> String {
     let mut defaults = false;
     let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
+    for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
             defaults = matches!(trimmed, "[Default Applications]" | "[Added Associations]");
         }
         let kept = if defaults {
-            default_without(trimmed)
+            default_without(line)
         } else {
             Some(line.to_owned())
         };
         if let Some(kept) = kept {
             out.push_str(&kept);
-            out.push('\n');
         }
     }
     out
@@ -233,17 +251,23 @@ fn without_default(text: &str) -> String {
 /// An association line without Oxilift for the AppImage types
 /// (`None` when nothing is left); other lines as they are.
 fn default_without(line: &str) -> Option<String> {
-    let Some((key, apps)) = line
+    let content = line.trim_end_matches(['\r', '\n']);
+    let ending = &line[content.len()..];
+    let Some((key, apps)) = content
         .split_once('=')
         .filter(|(key, _)| APPIMAGE_TYPES.contains(&key.trim()))
     else {
         return Some(line.to_owned());
     };
-    let rest: Vec<&str> = apps
-        .split(';')
-        .filter(|a| !a.is_empty() && !DESKTOP_IDS.contains(&a.trim()))
-        .collect();
-    (!rest.is_empty()).then(|| format!("{}={};", key.trim(), rest.join(";")))
+    let ids = apps.split(';');
+    let ours = |id: &str| DESKTOP_IDS.contains(&id.trim());
+    if !ids.clone().any(ours) {
+        return Some(line.to_owned());
+    }
+    let rest: Vec<_> = ids.filter(|id| !ours(id)).collect();
+    rest.iter()
+        .any(|id| !id.trim().is_empty())
+        .then(|| format!("{key}={}{ending}", rest.join(";")))
 }
 
 /// What the system offers AppImages, for the check row and the report.
@@ -520,6 +544,27 @@ mod tests {
             application/vnd.appimage=other.desktop;\n\
             text/plain=io.github.lucenx9.Oxilift.desktop;\n\
             [Added Associations]\n"
+        );
+    }
+
+    #[test]
+    fn turning_off_the_handler_preserves_unrelated_lines_and_newlines() {
+        let list = concat!(
+            "[Default Applications]\r\n",
+            "  # App defaults defined by the user\r\n",
+            "application/vnd.appimage=alternative.desktop\r\n",
+            "application/x-iso9660-appimage=io.github.lucenx9.Oxilift.desktop;another.desktop;\r\n",
+            "text/plain=unrelated.desktop;",
+        );
+        assert_eq!(
+            without_default(list),
+            concat!(
+                "[Default Applications]\r\n",
+                "  # App defaults defined by the user\r\n",
+                "application/vnd.appimage=alternative.desktop\r\n",
+                "application/x-iso9660-appimage=another.desktop;\r\n",
+                "text/plain=unrelated.desktop;",
+            )
         );
     }
 
