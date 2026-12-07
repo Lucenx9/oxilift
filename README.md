@@ -177,6 +177,10 @@ Run `build-aux/update-pot.sh` to extract strings into `po/oxilift.pot`. To add a
 
 Rust 1.92 or newer, GTK 4 + libadwaita ≥ 1.5. `crates/oxilift-core` holds the application logic and `crates/oxilift-gtk` provides the UI. Decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
+## Privacy
+
+See the [privacy notice](https://oxilift.github.io/privacy/) for information about the desktop app, website, and support.
+
 ## License
 
 Oxilift is licensed under the [GNU General Public License](LICENSE), version 3
