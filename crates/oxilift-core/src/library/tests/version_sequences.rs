@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseResult;
 
+use super::update_recovery::open_test_library;
 use super::{appimage, env, fixture, AppSettings, InstallOptions, Integration, Library};
 
 #[derive(Clone, Copy, Debug)]
@@ -26,7 +27,7 @@ proptest! {
         let env = env();
         let initial = fixture(&env, "Obsidian.AppImage", "0");
         let id = initial.app_id.as_str();
-        let mut library = Library::open_exclusive(env.paths.clone()).unwrap();
+        let mut library = open_test_library(&env.paths).unwrap();
         let options = InstallOptions {
             settings: Some(AppSettings { integration: Integration::NONE, ..Default::default() }),
             ..Default::default()
@@ -55,14 +56,14 @@ proptest! {
                 Operation::Rollback { .. } => {}
                 Operation::Reopen => {
                     drop(library);
-                    library = Library::open_exclusive(env.paths.clone()).unwrap();
+                    library = open_test_library(&env.paths).unwrap();
                 }
             }
             assert_versions(&library, id, &expected)?;
         }
 
         drop(library);
-        let reopened = Library::open_exclusive(env.paths.clone()).unwrap();
+        let reopened = open_test_library(&env.paths).unwrap();
         assert_versions(&reopened, id, &expected)?;
     }
 }
