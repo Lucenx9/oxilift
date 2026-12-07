@@ -244,7 +244,6 @@ button:focus-visible, row:focus-visible, switch:focus-visible, checkbutton:focus
 
 /* ---- Details ---- */
 .ox-hero { padding: 18px 24px 14px; }
-.ox-meta-flow > flowboxchild { padding: 0; }
 .ox-meta {
   padding: 2px 7px; border: 1px solid @ox_border; border-radius: 5px;
   font-family: monospace; font-size: 0.825rem; color: @ox_text_muted;
