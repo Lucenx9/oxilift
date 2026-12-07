@@ -319,7 +319,7 @@ along with URL user info, queries, and fragments.
 ## D41 — Launching an unmanaged AppImage in place
 
 Launching from the Library or through *Run once* checks the AppImage
-header and adds owner execute permission if the file has no execute bits.
+header and adds owner execute permission when needed.
 Keeping the original path preserves support for portable data stored
 next to the AppImage. When Oxilift runs from an AppImage, child processes
 inherit the host paths and any environment overrides configured for the
