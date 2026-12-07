@@ -7,6 +7,7 @@ use std::cell::{Cell, Ref, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anyhow::{anyhow, Result};
 use gtk::glib;
@@ -123,6 +124,8 @@ pub struct State {
     searched: HashSet<String>,
     /// Apps that changed while a check ran.
     changed_during_check: HashSet<String>,
+    /// File presence from the latest library snapshot applied during a check.
+    present_during_check: HashMap<String, Instant>,
     installed: HashMap<String, InstalledIdentity>,
     examined: HashMap<String, InstalledIdentity>,
     missing_images: HashSet<String>,
@@ -171,6 +174,23 @@ impl State {
         });
         if changed || self.failures.len() != failures_before {
             self.checked = 0;
+        }
+    }
+
+    fn observe_present_images<'a>(&mut self, present: impl Iterator<Item = (&'a str, Instant)>) {
+        self.present_during_check.clear();
+        for (id, probed_at) in present {
+            if self.checking {
+                self.present_during_check.insert(id.to_owned(), probed_at);
+            }
+            if self
+                .failures
+                .get(id)
+                .is_some_and(|failure| failure.was_missing_before(probed_at))
+            {
+                self.failures.remove(id);
+                self.checked = 0;
+            }
         }
     }
 
@@ -229,9 +249,13 @@ impl State {
                 && !waiting_retries.contains(id)
                 && !self.missing_images.contains(id)
         });
-        found.failures.retain(|id, _| !stale.contains(id));
+        let discarded_failures = self.discard_stale_failures(&mut found, &stale);
         self.last_checked = Some(now);
-        self.checked = if stale.is_empty() { found.checked } else { 0 };
+        self.checked = if stale.is_empty() && !discarded_failures {
+            found.checked
+        } else {
+            0
+        };
         self.examined = found.examined;
         self.failures = found.failures;
         self.searched.extend(found.searched);
@@ -241,6 +265,18 @@ impl State {
             !stale.contains(id) && (waiting_retries.contains(id) || self.failures.contains_key(id))
         });
         new
+    }
+
+    fn discard_stale_failures(&mut self, found: &mut Found, stale: &HashSet<String>) -> bool {
+        let present = std::mem::take(&mut self.present_during_check);
+        let failures_before = found.failures.len();
+        found.failures.retain(|id, failure| {
+            !stale.contains(id)
+                && !present
+                    .get(id)
+                    .is_some_and(|probed_at| failure.was_missing_before(*probed_at))
+        });
+        found.failures.len() != failures_before
     }
 
     /// Whether the last check reached every app it could (some, and no
@@ -427,6 +463,13 @@ impl UpdateCenter {
         let mut state = self.state.borrow_mut();
         state.reconcile(entries.iter().filter_map(|entry| entry.record.as_ref()));
         state.reconcile_missing_images(missing_images);
+        if state.checking || !state.failures.is_empty() {
+            state.observe_present_images(
+                entries
+                    .iter()
+                    .filter_map(|entry| Some((entry.id()?, entry.present_at?))),
+            );
+        }
     }
 
     /// Settings changed (policy, delta, concurrency, …).
@@ -469,6 +512,7 @@ impl UpdateCenter {
             let mut state = self.state.borrow_mut();
             state.checking = true;
             state.changed_during_check.clear();
+            state.present_during_check.clear();
             state.searched.clone()
         };
         let retries = std::mem::take(&mut *self.retry.borrow_mut());
@@ -868,6 +912,67 @@ mod tests {
         state.reconcile(std::iter::once(&app));
         assert!(state.idle().is_empty());
         assert!(state.failures.is_empty());
+    }
+
+    #[test]
+    fn restoring_a_file_clears_its_missing_check_failure() {
+        let app = example_app();
+        let missing: CheckFailure = serde_json::from_value(serde_json::json!({
+            "installed": InstalledIdentity::from_record(&app),
+            "message": { "kind": "missing_image" },
+        }))
+        .unwrap();
+        let mut state = State {
+            last_checked: Some(1),
+            checked: 1,
+            failures: BTreeMap::from([
+                ("restored".into(), missing.clone()),
+                ("still-missing".into(), missing),
+                (
+                    "network-error".into(),
+                    CheckFailure::fixture(&app, "network error"),
+                ),
+            ]),
+            ..State::default()
+        };
+
+        let probed_at = Instant::now();
+        state.observe_present_images(
+            [("restored", probed_at), ("network-error", probed_at)].into_iter(),
+        );
+
+        assert!(!state.failures.contains_key("restored"));
+        assert!(state.failures.contains_key("still-missing"));
+        assert!(state.failures.contains_key("network-error"));
+        assert_eq!(state.checked, 0);
+    }
+
+    #[test]
+    fn a_late_missing_file_failure_yields_only_to_a_later_file_probe() {
+        let app = example_app();
+        let reload_started = Instant::now();
+        let observed_at = reload_started + std::time::Duration::from_secs(1);
+        let failure = CheckFailure::new(&app, &updates::UpdateError::MissingImage { observed_at });
+        let restored_at = observed_at + std::time::Duration::from_secs(1);
+        for (probed_at, still_missing) in [(reload_started, true), (restored_at, false)] {
+            let mut state = State {
+                checking: true,
+                ..State::default()
+            };
+            state.observe_present_images(std::iter::once((app.id.as_str(), probed_at)));
+            state.record(
+                Found {
+                    checked: 1,
+                    failures: BTreeMap::from([(app.id.clone(), failure.clone())]),
+                    ..Found::default()
+                },
+                1,
+                &HashSet::new(),
+            );
+
+            assert_eq!(state.failures.contains_key(&app.id), still_missing);
+            assert_eq!(state.checked, usize::from(still_missing));
+        }
     }
 
     #[test]

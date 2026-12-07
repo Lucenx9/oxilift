@@ -564,6 +564,7 @@ mod tests {
             installed_at: 0,
             update: None,
             missing: false,
+            present_at: None,
             kept_sizes: Default::default(),
         };
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
@@ -653,6 +654,7 @@ mod tests {
             installed_at: 0,
             update: Some("2026.02.0".into()),
             missing: false,
+            present_at: None,
             kept_sizes: Default::default(),
         }));
         let selection = gtk::SingleSelection::new(Some(store));

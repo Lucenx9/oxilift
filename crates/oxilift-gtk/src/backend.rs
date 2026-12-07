@@ -10,6 +10,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
 use oxilift_core::appimage;
@@ -90,6 +91,8 @@ pub struct Entry {
     /// deleted outside Oxilift). Kept for Details and removal; not
     /// launchable.
     pub missing: bool,
+    /// Start of the file probe that found this managed AppImage present.
+    pub present_at: Option<Instant>,
     /// Retained AppImage files that still exist and their current sizes.
     pub kept_sizes: HashMap<PathBuf, u64>,
 }
@@ -543,6 +546,7 @@ pub fn source_kind(record: &AppRecord) -> SourceKind {
 impl Entry {
     /// Library row for an installed app.
     fn managed(paths: &Paths, r: &AppRecord, running: bool, volume: &mut AppsVolume) -> Self {
+        let probe_started = Instant::now();
         let file = image_file_metadata(&r.path);
         if let Some(file) = &file {
             volume.current = volume
@@ -568,6 +572,7 @@ impl Entry {
             installed_at: r.installed_at,
             update: None,
             missing: file.is_none(),
+            present_at: file.map(|_| probe_started),
             kept_sizes: r
                 .versions
                 .iter()
@@ -620,6 +625,7 @@ fn unmanaged_entry(path: PathBuf, running: bool) -> Entry {
         installed_at: 0,
         update: None,
         missing: false,
+        present_at: None,
         kept_sizes: HashMap::new(),
         path,
     }

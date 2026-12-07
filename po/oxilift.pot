@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-07 01:45+0000\n"
+"POT-Creation-Date: 2026-12-07 01:56+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -168,7 +168,7 @@ msgstr ""
 #: crates/oxilift-gtk/src/import_page/mod.rs:606
 #: crates/oxilift-gtk/src/library_page/rows.rs:72
 #: crates/oxilift-gtk/src/library_page/rows.rs:75
-#: crates/oxilift-gtk/src/library_page/views.rs:591
+#: crates/oxilift-gtk/src/library_page/views.rs:592
 msgid "Launch"
 msgstr ""
 
@@ -584,7 +584,7 @@ msgstr ""
 #: crates/oxilift-gtk/src/import_page/mod.rs:116
 #: crates/oxilift-gtk/src/import_page/mod.rs:389
 #: crates/oxilift-gtk/src/library_page/rows.rs:90
-#: crates/oxilift-gtk/src/library_page/views.rs:592
+#: crates/oxilift-gtk/src/library_page/views.rs:593
 #: crates/oxilift-gtk/src/shortcuts.rs:31 crates/oxilift-gtk/src/sidebar.rs:53
 #: crates/oxilift-gtk/src/window.rs:482
 msgid "Import"
@@ -813,7 +813,7 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/review.rs:309
 #: crates/oxilift-gtk/src/library_page/views.rs:240
-#: crates/oxilift-gtk/src/library_page/views.rs:625
+#: crates/oxilift-gtk/src/library_page/views.rs:626
 msgid "Version"
 msgstr ""
 
@@ -942,7 +942,7 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/chrome.rs:230
 #: crates/oxilift-gtk/src/library_page/rows.rs:52
-#: crates/oxilift-gtk/src/library_page/views.rs:589
+#: crates/oxilift-gtk/src/library_page/views.rs:590
 msgid "Ready to import"
 msgstr ""
 
@@ -1029,7 +1029,7 @@ msgid "{} in {}"
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/rows.rs:28
-#: crates/oxilift-gtk/src/library_page/views.rs:682
+#: crates/oxilift-gtk/src/library_page/views.rs:684
 msgid "Available {}"
 msgstr ""
 
@@ -1072,7 +1072,7 @@ msgid "AppImages"
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/views.rs:247
-#: crates/oxilift-gtk/src/library_page/views.rs:587
+#: crates/oxilift-gtk/src/library_page/views.rs:588
 msgid "Source and size"
 msgstr ""
 
@@ -1085,7 +1085,7 @@ msgid "Last used"
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/views.rs:253
-#: crates/oxilift-gtk/src/library_page/views.rs:590
+#: crates/oxilift-gtk/src/library_page/views.rs:591
 msgid "Running"
 msgstr ""
 
@@ -1700,7 +1700,7 @@ msgstr ""
 msgid "Oxilift {} is ready"
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center.rs:210
+#: crates/oxilift-gtk/src/update_center.rs:230
 msgid "new version"
 msgstr ""
 

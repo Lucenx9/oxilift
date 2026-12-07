@@ -179,7 +179,7 @@ async fn a_missing_installed_image_is_not_up_to_date() {
     let result = server.client().check(&app).await;
 
     assert!(
-        matches!(result, Err(UpdateError::MissingImage)),
+        matches!(result, Err(UpdateError::MissingImage { .. })),
         "{result:?}"
     );
     assert!(server.requests().is_empty());

@@ -1,6 +1,6 @@
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::{header, redirect, RequestBuilder, Response, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -182,18 +182,8 @@ impl Client {
             Support::Unavailable => return Err(UpdateError::SelfUpdating),
             Support::Unknown => return Err(UpdateError::UnknownSource),
         };
-        let metadata =
-            tokio::fs::metadata(&app.path)
-                .await
-                .map_err(|error| match error.kind() {
-                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => {
-                        UpdateError::MissingImage
-                    }
-                    _ => error.into(),
-                })?;
-        if !metadata.is_file() {
-            return Err(UpdateError::MissingImage);
-        }
+        let path = app.path.clone();
+        tokio::task::spawn_blocking(move || check_installed_image(&path)).await??;
         let with_zsync = matches!(source, Source::GithubReleases { zsync: true, .. });
         let available = match source {
             Source::GithubReleases {
@@ -489,6 +479,24 @@ impl Client {
             }
         }
         Err(UpdateError::Zsync("missing header terminator"))
+    }
+}
+
+fn check_installed_image(path: &Path) -> Result<(), UpdateError> {
+    let result = std::fs::metadata(path);
+    let observed_at = Instant::now();
+    match result {
+        Ok(file) if file.is_file() => Ok(()),
+        Ok(_) => Err(UpdateError::MissingImage { observed_at }),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Err(UpdateError::MissingImage { observed_at })
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
