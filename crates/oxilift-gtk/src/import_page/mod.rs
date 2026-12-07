@@ -259,9 +259,7 @@ impl ImportPage {
         if inspected.ambiguous {
             return None;
         }
-        if checks::checks(info, &inspected.host).blocker().is_some()
-            || inspected.is_installed_copy()
-        {
+        if checks::checks(info, &inspected.host).blocker().is_some() || inspected.installed_copy {
             return None;
         }
         let (integration, menu_name) = match existing {

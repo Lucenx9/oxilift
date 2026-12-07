@@ -299,6 +299,10 @@ impl Backend {
                 (app.cloned(), ambiguous)
             };
             let existing_file_present = existing.as_ref().is_some_and(|app| app.path.is_file());
+            let installed_copy = existing_file_present
+                && existing
+                    .as_ref()
+                    .is_some_and(|app| matches_installed_copy(app, &info));
             let icon = info.icon.as_ref().and_then(|i| {
                 gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from(i.bytes.as_slice())).ok()
             });
@@ -307,6 +311,7 @@ impl Backend {
                 info,
                 existing,
                 existing_file_present,
+                installed_copy,
                 ambiguous,
                 host: Host::current(),
                 free: free_space(&apps_dir),
@@ -446,6 +451,7 @@ pub struct Inspected {
     pub info: appimage::AppImageInfo,
     pub existing: Option<AppRecord>,
     pub existing_file_present: bool,
+    pub installed_copy: bool,
     pub ambiguous: bool,
     pub host: Host,
     /// Free bytes where the app would be installed.
@@ -455,14 +461,10 @@ pub struct Inspected {
     pub icon: Option<gtk::gdk::Texture>,
 }
 
-impl Inspected {
-    pub fn is_installed_copy(&self) -> bool {
-        self.existing_file_present
-            && self
-                .existing
-                .as_ref()
-                .is_some_and(|app| app.sha256 == self.info.sha256)
-    }
+fn matches_installed_copy(app: &AppRecord, incoming: &appimage::AppImageInfo) -> bool {
+    app.sha256 == incoming.sha256
+        && (app.path == incoming.path
+            || appimage::sha256_file(&app.path).is_ok_and(|hash| hash == incoming.sha256))
 }
 
 /// Free bytes on the filesystem holding `dir` (or its nearest existing
