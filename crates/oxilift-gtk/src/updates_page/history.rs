@@ -100,7 +100,6 @@ async fn confirm_clear(parent: &gtk::Box) -> bool {
     let scale = widgets::text_scale(&parent.settings());
     if scale > 2.0 {
         dialog.add_css_class("ox-compact-confirmation");
-        dialog.add_css_class("ox-clear-history");
     }
     dialog.add_response("cancel", &gettext("Cancel"));
     dialog.add_response("clear", &gettext("Clear history"));

@@ -219,8 +219,11 @@ progressbar.ox-download progress { min-height: 5px; border-radius: 3px; backgrou
 
 /* Dialogs */
 dialog.ox-dialog .dialog-contents, window.dialog { border-radius: 12px; }
-dialog.ox-compact-confirmation .message-area { padding-top: 16px; padding-bottom: 12px; }
-dialog.ox-clear-history .message-area { min-width: 500px; }
+dialog.ox-compact-confirmation .message-area {
+  min-width: 540px;
+  padding-top: 16px;
+  padding-bottom: 12px;
+}
 dialog.ox-compact-confirmation .message-area label.title-2,
 dialog.ox-compact-confirmation .message-area label.title-4 { font-size: 1rem; }
 dialog.ox-compact-confirmation .message-area > label:not(.title-2):not(.title-4),
