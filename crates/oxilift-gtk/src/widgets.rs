@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use gtk::prelude::*;
+use gtk::{glib, prelude::*};
 
 use crate::backend::SourceKind;
 use crate::i18n::{fill, gettext, plural};
@@ -264,21 +264,34 @@ pub fn relative_time(then: Option<u64>, now: u64) -> String {
     let Some(secs) = now.checked_sub(then) else {
         return gettext("Unknown");
     };
-    let days = secs / 86_400;
     let n = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
-    match secs {
-        0..=59 => gettext("Just now"),
-        60..=3_599 => plural("{n} min ago", "{n} min ago", n(secs / 60)),
-        3_600..=86_399 => gettext("Today"),
-        _ => match days {
-            1 => gettext("Yesterday"),
-            2..=6 => plural("{n} day ago", "{n} days ago", n(days)),
-            7..=13 => gettext("Last week"),
-            14..=29 => plural("{n} week ago", "{n} weeks ago", n(days / 7)),
-            30..=364 => plural("{n} month ago", "{n} months ago", n(days / 30)),
-            _ => plural("{n} year ago", "{n} years ago", n(days / 365)),
-        },
+    if secs < 60 {
+        return gettext("Just now");
     }
+    if secs < 3_600 {
+        return plural("{n} min ago", "{n} min ago", n(secs / 60));
+    }
+    let days = local_calendar_days(then, now, &glib::TimeZone::local()).unwrap_or(secs / 86_400);
+    match days {
+        0 => gettext("Today"),
+        1 => gettext("Yesterday"),
+        2..=6 => plural("{n} day ago", "{n} days ago", n(days)),
+        7..=13 => gettext("Last week"),
+        14..=29 => plural("{n} week ago", "{n} weeks ago", n(days / 7)),
+        30..=364 => plural("{n} month ago", "{n} months ago", n(days / 30)),
+        _ => plural("{n} year ago", "{n} years ago", n(days / 365)),
+    }
+}
+
+fn local_calendar_days(then: u64, now: u64, zone: &glib::TimeZone) -> Option<u64> {
+    let day = |unix: u64| {
+        let unix = i64::try_from(unix).ok()?;
+        let interval = zone.find_interval(glib::TimeType::Universal, unix);
+        // Use the UTC offset at each event so a clock change cannot shift its date.
+        let local = unix.checked_add(i64::from(zone.offset(interval)))?;
+        Some(local.div_euclid(86_400))
+    };
+    u64::try_from(day(now)? - day(then)?).ok()
 }
 
 /// "Checked just now", "Checked 5 min ago"… as whole phrases, so they
@@ -391,5 +404,32 @@ mod tests {
         assert_eq!(relative_time(Some(100), 220), "2 min ago");
         assert_eq!(relative_time(Some(0), 86_400 * 3), "3 days ago");
         assert_eq!(relative_time(Some(0), 86_400 * 8), "Last week");
+    }
+
+    #[test]
+    fn relative_time_distinguishes_yesterday_after_local_midnight() {
+        let zone = glib::TimeZone::local();
+        let timestamp = |day, hour| {
+            glib::DateTime::new(&zone, 2026, 2, day, hour, 15, 0.0)
+                .unwrap()
+                .to_unix() as u64
+        };
+        assert_eq!(
+            relative_time(Some(timestamp(10, 23)), timestamp(11, 1)),
+            "Yesterday"
+        );
+    }
+
+    #[test]
+    fn local_calendar_day_stays_the_same_when_the_clock_falls_back() {
+        let zone = glib::TimeZone::new(Some("EST5EDT,M3.2.0,M11.1.0"));
+        let timestamp = |hour| {
+            glib::DateTime::new(&zone, 2026, 11, 1, hour, 15, 0.0)
+                .unwrap()
+                .to_unix() as u64
+        };
+        let (then, now) = (timestamp(0), timestamp(23));
+        assert_eq!(now - then, 86_400);
+        assert_eq!(local_calendar_days(then, now, &zone), Some(0));
     }
 }
