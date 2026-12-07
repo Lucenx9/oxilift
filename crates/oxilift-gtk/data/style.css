@@ -83,6 +83,9 @@ entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 .ox-search-box:dir(rtl) { padding-right: 0; padding-left: 7px; }
 .ox-search-box:focus-within { outline: 2px solid @ox_accent_text; outline-offset: -1px; }
 .ox-search-box > .ox-search { min-width: 112px; min-height: 34px; background: none; box-shadow: none; outline: none; }
+/* The libadwaita placeholder opacity lowers contrast on Oxilift surfaces. */
+.ox-search text > placeholder,
+.ox-settings-search text > placeholder { color: @ox_text_subtle; opacity: 1; }
 .ox-kbd {
   font-family: monospace; font-size: 0.75rem; color: @ox_text_subtle;
   border: 1px solid @ox_border_strong; border-radius: 4px; padding: 0 5px;
