@@ -107,12 +107,44 @@ pub struct Snapshot {
     pub locations: Vec<(PathBuf, usize)>,
     /// Bytes of current AppImages and of kept versions.
     pub storage: (u64, u64),
-    /// Size of the filesystem holding the apps folder, when known.
-    pub disk: Option<u64>,
+    pub apps_volume: AppsVolume,
     /// AppImages in the user's Downloads folder (for the empty state).
     pub in_downloads: Vec<PathBuf>,
     /// App icons, decoded on the worker.
     pub icons: Vec<(PathBuf, gtk::gdk::Texture)>,
+}
+
+/// Managed AppImage bytes on the filesystem that holds the apps folder.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AppsVolume {
+    device: Option<u64>,
+    pub capacity: Option<u64>,
+    pub current: u64,
+    pub kept: u64,
+}
+
+impl AppsVolume {
+    fn at(dir: &Path) -> Self {
+        let Some((existing, device)) = dir
+            .ancestors()
+            .find_map(|path| path.metadata().ok().map(|file| (path, file.dev())))
+        else {
+            return Self::default();
+        };
+        Self {
+            device: Some(device),
+            capacity: filesystem_bytes(existing, "filesystem::size"),
+            ..Self::default()
+        }
+    }
+
+    fn size_here(&self, file: &std::fs::Metadata) -> u64 {
+        if self.device == Some(file.dev()) {
+            file.len()
+        } else {
+            0
+        }
+    }
 }
 
 pub struct Backend {
@@ -338,7 +370,12 @@ impl Backend {
             if let Some(l) = leftover {
                 l.remove();
             }
-            let entry = Entry::managed(&paths, &record, launcher::is_running(&record.path));
+            let entry = Entry::managed(
+                &paths,
+                &record,
+                launcher::is_running(&record.path),
+                &mut AppsVolume::default(),
+            );
             let icon = entry
                 .icon
                 .as_ref()
@@ -498,13 +535,16 @@ pub fn source_kind(record: &AppRecord) -> SourceKind {
 
 impl Entry {
     /// Library row for an installed app.
-    fn managed(paths: &Paths, r: &AppRecord, running: bool) -> Self {
-        let file_size = image_file_size(&r.path);
+    fn managed(paths: &Paths, r: &AppRecord, running: bool, volume: &mut AppsVolume) -> Self {
+        let file = image_file_metadata(&r.path);
+        if let Some(file) = &file {
+            volume.current = volume.current.saturating_add(volume.size_here(file));
+        }
         Self {
             name: r.name.clone(),
             version: r.version.clone(),
             path: r.path.clone(),
-            size: file_size.unwrap_or(r.size),
+            size: file.as_ref().map_or(r.size, std::fs::Metadata::len),
             status: if r.settings.integration.is_integrated()
                 && integration::menu_entry_allows_display(paths, &r.id)
             {
@@ -518,22 +558,23 @@ impl Entry {
             last_used: r.last_used,
             installed_at: r.installed_at,
             update: None,
-            missing: file_size.is_none(),
+            missing: file.is_none(),
             kept_sizes: r
                 .versions
                 .iter()
-                .filter_map(|v| Some((v.path.clone(), image_file_size(&v.path)?)))
+                .filter_map(|v| {
+                    let file = image_file_metadata(&v.path)?;
+                    volume.kept = volume.kept.saturating_add(volume.size_here(&file));
+                    Some((v.path.clone(), file.len()))
+                })
                 .collect(),
             record: Some(r.clone()),
         }
     }
 }
 
-fn image_file_size(path: &Path) -> Option<u64> {
-    path.metadata()
-        .ok()
-        .filter(std::fs::Metadata::is_file)
-        .map(|file| file.len())
+fn image_file_metadata(path: &Path) -> Option<std::fs::Metadata> {
+    path.metadata().ok().filter(std::fs::Metadata::is_file)
 }
 
 pub fn in_apps_folder(source: &Path, destination: &Path) -> bool {
@@ -591,9 +632,11 @@ fn build_snapshot(
     );
     let total = managed.len() + unmanaged.len();
     let mut entries = Vec::with_capacity(total);
+    let mut apps_volume = AppsVolume::at(&lib.paths().apps_dir);
     for record in managed {
         let running = running.contains(&record.path);
-        entries.push(Entry::managed(lib.paths(), record, running));
+        let entry = Entry::managed(lib.paths(), record, running, &mut apps_volume);
+        entries.push(entry);
         progress(entries.len(), total);
     }
     let current = entries
@@ -636,7 +679,7 @@ fn build_snapshot(
         entries,
         locations,
         storage: (current, kept),
-        disk: filesystem_bytes(&lib.paths().apps_dir, "filesystem::size"),
+        apps_volume,
         in_downloads,
         icons: Vec::new(),
     }
@@ -662,6 +705,55 @@ mod tests {
             &root.path().join("Example.AppImage"),
             &apps
         ));
+    }
+
+    #[test]
+    fn storage_meter_counts_only_appimages_on_the_selected_volume() {
+        let root = tempfile::tempdir().unwrap();
+        let Ok(other) = tempfile::tempdir_in("/dev/shm") else {
+            return;
+        };
+        if root.path().metadata().unwrap().dev() == other.path().metadata().unwrap().dev() {
+            return;
+        }
+        let mut library = Library::open(Paths::under(root.path())).unwrap();
+        let apps = library.paths().apps_dir.clone();
+        for version in ["1.0", "2.0"] {
+            let image = root.path().join(format!("Demo-{version}.AppImage"));
+            Fixture::app("org.example.Demo", "Demo", version)
+                .write_to(&image)
+                .unwrap();
+            let info = appimage::inspect(&image).unwrap();
+            library.install(&info, &InstallOptions::default()).unwrap();
+        }
+        let demo = library.get("org.example.Demo").unwrap();
+        let local = (demo.size, demo.versions[0].size);
+        let foreign = other.path().join("Foreign.AppImage");
+        Fixture::app("org.example.Foreign", "Foreign", "1.0")
+            .write_to(&foreign)
+            .unwrap();
+        let info = appimage::inspect(&foreign).unwrap();
+        let foreign_size = library
+            .install(
+                &info,
+                &InstallOptions {
+                    mode: oxilift_core::library::InstallMode::InPlace,
+                    ..InstallOptions::default()
+                },
+            )
+            .unwrap()
+            .size;
+
+        for (dir, (current, kept)) in [
+            (apps, local),
+            (other.path().join("Not created yet"), (foreign_size, 0)),
+        ] {
+            library.set_apps_dir(dir);
+            let snapshot = build_snapshot(&library, &[], None, |_, _| {});
+            assert_eq!(snapshot.storage, (local.0 + foreign_size, local.1));
+            assert_eq!(snapshot.apps_volume.current, current);
+            assert_eq!(snapshot.apps_volume.kept, kept);
+        }
     }
 
     #[test]

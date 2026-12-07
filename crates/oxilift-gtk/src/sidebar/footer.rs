@@ -89,8 +89,8 @@ fn storage_meter() -> (gtk::Box, (gtk::Box, gtk::Box)) {
     trough.append(&current);
     trough.append(&kept);
     trough.set_accessible_role(gtk::AccessibleRole::Meter);
-    trough.update_property(&[gtk::accessible::Property::Label(&gettext(
-        "Disk space used by AppImages",
-    ))]);
+    let description = gettext("AppImage storage on the apps volume");
+    trough.set_tooltip_text(Some(&description));
+    trough.update_property(&[gtk::accessible::Property::Label(&description)]);
     (trough, (current, kept))
 }

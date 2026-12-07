@@ -9,7 +9,7 @@ mod footer;
 mod locations;
 mod release_notes;
 
-use crate::backend::{Snapshot, SourceKind};
+use crate::backend::{AppsVolume, Snapshot, SourceKind};
 use crate::i18n::{fill, gettext, n_, plural};
 use crate::widgets::{self, hbox, icon_button, label, vbox};
 
@@ -240,12 +240,12 @@ impl Sidebar {
         }
     }
 
-    /// Current versions (copper) and kept versions (grey) as shares of
-    /// the disk. Segments get at least 2 px so non-zero use stays visible.
-    pub fn set_storage(&self, current: u64, kept: u64, disk: Option<u64>) {
+    /// The label totals the library. The bar shows its files on the apps volume.
+    pub fn set_storage(&self, (current, kept): (u64, u64), volume: AppsVolume) {
         self.storage_label
             .set_text(&crate::widgets::human_size(current.saturating_add(kept)));
-        let (current_width, kept_width) = storage_widths(current, kept, disk);
+        let (current_width, kept_width) =
+            storage_widths(volume.current, volume.kept, volume.capacity);
         self.storage_bar.0.set_size_request(current_width, 4);
         self.storage_bar.1.set_size_request(kept_width, 4);
         self.storage_label.set_tooltip_text(Some(&fill(
@@ -260,8 +260,7 @@ impl Sidebar {
 
 fn storage_widths(current: u64, kept: u64, disk: Option<u64>) -> (i32, i32) {
     const TROUGH: i32 = 184;
-    // Files can also live outside the apps volume. Let the bar fill without
-    // losing the relative shares or making the sidebar wider in that case.
+    // Logical file sizes can exceed capacity with sparse or compressed files.
     let capacity = disk
         .filter(|bytes| *bytes > 0)
         .map(|bytes| (bytes as f64).max(current as f64 + kept as f64));
