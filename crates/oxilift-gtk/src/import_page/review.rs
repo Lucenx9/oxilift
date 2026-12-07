@@ -1,6 +1,7 @@
 //! Step 3, Review & integrate: what the file is, whether it fits this
 //! system, and how it will be integrated.
 
+use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -14,7 +15,7 @@ use super::options::{add_disclosure_body, Form, Location};
 use crate::backend::{Backend, Inspected};
 use crate::cards::{copy_value, CopyValue};
 use crate::cards::{kv_grid, mono};
-use crate::i18n::{fill, gettext, n_};
+use crate::i18n::{fill, gettext};
 use crate::widgets::{self, ellipsized, hbox, label, vbox, wrapped};
 
 /// What the user chose on the review step. Only these fields change on an
@@ -114,7 +115,8 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
 
     let content = vbox(8);
     content.add_css_class("ox-import-body");
-    content.append(&file_head(info, inspected.icon.clone(), handlers, !blocked));
+    let (head, change_caption) = file_head(info, inspected.icon.clone(), handlers, !blocked);
+    content.append(&head);
     content.append(&check_summary(&checks));
     if let Some(record) = replacing {
         content.append(&existing_banner(info, record, same_file));
@@ -127,11 +129,9 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     details.add_css_class("ox-import-disclosures");
     details.set_selection_mode(gtk::SelectionMode::None);
     let (primary, location, form) = if blocked {
-        (
-            change_file_button(handlers, n_("Choose another file…")),
-            None,
-            None,
-        )
+        let change = review_button(&gettext("Choose another file…"));
+        connect_change_file(&change, handlers);
+        (change, None, None)
     } else {
         let location = Rc::new(Location::new(
             backend,
@@ -162,7 +162,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     let usage = usage_label(&checks, same_file, info.size, inspected.free);
     let (bar, cancel) = footer(&usage, &primary, handlers);
     View {
-        widget: adaptive_panel(&content, &columns, &bar),
+        widget: adaptive_panel(&content, &columns, &bar, change_caption.as_ref()),
         primary,
         cancel,
         location,
@@ -189,7 +189,7 @@ fn install_button(
     form: Rc<Form>,
     location: Rc<Location>,
 ) -> gtk::Button {
-    let primary = gtk::Button::with_label(label);
+    let primary = review_button(label);
     let install = handlers.install.clone();
     primary.connect_clicked(move |button| {
         button.set_sensitive(false);
@@ -203,7 +203,12 @@ fn install_button(
     primary
 }
 
-fn adaptive_panel(content: &gtk::Box, columns: &gtk::Box, footer: &gtk::Box) -> gtk::Widget {
+fn adaptive_panel(
+    content: &gtk::Box,
+    columns: &gtk::Box,
+    footer: &gtk::Box,
+    change_caption: Option<&gtk::Label>,
+) -> gtk::Widget {
     let clamp = adw::Clamp::new();
     clamp.set_maximum_size(1060);
     clamp.set_tightening_threshold(960);
@@ -235,6 +240,9 @@ fn adaptive_panel(content: &gtk::Box, columns: &gtk::Box, footer: &gtk::Box) -> 
         "orientation",
         Some(&gtk::Orientation::Vertical.to_value()),
     );
+    if let Some(caption) = change_caption {
+        tight.add_setter(caption, "visible", Some(&false.to_value()));
+    }
     adaptive.set_child(Some(&page));
     adaptive.add_breakpoint(narrow);
     adaptive.add_breakpoint(tight);
@@ -246,7 +254,7 @@ fn file_head(
     icon: Option<gtk::gdk::Texture>,
     handlers: &Handlers,
     allow_change: bool,
-) -> gtk::Box {
+) -> (gtk::Box, Option<gtk::Label>) {
     let head = hbox(12);
     head.add_css_class("ox-file-head");
     head.append(&widgets::app_tile_texture(&info.name, icon, 44));
@@ -265,20 +273,42 @@ fn file_head(
     };
     names.append(&wrapped(&summary, &["ox-muted", "ox-label"]));
     head.append(&names);
-    if allow_change {
-        let change = change_file_button(handlers, n_("Change file…"));
-        change.add_css_class("ox-outline");
-        change.set_valign(gtk::Align::Center);
-        head.append(&change);
-    }
-    head
+    let caption = allow_change.then(|| change_file_action(&head, handlers));
+    (head, caption)
 }
 
-fn change_file_button(handlers: &Handlers, name: &str) -> gtk::Button {
-    let change = gtk::Button::with_label(&gettext(name));
+fn change_file_action(head: &gtk::Box, handlers: &Handlers) -> gtk::Label {
+    let title = gettext("Change file…");
+    let change = gtk::Button::new();
+    change.add_css_class("ox-outline");
+    change.set_valign(gtk::Align::Center);
+    change.set_tooltip_text(Some(&title));
+    change.update_property(&[gtk::accessible::Property::Label(&title)]);
+    let content = hbox(6);
+    let icon = gtk::Image::from_icon_name("document-open-symbolic");
+    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    content.append(&icon);
+    let caption = gtk::Label::new(Some(&title));
+    content.append(&caption);
+    change.set_child(Some(&content));
+    connect_change_file(&change, handlers);
+    head.append(&change);
+    caption
+}
+
+fn connect_change_file(change: &gtk::Button, handlers: &Handlers) {
     let open = handlers.change_file.clone();
     change.connect_clicked(move |_| open());
-    change
+}
+
+fn review_button(title: &str) -> gtk::Button {
+    let button = gtk::Button::with_label(title);
+    if let Some(caption) = button.child().and_downcast::<gtk::Label>() {
+        caption.set_wrap(true);
+        caption.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        caption.set_justify(gtk::Justification::Center);
+    }
+    button
 }
 
 fn file_details(info: &AppImageInfo, format_check: &Check) -> adw::ExpanderRow {
@@ -451,7 +481,7 @@ fn footer(
     usage.set_hexpand(true);
     usage.set_valign(gtk::Align::Center);
     bar.append(usage);
-    let cancel = gtk::Button::with_label(&gettext("Cancel"));
+    let cancel = review_button(&gettext("Cancel"));
     let h = handlers.cancel.clone();
     cancel.connect_clicked(move |_| h());
     let actions = hbox(8);
@@ -460,28 +490,30 @@ fn footer(
     actions.append(&cancel);
     actions.append(primary);
     bar.append(&actions);
-    focus_footer(&bar, primary, &cancel);
+    focus_review(&bar, primary);
     (bar, cancel)
 }
 
-fn focus_footer(bar: &gtk::Box, primary: &gtk::Button, cancel: &gtk::Button) {
-    let restore_cancel = Rc::new(std::cell::Cell::new(false));
-    let restore = restore_cancel.clone();
-    let cancel = cancel.downgrade();
-    let previous = cancel.clone();
+fn focus_review(bar: &gtk::Box, primary: &gtk::Button) {
+    let saved = Rc::new(RefCell::new(None::<glib::WeakRef<gtk::Widget>>));
+    let previous = saved.clone();
     bar.connect_unmap(move |bar| {
         if widgets::hidden_by_breakpoint(bar) {
-            restore.set(previous.upgrade().is_some_and(|button| button.is_focus()));
+            let focus = bar.parent().and_then(|page| {
+                page.root()
+                    .and_then(|root| root.focus())
+                    .filter(|w| w.is_ancestor(&page))
+            });
+            previous.replace(focus.map(|widget| widget.downgrade()));
         }
     });
     let primary = primary.downgrade();
     bar.connect_map(move |bar| {
-        if restore_cancel.replace(false) {
+        if let Some(previous) = saved.take() {
             // GTK can still clear the old focus in the frame that remaps the review.
-            let cancel = cancel.clone();
             bar.add_tick_callback(move |_, _| {
-                if let Some(button) = cancel.upgrade() {
-                    button.grab_focus();
+                if let Some(widget) = previous.upgrade() {
+                    widget.grab_focus();
                 }
                 glib::ControlFlow::Break
             });
