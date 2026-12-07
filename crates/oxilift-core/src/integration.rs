@@ -195,11 +195,13 @@ fn desktop_entry(
     entry.remove(MAIN_GROUP, "TryExec");
     // GIO would start it over D-Bus and skip Exec; AppImages own no such service.
     entry.remove(MAIN_GROUP, "DBusActivatable");
-    if app.settings.menu_name.is_some() {
-        // A custom name takes precedence in every desktop language.
+    if let Some(name) = &app.settings.menu_name {
+        // A custom name is literal text, and takes precedence in every locale.
         entry.remove(MAIN_GROUP, "Name");
+        entry.set(MAIN_GROUP, "Name", &name.replace('\\', r"\\"));
+    } else {
+        entry.set(MAIN_GROUP, "Name", app.menu_name());
     }
-    entry.set(MAIN_GROUP, "Name", app.menu_name());
     entry.set(
         MAIN_GROUP,
         "Icon",
