@@ -298,7 +298,11 @@ def check_launch_options_focus(desktop, atspi):
         lambda: "Versions 1" in accessible_names(desktop, atspi.Role.PAGE_TAB),
         "the Versions tab to expose its count in its accessible name",
     )
-    activate_button(desktop, atspi, "Edit")
+    edit = next(item for item in accessibles(desktop)
+                if item.get_name() == "Edit" and item.get_role() == atspi.Role.PUSH_BUTTON)
+    wait_for_bounds(edit, atspi)
+    tab_to(edit, desktop, atspi)
+    subprocess.run(["xdotool", "key", "Return"], check=True)
     arguments = wait_for(
         lambda: next((item for item in accessibles(desktop)
                       if item.get_name() == "Arguments" and item.get_role() == atspi.Role.TEXT), None),
