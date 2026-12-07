@@ -68,11 +68,7 @@ pub(super) async fn download(
 
 async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control, UpdateError> {
     let request = transfer.client.get(url)?.send();
-    let mut response = transfer
-        .job
-        .during(JobState::Downloading, request)
-        .await??
-        .error_for_status()?;
+    let mut response = transfer.read(request).await?.error_for_status()?;
     if response
         .content_length()
         .is_some_and(|size| size > zsync::MAX_CONTROL as u64)
@@ -81,11 +77,7 @@ async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control
     }
     let mut bytes = Vec::new();
     let mut header_seen = false;
-    while let Some(chunk) = transfer
-        .job
-        .during(JobState::Downloading, response.chunk())
-        .await??
-    {
+    while let Some(chunk) = transfer.read(response.chunk()).await? {
         let header_bytes = &chunk[..chunk
             .len()
             .min(zsync::MAX_HEADER.saturating_sub(bytes.len()))];
@@ -122,10 +114,7 @@ async fn download_range(
         .header(header::RANGE, format!("bytes={span}"))
         .header(header::ACCEPT_ENCODING, "identity")
         .send();
-    let mut response = transfer
-        .job
-        .during(JobState::Downloading, request)
-        .await??;
+    let mut response = transfer.read(request).await?;
     let content_range = format!("bytes {span}/{}", meter.total.unwrap_or_default());
     if response.status() != StatusCode::PARTIAL_CONTENT
         || response
@@ -139,11 +128,7 @@ async fn download_range(
     }
 
     let mut actual = 0;
-    while let Some(chunk) = transfer
-        .job
-        .during(JobState::Downloading, response.chunk())
-        .await??
-    {
+    while let Some(chunk) = transfer.read(response.chunk()).await? {
         let size = chunk.len() as u64;
         *transfer.bytes_downloaded += size;
         actual += size;

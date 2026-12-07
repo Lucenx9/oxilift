@@ -61,6 +61,7 @@ def isolate_desktop(root, prefix):
         ]),
         encoding="utf-8",
     )
+    (root / "First.AppImage").touch()
 
 
 def accessibles(node):
@@ -84,6 +85,31 @@ def wait_for_bounds(item, atspi):
             return bounds
 
     return wait_for(allocated_bounds, f"the layout of {item.get_name()!r}")
+
+
+def check_running_status(desktop, atspi):
+    image = Path(os.environ["XDG_DATA_HOME"]).parent / "First.AppImage"
+    running = subprocess.Popen(["sleep", "30"], env={**os.environ, "APPIMAGE": str(image)})
+    try:
+        subprocess.run(["xdotool", "key", "F5"], check=True)
+        wait_for(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
+                 "the Library to show First as running")
+        activate_button(desktop, atspi, "Details for First")
+        wait_for(lambda: "In use" in accessible_names(desktop, atspi.Role.LABEL),
+                 "the Details version to show First as in use")
+        launch = named_button(desktop, atspi, "Launch")
+        tab_to(launch, desktop, atspi)
+    finally:
+        running.terminate()
+        running.wait(timeout=5)
+    wait_for(lambda: "In use" not in accessible_names(desktop, atspi.Role.LABEL),
+             "the Details version to stop showing First as in use")
+    wait_for(lambda: has_focus(launch, atspi), "Launch to keep keyboard focus when First exits")
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    library_search(desktop, atspi)
+    wait_for(lambda: "Running" not in accessible_names(desktop, atspi.Role.LABEL),
+             "the Library to stop showing First as running after it exits")
+    image.unlink()
 
 
 def click_accessible(window, item, atspi):
@@ -159,6 +185,18 @@ def check_settings_search(window, desktop, atspi):
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     wait_for(lambda: "Export report…" in accessible_names(desktop), "the category after type-to-search")
 
+    subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
+    wait_for(lambda: has_focus(search, atspi), "Ctrl+K to focus Settings search again")
+    search.get_editable_text_iface().set_text_contents("watch folders")
+    add = wait_for(
+        lambda: next((item for item in accessibles(desktop)
+                      if item.get_name() == "Add…" and item.get_role() == atspi.Role.PUSH_BUTTON), None),
+        "the Add button for the empty watch folder list",
+    )
+    tab_to(add, desktop, atspi)
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(lambda: "Export report…" in accessible_names(desktop), "the category after watch folder search")
+
 
 def resize_window(window, width, height):
     subprocess.run(["xdotool", "windowsize", "--sync", window, str(width), str(height)], check=True)
@@ -196,8 +234,8 @@ def check_sidebar_label(desktop, atspi, name):
         )
 
 
-def activate_button(desktop, atspi, name):
-    button = wait_for(
+def named_button(desktop, atspi, name):
+    return wait_for(
         lambda: next(
             (item for item in accessibles(desktop)
              if item.get_name() == name and item.get_role() == atspi.Role.PUSH_BUTTON),
@@ -205,6 +243,10 @@ def activate_button(desktop, atspi, name):
         ),
         f"the {name} button",
     )
+
+
+def activate_button(desktop, atspi, name):
+    button = named_button(desktop, atspi, name)
     if not button.get_action_iface().do_action(0):
         raise RuntimeError(f"Could not activate the {name} button")
 
@@ -282,7 +324,11 @@ def check_launch_options_focus(desktop, atspi):
         lambda: "Versions 1" in accessible_names(desktop, atspi.Role.PAGE_TAB),
         "the Versions tab to expose its count in its accessible name",
     )
-    activate_button(desktop, atspi, "Edit")
+    edit = next(item for item in accessibles(desktop)
+                if item.get_name() == "Edit" and item.get_role() == atspi.Role.PUSH_BUTTON)
+    wait_for_bounds(edit, atspi)
+    tab_to(edit, desktop, atspi)
+    subprocess.run(["xdotool", "key", "Return"], check=True)
     arguments = wait_for(
         lambda: next((item for item in accessibles(desktop)
                       if item.get_name() == "Arguments" and item.get_role() == atspi.Role.TEXT), None),
@@ -360,6 +406,25 @@ def oxilift_window():
     ).splitlines()[0]
 
 
+def check_menu_status(desktop, atspi):
+    def first_has_status(status):
+        for row in accessibles(desktop):
+            if row.get_role() == atspi.Role.TABLE_ROW:
+                labels = set(accessible_names(row, atspi.Role.LABEL))
+                if {"First", status} <= labels:
+                    return True
+        return False
+
+    wait_for(lambda: first_has_status("Outside app menu"), "First outside the app menu")
+    directory = Path(os.environ["XDG_DATA_HOME"]) / "applications"
+    directory.mkdir(exist_ok=True)
+    entry = directory / "oxilift-first.desktop"
+    entry.write_text("[Desktop Entry]\nType=Application\nName=First\nExec=/usr/bin/true\n", encoding="utf-8")
+    wait_for(lambda: first_has_status("In app menu"), "First to detect the new menu entry")
+    entry.unlink()
+    wait_for(lambda: first_has_status("Outside app menu"), "First to detect the removed menu entry")
+
+
 def launch_native(handler):
     import gi
 
@@ -370,8 +435,9 @@ def launch_native(handler):
         raise RuntimeError("GIO could not launch the native installation")
     window = oxilift_window()
     desktop = Atspi.get_desktop(0)
-    resize_window(window, 640, 480)
     subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+    check_running_status(desktop, Atspi)
+    resize_window(window, 640, 480)
     check_library_search(window, desktop, Atspi, "compact")
     subprocess.run(["xdotool", "key", "ctrl+f"], check=True)
     search = library_search(desktop, Atspi)
@@ -389,6 +455,7 @@ def launch_native(handler):
     )
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     wait_for(lambda: not search_text(search, Atspi), "Escape to clear the Library search")
+    check_menu_status(desktop, Atspi)
     check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
     check_return_to_library(desktop, Atspi)
@@ -415,6 +482,41 @@ def launch_native(handler):
     subprocess.run(["xdotool", "key", "Home", "Return"], check=True)
     wait_for(lambda: "Auto usa la lingua del sistema" in accessible_names(desktop),
              "Auto to return to the Italian desktop language")
+    subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
+    wait_for_quit(Gio, GLib)
+
+
+def check_large_text_library(handler):
+    from gi.repository import Atspi, Gio, GLib
+
+    settings = Path(os.environ["XDG_CONFIG_HOME"]) / "gtk-4.0"
+    settings.mkdir()
+    (settings / "settings.ini").write_text("[Settings]\ngtk-font-name=Sans 18\n", encoding="utf-8")
+    if not handler.launch([], None):
+        raise RuntimeError("GIO could not launch Oxilift with large text")
+    window = oxilift_window()
+    desktop = Atspi.get_desktop(0)
+    resize_window(window, 640, 480)
+    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+    wait_for(
+        lambda: {"File missing", "Details for First"}.issubset(accessible_names(desktop))
+        and "Status" not in accessible_names(desktop),
+        "large-text Library status inline with the app name",
+    )
+
+    def second_row_fits():
+        items = {item.get_name(): item for item in accessibles(desktop)
+                 if item.get_name() in ("Details for Second", "Not checked yet")}
+        if len(items) != 2:
+            return False
+        action = items["Details for Second"].get_extents(Atspi.CoordType.WINDOW)
+        footer = items["Not checked yet"].get_extents(Atspi.CoordType.WINDOW)
+        return action.height > 0 and 0 < action.y and action.y + action.height <= footer.y
+
+    wait_for(second_row_fits, "the second Library row to fit above the footer")
+    check_library_search(window, desktop, Atspi, "first")
+    resize_window(window, 1100, 750)
+    wait_for(lambda: "Status" in accessible_names(desktop), "the Library Status column at wide size")
     subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
     wait_for_quit(Gio, GLib)
 
@@ -512,6 +614,7 @@ def exercise_install(root):
     if DESKTOP_ID not in {app.get_id() for app in Gio.AppInfo.get_all_for_type(APPIMAGE_MIME)}:
         raise RuntimeError("The native install is missing from AppImage Open With")
     launch_native(handler)
+    check_large_text_library(handler)
     check_file_argument(root, prefix, handler)
 
 

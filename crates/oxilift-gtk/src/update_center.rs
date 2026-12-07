@@ -18,6 +18,7 @@ use oxilift_core::updates::{
     Available, Client, FailureReason, HistoryEntry, InstalledIdentity, JobState, UpdateEvent,
     Updater, UpdaterConfig,
 };
+use tokio::sync::watch;
 
 use crate::backend::{blocking, lock, runtime, Entry, SourceKind};
 
@@ -258,8 +259,6 @@ impl State {
         };
         self.examined = found.examined;
         self.failures = found.failures;
-        self.searched.extend(found.searched);
-        self.suggestions.extend(found.suggestions);
         let new = newly_found(&self.pending, &found.available);
         merge(&mut self.pending, found.available, |id| {
             !stale.contains(id) && (waiting_retries.contains(id) || self.failures.contains_key(id))
@@ -380,6 +379,9 @@ pub struct UpdateCenter {
     retry: RefCell<HashSet<String>>,
     /// A check was asked for while one ran; it may predate the request.
     check_again: Cell<bool>,
+    pause_suggestions: watch::Sender<bool>,
+    suggesting: Cell<bool>,
+    suggest_again: Cell<bool>,
     listener: RefCell<Option<Listener>>,
 }
 
@@ -414,6 +416,9 @@ impl UpdateCenter {
             require_checksum: Cell::new(config.updates.require_checksum),
             retry: RefCell::default(),
             check_again: Cell::default(),
+            pause_suggestions: watch::channel(false).0,
+            suggesting: Cell::default(),
+            suggest_again: Cell::default(),
             listener: RefCell::default(),
         });
         // tokio's channel doesn't need the tokio runtime to be awaited.
@@ -508,24 +513,65 @@ impl UpdateCenter {
             self.check_again.set(true);
             return;
         }
-        let searched = {
+        {
             let mut state = self.state.borrow_mut();
             state.checking = true;
             state.changed_during_check.clear();
             state.present_during_check.clear();
-            state.searched.clone()
-        };
+        }
+        self.pause_suggestions.send_replace(true);
         let retries = std::mem::take(&mut *self.retry.borrow_mut());
         self.notify(Change::List);
         let weak = self.me.clone();
         let (client, library) = (self.client.clone(), self.library.clone());
         glib::spawn_future_local(async move {
             let found = runtime()
-                .spawn(check_all(client, library, searched))
+                .spawn(check_all(client, library))
                 .await
                 .map_err(|e| anyhow!("update check failed: {e}"));
             if let Some(center) = weak.upgrade() {
                 center.finish_check(found, retries);
+            }
+        });
+    }
+
+    fn suggest_sources(&self) {
+        if self.state.borrow().checking {
+            return;
+        }
+        if self.suggesting.replace(true) {
+            self.suggest_again.set(true);
+            return;
+        }
+        let weak = self.me.clone();
+        let client = self
+            .client
+            .clone()
+            .with_suggestion_pause(self.pause_suggestions.subscribe());
+        let library = self.library.clone();
+        let searched = self.state.borrow().searched.clone();
+        glib::spawn_future_local(async move {
+            let found = runtime()
+                .spawn(check::suggest(client, library, searched))
+                .await;
+            let Some(center) = weak.upgrade() else { return };
+            center.suggesting.set(false);
+            match found {
+                Ok((suggestions, answered)) => {
+                    let changed = !suggestions.is_empty();
+                    {
+                        let mut state = center.state.borrow_mut();
+                        state.searched.extend(answered);
+                        state.suggestions.extend(suggestions);
+                    }
+                    if changed {
+                        center.notify(Change::List);
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "GitHub suggestion lookup failed"),
+            }
+            if center.suggest_again.take() {
+                center.suggest_sources();
             }
         });
     }
@@ -564,6 +610,11 @@ impl UpdateCenter {
             self.check();
         } else {
             self.check_for_retries();
+        }
+        // Keep suggestions paused across queued checks using the same GitHub quota.
+        if !self.state.borrow().checking {
+            self.pause_suggestions.send_replace(false);
+            self.suggest_sources();
         }
     }
 
@@ -774,8 +825,10 @@ fn newly_found(
     found
         .iter()
         .filter(|(id, a)| {
-            let known = pending.get(*id).and_then(|p| p.available.as_ref());
-            known.map(|k| &k.new_version) != Some(&a.new_version)
+            pending.get(*id).is_none_or(|p| {
+                !in_flight(p)
+                    && p.available.as_ref().map(|k| &k.new_version) != Some(&a.new_version)
+            })
         })
         .map(|(id, _)| id.clone())
         .collect()
@@ -1031,16 +1084,9 @@ mod tests {
         let mut state = State::default();
         state.reconcile(std::iter::once(&original));
         let repo = ("owner".into(), "example".into());
-        state.record(
-            Found {
-                suggestions: HashMap::from([(original.name.clone(), repo.clone())]),
-                searched: vec![original.name.clone()],
-                examined: installed_apps(std::iter::once(&original)),
-                ..Found::default()
-            },
-            1,
-            &HashSet::new(),
-        );
+        state
+            .suggestions
+            .insert(original.name.clone(), repo.clone());
         assert_eq!(state.github_suggestion(&original), Some(&repo));
 
         let mut replacement = original;
@@ -1127,6 +1173,31 @@ mod tests {
         app.settings.update_source = Some("zsync|https://example.org/new.zsync".into());
 
         assert_eq!(load(&app).checked, 0);
+    }
+
+    #[test]
+    fn checks_announce_a_new_release_only_when_it_can_replace_the_current_offer() {
+        let mut state = State::default();
+        let found = |version: &str| {
+            let mut update = example_update();
+            update.new_version = Some(version.into());
+            Found {
+                available: BTreeMap::from([("example".into(), update)]),
+                ..Found::default()
+            }
+        };
+        let retries = HashSet::new();
+        assert_eq!(state.record(found("2.0"), 1, &retries), ["example"]);
+        state.set_job_state("example".into(), JobState::AwaitingApproval);
+
+        assert!(state.record(found("3.0"), 2, &retries).is_empty());
+        assert!(state.record(found("3.0"), 3, &retries).is_empty());
+        assert_eq!(state.versions()["example"], "2.0");
+
+        state.set_job_state("example".into(), JobState::Cancelled);
+        assert_eq!(state.record(found("3.0"), 4, &retries), ["example"]);
+        assert_eq!(state.versions()["example"], "3.0");
+        assert!(state.record(found("3.0"), 5, &retries).is_empty());
     }
 
     #[test]
@@ -1438,5 +1509,38 @@ mod tests {
         pending.insert("failed".to_owned(), job(failed("x")));
         merge(&mut pending, BTreeMap::new(), |_| false);
         assert_eq!(pending.keys().collect::<Vec<_>>(), ["busy"]);
+    }
+
+    #[test]
+    fn suggestions_wait_until_configured_checks_finish() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
+        glib::MainContext::new()
+            .with_thread_default(|| {
+                let center = UpdateCenter::new(&Config::default(), &paths, library).unwrap();
+                center.check();
+                center.check();
+
+                assert!(center.state().checking);
+                assert!(*center.pause_suggestions.borrow());
+                assert!(
+                    !center.suggesting.get(),
+                    "suggestions started during configured checks"
+                );
+                center.finish_check(Ok(Found::default()), HashSet::new());
+                assert!(center.state().checking);
+                assert!(*center.pause_suggestions.borrow());
+                assert!(
+                    !center.suggesting.get(),
+                    "suggestions skipped the queued check"
+                );
+
+                center.finish_check(Ok(Found::default()), HashSet::new());
+                assert!(!center.state().checking);
+                assert!(!*center.pause_suggestions.borrow());
+                assert!(center.suggesting.get());
+            })
+            .unwrap();
     }
 }

@@ -287,13 +287,19 @@ if update >/dev/null; then fail "accepted a directory as the desktop entry"; fi
 rmdir "$entry"
 [ "$(update)" = 0.8.1 ] && [ -f "$entry" ] || fail "could not retry after the desktop entry was fixed"
 
-echo "an active binary that cannot start is not reported as up to date"
+echo "reports runtime requirements for an unstartable active release newer than upstream"
 binary=$root/releases/0.8.1/bin/oxilift
-cp "$binary" "$work/binary"
 printf '#!/bin/sh\nexit 127\n' >"$binary"
+publish 0.8.0
 if "$setup" --prefix "$prefix" 2>"$work/stderr"; then fail "reported a broken binary as up to date"; fi
-grep -q 'Oxilift 0.8.1 could not start' "$work/stderr" || fail "broken binary: $(cat "$work/stderr")"
-cp "$work/binary" "$binary"
+grep -q 'Oxilift 0.8.1 could not start.*GTK 4.14 and libadwaita 1.5' "$work/stderr" ||
+    fail "no runtime requirements in: $(cat "$work/stderr")"
+[ "$(active)" = releases/0.8.1 ] || fail "downgraded an unstartable active release"
+
+echo "repairs an active binary that cannot start"
+publish 0.8.1
+"$setup" --prefix "$prefix" 2>"$work/stderr" || fail "could not repair the active binary: $(cat "$work/stderr")"
+[ "$("$prefix/bin/oxilift" --version)" = "Oxilift 0.8.1" ] || fail "active binary still cannot start"
 
 echo "an active binary reporting the wrong version is repaired"
 ln "$root/current/libexec/oxilift/setup.sh" "$work/working-update-helper"

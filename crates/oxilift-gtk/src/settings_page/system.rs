@@ -22,29 +22,30 @@ const INTEGRATED_DESKTOP_ID: &str = "oxilift-io.github.lucenx9.Oxilift.desktop";
 const DESKTOP_IDS: [&str; 2] = [DESKTOP_ID, INTEGRATED_DESKTOP_ID];
 
 /// Makes Oxilift the default app for AppImage files, or stops being it,
-/// and checks the system took it. A failed enable puts the user's lists
+/// and checks the system took it. A failed change puts the user's lists
 /// back as they were. Blocking (reads the installed desktop entries,
 /// writes `mimeapps.list`): call it on a worker.
 pub(super) fn set_file_handler(on: bool) -> Result<(), String> {
     let handlers = installed_handlers();
+    let config_lists = mimeapps_lists(&glib::user_config_dir());
     if !on {
-        return stop_handling(&handlers);
+        return stop_handling(&handlers, config_lists, legacy_lists());
     }
     let Some(ours) = handlers.first() else {
         return Err(gettext(
             "Oxilift isn’t installed with a desktop entry, so the system can’t open AppImages with it",
         ));
     };
-    // A list that can't be read can't be put back: change nothing.
-    let before: Vec<Snapshot> = mimeapps_lists(&glib::user_config_dir())
+    let before = snapshots(config_lists)?;
+    make_default(ours).map_err(|why| restore_error(&before, why))
+}
+
+fn snapshots(files: Vec<PathBuf>) -> Result<Vec<Snapshot>, String> {
+    files
         .into_iter()
         .map(Snapshot::take)
         .collect::<std::io::Result<_>>()
-        .map_err(|e| e.to_string())?;
-    make_default(ours).map_err(|why| match restore(&before) {
-        Ok(()) => why,
-        Err(e) => format!("{why} ({e})"),
-    })
+        .map_err(|e| e.to_string())
 }
 
 fn installed_handlers() -> Vec<DesktopAppInfo> {
@@ -100,6 +101,19 @@ impl Snapshot {
         })
     }
 
+    fn strip_associations(&self) -> std::io::Result<()> {
+        // A preceding list may also be this list's symlink target.
+        let Some(bytes) = read_list(&self.file)? else {
+            return Ok(());
+        };
+        let text = std::str::from_utf8(&bytes).map_err(std::io::Error::other)?;
+        let kept = without_default(text);
+        if kept != text {
+            oxilift_core::fsutil::write_atomic(&self.file, kept.as_bytes())?;
+        }
+        Ok(())
+    }
+
     /// Puts the list back if it changed: the link if it was one (its
     /// target is untouched), else the bytes, or no file if there was none.
     fn restore(&self) -> std::io::Result<()> {
@@ -115,9 +129,16 @@ impl Snapshot {
     }
 }
 
-/// Puts back the lists that changed; untouched ones are left as they are.
-fn restore(lists: &[Snapshot]) -> std::io::Result<()> {
-    lists.iter().try_for_each(Snapshot::restore)
+fn restore_error(lists: &[Snapshot], why: String) -> String {
+    // Try every list even if restoring one fails.
+    let mut result = Ok(());
+    for list in lists {
+        result = result.and(list.restore());
+    }
+    match result {
+        Ok(()) => why,
+        Err(e) => format!("{why} ({e})"),
+    }
 }
 
 /// Whether Oxilift opens either AppImage type. A partial default still
@@ -158,25 +179,39 @@ fn make_default(ours: &DesktopAppInfo) -> Result<(), String> {
 /// Takes Oxilift out of every user list's defaults and added associations
 /// for AppImages, then has GIO mark it as not handling them (its desktop
 /// entry still declares the types). Other choices are left as they are.
-fn stop_handling(handlers: &[DesktopAppInfo]) -> Result<(), String> {
-    mimeapps_lists(&glib::user_config_dir())
-        .iter()
-        .try_for_each(|file| strip_list(file))
-        .and_then(|()| strip_legacy_lists())
-        .map_err(|e| e.to_string())?;
-    for ours in handlers {
-        APPIMAGE_TYPES
+fn stop_handling(
+    handlers: &[DesktopAppInfo],
+    config: Vec<PathBuf>,
+    legacy: Vec<PathBuf>,
+) -> Result<(), String> {
+    let mut before = snapshots(config)?;
+    // GIO ignores unreadable legacy lists. Leave them available for the same fallback.
+    before.extend(legacy.into_iter().filter_map(|file| {
+        let snapshot = Snapshot::take(file).ok()?;
+        std::str::from_utf8(snapshot.text.as_deref()?).ok()?;
+        Some(snapshot)
+    }));
+
+    let change = || {
+        before
             .iter()
-            .try_for_each(|t| ours.remove_supports_type(t))
+            .try_for_each(Snapshot::strip_associations)
             .map_err(|e| e.to_string())?;
-    }
-    if APPIMAGE_TYPES.iter().any(|t| is_default(t, handlers)) {
-        Err(gettext(
-            "A system setting still opens AppImage files with Oxilift",
-        ))
-    } else {
-        Ok(())
-    }
+        for ours in handlers {
+            APPIMAGE_TYPES
+                .iter()
+                .try_for_each(|t| ours.remove_supports_type(t))
+                .map_err(|e| e.to_string())?;
+        }
+        if APPIMAGE_TYPES.iter().any(|t| is_default(t, handlers)) {
+            Err(gettext(
+                "A system setting still opens AppImage files with Oxilift",
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    change().map_err(|why| restore_error(&before, why))
 }
 
 /// The generic and desktop-specific MIME lists in a user directory.
@@ -193,37 +228,11 @@ fn mimeapps_lists(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Takes Oxilift out of `file`'s AppImage entries.
-fn strip_list(file: &Path) -> std::io::Result<()> {
-    let text = match std::fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    strip_associations(file, &text)
-}
-
-fn strip_legacy_lists() -> std::io::Result<()> {
+fn legacy_lists() -> Vec<PathBuf> {
     let legacy = glib::user_data_dir().join("applications");
-    mimeapps_lists(&legacy)
-        .into_iter()
-        .chain(std::iter::once(legacy.join("defaults.list")))
-        .try_for_each(|file| {
-            // GIO ignores unreadable legacy lists. Leave them in place
-            // and let the final default check verify the opt-out.
-            let Ok(text) = std::fs::read_to_string(&file) else {
-                return Ok(());
-            };
-            strip_associations(&file, &text)
-        })
-}
-
-fn strip_associations(file: &Path, text: &str) -> std::io::Result<()> {
-    let kept = without_default(text);
-    if kept != text {
-        oxilift_core::fsutil::write_atomic(file, kept.as_bytes())?;
-    }
-    Ok(())
+    let mut files = mimeapps_lists(&legacy);
+    files.push(legacy.join("defaults.list"));
+    files
 }
 
 /// `mimeapps.list` with Oxilift dropped from the AppImage types' defaults
@@ -324,23 +333,33 @@ fn fuse() -> String {
 }
 
 async fn portal() -> bool {
+    const PORTAL: &str = "org.freedesktop.portal.Desktop";
     let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
         return false;
     };
-    bus.call_future(
-        Some("org.freedesktop.DBus"),
-        "/org/freedesktop/DBus",
-        "org.freedesktop.DBus",
-        "NameHasOwner",
-        Some(&("org.freedesktop.portal.Desktop",).to_variant()),
-        Some(glib::VariantTy::new("(b)").unwrap_or(glib::VariantTy::ANY)),
-        gio::DBusCallFlags::NONE,
-        1000,
-    )
-    .await
-    .ok()
-    .and_then(|v| v.get::<(bool,)>())
-    .is_some_and(|(owned,)| owned)
+    let lookup = |method, parameters: Option<&glib::Variant>| {
+        bus.call_future(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            method,
+            parameters,
+            None,
+            gio::DBusCallFlags::NONE,
+            1000,
+        )
+    };
+    let active = lookup("NameHasOwner", Some(&(PORTAL,).to_variant()))
+        .await
+        .ok()
+        .and_then(|v| v.get::<(bool,)>())
+        .is_some_and(|(owned,)| owned);
+    active
+        || lookup("ListActivatableNames", None)
+            .await
+            .ok()
+            .and_then(|v| v.get::<(Vec<String>,)>())
+            .is_some_and(|(names,)| names.iter().any(|name| name == PORTAL))
 }
 
 async fn system() -> System {
@@ -485,7 +504,9 @@ async fn export_report(ctx: std::rc::Rc<Ctx>, path: PathBuf) {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_host_handler, redact_source, without_default, Snapshot, DESKTOP_IDS};
+    use super::{
+        find_host_handler, redact_source, stop_handling, without_default, Snapshot, DESKTOP_IDS,
+    };
 
     #[test]
     fn file_handler_uses_only_desktop_files_that_outlive_the_bundle() {
@@ -527,6 +548,47 @@ mod tests {
         );
         assert_eq!(std::fs::read(&list).unwrap(), b"previous defaults");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn failed_handler_opt_out_preserves_the_other_defaults() {
+        for unreadable in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let generic = dir.path().join("mimeapps.list");
+            let desktop = dir.path().join("gnome-mimeapps.list");
+            let original = "[Default Applications]\napplication/vnd.appimage=io.github.lucenx9.Oxilift.desktop;other.desktop;\n";
+            std::fs::write(&generic, original).unwrap();
+            if unreadable {
+                std::fs::create_dir(&desktop).unwrap();
+            } else {
+                std::fs::write(&desktop, [0xff]).unwrap();
+            }
+
+            assert!(stop_handling(&[], vec![generic.clone(), desktop], vec![]).is_err());
+
+            assert_eq!(std::fs::read_to_string(generic).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn handler_opt_out_keeps_a_legacy_link_to_the_config_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("mimeapps.list");
+        let legacy = dir.path().join("defaults.list");
+        std::fs::write(
+            &config,
+            "[Default Applications]\napplication/vnd.appimage=io.github.lucenx9.Oxilift.desktop;other.desktop;\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&config, &legacy).unwrap();
+
+        stop_handling(&[], vec![config.clone()], vec![legacy.clone()]).unwrap();
+
+        assert_eq!(std::fs::read_link(legacy).unwrap(), config);
+        assert_eq!(
+            std::fs::read_to_string(config).unwrap(),
+            "[Default Applications]\napplication/vnd.appimage=other.desktop;\n"
+        );
     }
 
     #[test]

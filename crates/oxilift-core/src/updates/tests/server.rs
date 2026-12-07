@@ -138,12 +138,16 @@ impl Server {
     }
 
     pub(super) fn block(&self, id: &str) -> Arc<Semaphore> {
+        self.block_path(&format!("/{id}.AppImage"))
+    }
+
+    pub(super) fn block_path(&self, path: &str) -> Arc<Semaphore> {
         let gate = Arc::new(Semaphore::new(0));
         self.shared
             .routes
             .lock()
             .unwrap()
-            .get_mut(&format!("/{id}.AppImage"))
+            .get_mut(path)
             .unwrap()
             .gate = Some(gate.clone());
         gate
@@ -283,7 +287,7 @@ async fn write_reply(
     );
     stream.write_all(headers.as_bytes()).await?;
     if let Some(gate) = reply.gate {
-        let first = reply.body.len().min(128);
+        let first = reply.body.len().saturating_sub(1).min(128);
         stream.write_all(&reply.body[..first]).await?;
         gate.acquire().await.unwrap().forget();
         stream.write_all(&reply.body[first..]).await?;

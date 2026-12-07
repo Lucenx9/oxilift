@@ -4,6 +4,7 @@
 //! backend and refreshes the screens with the result.
 
 mod pages;
+mod running;
 use pages::Pages;
 use std::cell::{Ref, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +43,7 @@ pub struct Ui {
     last_snapshot: RefCell<Option<crate::backend::Snapshot>>,
     reload_error: RefCell<Option<anyhow::Error>>,
     reload_generation: std::cell::Cell<u64>,
+    reload_in_progress: std::cell::Cell<bool>,
     folders: FolderWatch,
 }
 
@@ -154,6 +156,7 @@ impl Ui {
                 last_snapshot: RefCell::default(),
                 reload_error: RefCell::default(),
                 reload_generation: std::cell::Cell::new(0),
+                reload_in_progress: std::cell::Cell::new(false),
                 folders: FolderWatch::default(),
             };
             ui.report_save_failures(weak.clone());
@@ -198,6 +201,7 @@ impl Ui {
         self.pages().sidebar.focus_current();
         self.watch_network();
         self.watch_folders();
+        running::watch(self);
         self.schedule_checks();
     }
 
@@ -242,8 +246,12 @@ impl Ui {
         let paths = entries
             .iter()
             .filter_map(|entry| entry.record.as_ref())
-            .flat_map(|app| std::iter::once(&app.path).chain(app.versions.iter().map(|v| &v.path)))
-            .filter_map(|path| std::path::absolute(path).ok())
+            .flat_map(|app| {
+                std::iter::once(&app.path)
+                    .chain(app.versions.iter().map(|version| &version.path))
+                    .filter_map(|path| std::path::absolute(path).ok())
+                    .chain(std::path::absolute(self.backend.paths.desktop_file(&app.id)).ok())
+            })
             .collect();
         if *self.folders.managed_files.borrow() != paths {
             self.folders.managed_files.replace(paths);
@@ -378,6 +386,7 @@ impl Ui {
     pub fn reload(self: &Rc<Self>) {
         let generation = self.reload_generation.get() + 1;
         self.reload_generation.set(generation);
+        self.reload_in_progress.set(true);
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
@@ -399,6 +408,7 @@ impl Ui {
             if ui.reload_generation.get() != generation {
                 return;
             }
+            ui.reload_in_progress.set(false);
             match result {
                 Ok(snap) => {
                     ui.reload_error.borrow_mut().take();

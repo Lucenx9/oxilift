@@ -419,28 +419,36 @@ async fn direct_zsync_resolves_relative_urls_and_compares_local_sha1() {
 
 #[tokio::test]
 async fn zsync_updates_a_filename_identified_app_from_an_extensionless_url() {
-    assert_filename_based_zsync_update("Demo-2.0.AppImage", "/download").await;
+    assert_filename_based_zsync_update("Demo", "Demo-2.0.AppImage", "/download").await;
 }
 
 #[tokio::test]
 async fn zsync_falls_back_when_the_publisher_filename_is_too_long() {
     let filename = format!("Demo-{}.AppImage", "x".repeat(300));
-    assert_filename_based_zsync_update(&filename, "/Demo-2.0.AppImage").await;
+    assert_filename_based_zsync_update("Demo", &filename, "/Demo-2.0.AppImage").await;
 }
 
-async fn assert_filename_based_zsync_update(filename: &str, url_path: &str) {
-    let h = Harness::new();
+#[tokio::test]
+async fn zsync_decodes_the_download_name_when_the_publisher_filename_cannot_be_used() {
+    let filename = format!("Café Notes-{}.AppImage", "x".repeat(300));
+    assert_filename_based_zsync_update("Café Notes", &filename, "/Caf%C3%A9%20Notes-2.0.AppImage")
+        .await;
+}
+
+async fn assert_filename_based_zsync_update(name: &str, filename: &str, url_path: &str) {
+    let h = Harness::empty();
     let server = Server::start().await;
     let bare = |version: &str| {
         Fixture::default()
             .file("version", version.as_bytes())
             .bytes()
     };
-    h.install_bytes("Demo", "1.0", &bare("1.0"));
+    h.install_bytes(name, "1.0", &bare("1.0"));
+    let id = appimage::sanitize_id(name);
     h.library
         .lock()
         .unwrap()
-        .update_settings("Demo", |settings| {
+        .update_settings(&id, |settings| {
             settings.update_source = Some(format!("zsync|{}/update.zsync", server.base));
         })
         .unwrap();
@@ -454,7 +462,7 @@ async fn assert_filename_based_zsync_update(filename: &str, url_path: &str) {
         ),
     );
     server.body(url_path, image.clone());
-    let update = available(server.client().check(&h.app_by_id("Demo")).await.unwrap());
+    let update = available(server.client().check(&h.app_by_id(&id)).await.unwrap());
     let (updater, mut events) = h.updater_with_config(
         tokio::runtime::Handle::current(),
         UpdaterConfig {
@@ -466,8 +474,9 @@ async fn assert_filename_based_zsync_update(filename: &str, url_path: &str) {
 
     assert!(updater.enqueue(update));
     assert_eq!(terminal(&mut events).await, JobState::Installed);
-    let current = h.app_by_id("Demo");
-    assert_eq!(current.path.file_name().unwrap(), "Demo-2.0.AppImage");
+    let current = h.app_by_id(&id);
+    let expected = format!("{name}-2.0.AppImage");
+    assert_eq!(current.path.file_name().unwrap(), expected.as_str());
     assert_eq!(std::fs::read(current.path).unwrap(), image);
 }
 
@@ -506,8 +515,19 @@ async fn suggests_first_repo_with_a_host_appimage() {
             &[server.asset(&format!("Demo-{host}.AppImage"), None)],
         ),
     );
+    let response = server.block_path("/repos/a/foreign/releases/latest");
+    let (paused, pause) = tokio::sync::watch::channel(false);
+    let client = server.client().with_suggestion_pause(pause);
+    let suggestion = tokio::spawn(async move { client.suggest_github("Demo Tool").await });
+    server.wait_requests(3).await;
+    paused.send_replace(true);
+    response.add_permits(1);
+    server.assert_no_more_requests(4).await;
+
+    paused.send_replace(false);
+    server.wait_requests(4).await;
     assert_eq!(
-        server.client().suggest_github("Demo Tool").await.unwrap(),
+        suggestion.await.unwrap().unwrap(),
         Some(("b".into(), "demo".into()))
     );
 }

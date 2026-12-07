@@ -77,6 +77,29 @@ fn falls_back_to_filename_and_themed_icon() {
 }
 
 #[test]
+fn skips_empty_version_metadata_when_inspecting() {
+    let dir = tempfile::tempdir().unwrap();
+    for (desktop, appstream, expected) in [
+        ("", "", "3.1.0"),
+        (" ", "3.0", "3.0"),
+        ("4.0", "3.0", "4.0"),
+    ] {
+        let xml = format!(
+            "<component><releases><release version=\"{appstream}\"/></releases></component>"
+        );
+        let fixture = Fixture::app("org.example.Tool", "Tool", desktop).file(
+            "usr/share/metainfo/org.example.Tool.metainfo.xml",
+            xml.as_bytes(),
+        );
+        let image = write(&dir, "Tool-3.1.0.AppImage", &fixture);
+
+        let info = inspect(&image).unwrap();
+
+        assert_eq!(info.version.as_deref(), Some(expected));
+    }
+}
+
+#[test]
 fn detects_electron_self_updater() {
     let dir = tempfile::tempdir().unwrap();
     let fx = Fixture::app("com.example.Chat", "Chat", "5.0")
@@ -394,6 +417,41 @@ fn recognizes_svg_icon_with_long_license_header() {
     assert!(svg.len() > 1024);
     let icon = Icon::from_bytes(svg.into_bytes()).unwrap();
     assert_eq!(icon.format, IconFormat::Svg);
+}
+
+#[test]
+fn describes_the_appimage_from_the_metadata_linked_to_its_desktop_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = Fixture::default()
+        .file(
+            "org.example.Sketch.desktop",
+            b"[Desktop Entry]\nType=Application\nName=Sketch\nExec=AppRun\n",
+        )
+        .file(
+            "usr/share/metainfo/org.example.Addon.metainfo.xml",
+            br#"<component type="addon">
+                <id>org.example.Addon</id><summary>Accessory for Sketch</summary>
+                <releases><release version="99.0"/></releases>
+            </component>"#,
+        )
+        .file(
+            "usr/share/metainfo/org.example.Editor.metainfo.xml",
+            br#"<component type="desktop-application">
+                <id>org.example.Editor</id><summary>Sketch editor</summary>
+                <launchable type="desktop-id">org.example.Sketch.desktop</launchable>
+                <releases><release version="2.0"/></releases>
+            </component>"#,
+        );
+    let info = inspect(&write(&dir, "Sketch-2.0.AppImage", &fx)).unwrap();
+
+    assert_eq!(
+        (info.version.as_deref(), info.summary.as_deref()),
+        (Some("2.0"), Some("Sketch editor"))
+    );
+    assert_eq!(
+        (info.app_id.as_str(), info.declared_id.as_deref()),
+        ("org.example.Sketch", Some("org.example.Addon"))
+    );
 }
 
 mod dwarfs {

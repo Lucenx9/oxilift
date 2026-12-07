@@ -71,10 +71,11 @@ pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Grants the file owner execute permission without widening other access.
 pub fn set_executable(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut perms = std::fs::metadata(path)?.permissions();
-    perms.set_mode(perms.mode() | 0o755);
+    perms.set_mode(perms.mode() | 0o100);
     std::fs::set_permissions(path, perms)
 }
 

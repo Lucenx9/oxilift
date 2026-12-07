@@ -10,6 +10,7 @@ use super::Icon;
 use crate::desktop_entry::DesktopFile;
 
 const MAX_METADATA_FILE: usize = 4 * 1024 * 1024;
+const MAX_APPSTREAM_ALTERNATIVES: usize = 4;
 const MAX_SCANNED_BINARY: usize = 256 * 1024 * 1024;
 const MAX_SYMLINK_HOPS: usize = 8;
 // Bound ancestor lookups even for paths supplied as arbitrary desktop entry text.
@@ -22,6 +23,7 @@ pub(super) struct Payload {
     pub desktop_name: Option<String>,
     pub desktop: Option<DesktopFile>,
     pub appstream: Option<AppStream>,
+    pub original_component_id: Option<String>,
     pub icon: Option<Icon>,
     pub glibc: Option<(u32, u32)>,
     pub self_updating: bool,
@@ -33,6 +35,7 @@ pub(super) struct AppStream {
     pub name: Option<String>,
     pub summary: Option<String>,
     pub version: Option<String>,
+    matches_desktop: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,15 +72,25 @@ impl<R: FileReader> Tree<R> {
             return basic;
         }
         let desktop = basic.desktop.as_ref();
-        let appstream = self.appstream();
+        let desktop_name = basic.desktop_name.as_deref();
+        let mut metainfo = self.metainfo_files();
+        let first = metainfo
+            .first()
+            .and_then(|path| self.appstream(path, desktop_name));
+        // Keep the historical component ID used by installed library records.
+        let original_component_id = first.as_ref().and_then(|stream| stream.id.clone());
         let icon_name = desktop.and_then(|d| d.main("Icon").map(str::to_owned));
         let exec = desktop.and_then(|d| d.main("Exec")).and_then(exec_program);
+        let icon = self.icon(icon_name.as_deref());
+        let glibc = self.glibc_requirement(exec.as_deref());
+        let appstream = self.linked_appstream(desktop_name, metainfo.get_mut(1..), first);
 
         Payload {
-            icon: self.icon(icon_name.as_deref()),
-            glibc: self.glibc_requirement(exec.as_deref()),
+            icon,
+            glibc,
             self_updating: self.has_suffix("resources/app-update.yml"),
             appstream,
+            original_component_id,
             ..basic
         }
     }
@@ -133,13 +146,53 @@ impl<R: FileReader> Tree<R> {
         (fallback_name, None)
     }
 
-    fn appstream(&self) -> Option<AppStream> {
-        let path = self
+    fn metainfo_files(&self) -> Vec<&Path> {
+        let mut files: Vec<_> = self
             .nodes
             .keys()
+            .map(PathBuf::as_path)
             .filter(|p| is_appstream(p))
-            .min_by_key(|p| (!p.starts_with("/usr/share"), *p))?;
-        parse_appstream(&self.read_text(path)?)
+            .collect();
+        files.sort_unstable_by_key(|p| (!p.starts_with("/usr/share"), *p));
+        files
+    }
+
+    fn appstream(&self, path: &Path, desktop: Option<&str>) -> Option<AppStream> {
+        parse_appstream(&self.read_text(path)?, desktop)
+    }
+
+    fn linked_appstream(
+        &self,
+        desktop: Option<&str>,
+        alternatives: Option<&mut [&Path]>,
+        first: Option<AppStream>,
+    ) -> Option<AppStream> {
+        let (Some(desktop), Some(alternatives)) = (desktop, alternatives) else {
+            return first;
+        };
+        if first.as_ref().is_some_and(|stream| stream.matches_desktop) {
+            return first;
+        }
+        // Try the usual component filename first without spending the DwarFS
+        // read budget on other bundled components.
+        let id = desktop.strip_suffix(".desktop").unwrap_or(desktop);
+        let after_same_name = |path: &&Path| {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
+            let stem = name
+                .strip_suffix(".metainfo.xml")
+                .or_else(|| name.strip_suffix(".appdata.xml"));
+            stem != Some(id)
+        };
+        alternatives.sort_by_key(after_same_name);
+        alternatives
+            .iter()
+            .take(MAX_APPSTREAM_ALTERNATIVES)
+            .filter_map(|path| self.appstream(path, Some(desktop)))
+            .find(|stream| stream.matches_desktop)
+            .or(first)
     }
 
     fn icon(&self, icon_name: Option<&str>) -> Option<Icon> {
@@ -336,7 +389,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-pub(super) fn parse_appstream(xml: &str) -> Option<AppStream> {
+fn parse_appstream(xml: &str, desktop: Option<&str>) -> Option<AppStream> {
     let doc = roxmltree::Document::parse(xml).ok()?;
     let root = doc.root_element();
     let child_text = |tag: &str| {
@@ -355,11 +408,27 @@ pub(super) fn parse_appstream(xml: &str) -> Option<AppStream> {
         .find(|n| n.has_tag_name("release"))
         .and_then(|n| n.attribute("version"))
         .map(str::to_owned);
+    let id = child_text("id");
+    let mut launchables = root
+        .children()
+        .filter(|node| {
+            node.has_tag_name("launchable") && node.attribute("type") == Some("desktop-id")
+        })
+        .peekable();
+    let matches_desktop = desktop.is_some_and(|desktop| {
+        if launchables.peek().is_some() {
+            launchables.any(|node| node.text().is_some_and(|name| name.trim() == desktop))
+        } else {
+            id.as_deref()
+                .is_some_and(|id| id == desktop || desktop.strip_suffix(".desktop") == Some(id))
+        }
+    });
     Some(AppStream {
-        id: child_text("id"),
+        id,
         name: child_text("name"),
         summary: child_text("summary"),
         version,
+        matches_desktop,
     })
 }
 
@@ -384,7 +453,7 @@ mod tests {
   <summary>Markdown knowledge base</summary>
   <releases><release version="1.7.4" date="2024-10-01"/><release version="1.7.3"/></releases>
 </component>"#;
-        let a = parse_appstream(xml);
+        let a = parse_appstream(xml, None);
         assert_eq!(
             a,
             Some(AppStream {
@@ -392,6 +461,7 @@ mod tests {
                 name: Some("Obsidian".into()),
                 summary: Some("Markdown knowledge base".into()),
                 version: Some("1.7.4".into()),
+                matches_desktop: false,
             })
         );
     }

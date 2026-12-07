@@ -247,11 +247,15 @@ fn assemble(
         .map(str::to_owned)
         .or_else(|| stream.and_then(|s| s.name.clone()))
         .unwrap_or_else(|| name_from_filename(&file_name));
-    let version = desktop
-        .and_then(|d| d.main("X-AppImage-Version"))
-        .map(str::to_owned)
-        .or_else(|| stream.and_then(|s| s.version.clone()))
-        .or_else(|| version_from_filename(&file_name));
+    let version = [
+        desktop.and_then(|d| d.main("X-AppImage-Version")),
+        stream.and_then(|s| s.version.as_deref()),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|version| !version.trim().is_empty())
+    .map(str::to_owned)
+    .or_else(|| version_from_filename(&file_name));
     let (app_id, declared_id) = package_ids(&p, &name);
 
     AppImageInfo {
@@ -288,9 +292,8 @@ fn package_ids(payload: &payload::Payload, name: &str) -> (String, Option<String
         .as_deref()
         .and_then(|n| n.strip_suffix(".desktop"));
     let component = payload
-        .appstream
-        .as_ref()
-        .and_then(|s| s.id.as_deref())
+        .original_component_id
+        .as_deref()
         .map(|id| id.trim_end_matches(".desktop"))
         .filter(|id| !id.is_empty());
     // Keep the historical storage ID for existing libraries.

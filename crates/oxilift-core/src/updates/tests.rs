@@ -103,6 +103,24 @@ async fn full_download_installs_keeps_old_version_and_persists_history() {
 }
 
 #[tokio::test]
+async fn downloaded_update_preserves_installed_appimage_access() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for (mode, expected) in [(0o700, 0o700), (0o755, 0o755), (0o777, 0o755)] {
+        let h = Harness::new();
+        let old = h.app();
+        std::fs::set_permissions(&old.path, std::fs::Permissions::from_mode(mode)).unwrap();
+        let server = Server::start().await;
+        let update = server.update(&old, &fixture(ID, "2.0").bytes());
+        let (updater, mut events) = h.updater();
+        updater.enqueue(update);
+        assert_eq!(terminal(&mut events).await, JobState::Installed);
+        let installed = h.app().path.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(installed, expected, "previous mode was {mode:o}");
+    }
+}
+
+#[tokio::test]
 async fn checksum_mismatch_removes_temp_and_preserves_installed_bytes() {
     let h = Harness::new();
     let server = Server::start().await;

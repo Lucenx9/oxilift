@@ -1,11 +1,11 @@
 //! The identity, version, status and actions shared by the Library views.
 
-use gtk::prelude::*;
+use gtk::{glib, prelude::*};
 
 use super::{Action, Emit};
 use crate::backend::{Entry, Status};
 use crate::i18n::{fill, gettext};
-use crate::widgets::{ellipsized, hbox, label, vbox, wrapped};
+use crate::widgets::{ellipsized, hbox, label, text_scale, vbox, wrapped};
 
 pub(super) const LAUNCH: &str = "library-launch";
 pub(super) const DETAILS: &str = "library-details";
@@ -40,6 +40,17 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
     let status_label = |text: &str, classes: &[&str]| {
         if compact {
             let label = wrapped(text, classes);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            // Reserve another line for very large text while keeping smaller rows short.
+            label
+                .settings()
+                .bind_property("gtk-font-name", &label, "lines")
+                .transform_to(move |binding, _: Option<glib::GString>| {
+                    let settings = binding.source()?.downcast::<gtk::Settings>().ok()?;
+                    Some(1 + i32::from(text_scale(&settings) >= 2.0))
+                })
+                .sync_create()
+                .build();
             label.set_tooltip_text(Some(text));
             label
         } else {

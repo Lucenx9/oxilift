@@ -253,6 +253,8 @@ fn verification(ctx: &Ctx) -> gtk::Widget {
     let b = gtk::FlowBox::new();
     b.add_css_class("ox-verification");
     b.set_selection_mode(gtk::SelectionMode::None);
+    // FlowBox can consume Tab even when none of its children can take focus.
+    b.set_can_focus(false);
     b.set_max_children_per_line(2);
     b.set_column_spacing(10);
     b.set_row_spacing(4);
@@ -285,11 +287,6 @@ fn verification(ctx: &Ctx) -> gtk::Widget {
         )
     };
     b.append(&sig);
-    for i in 0..2 {
-        if let Some(child) = b.child_at_index(i) {
-            child.set_focusable(false);
-        }
-    }
     b.upcast()
 }
 

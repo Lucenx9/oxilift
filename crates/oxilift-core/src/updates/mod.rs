@@ -100,6 +100,8 @@ pub enum UpdateError {
     Http(reqwest::Error),
     #[error("HTTP request timed out: {0}")]
     HttpTimeout(reqwest::Error),
+    #[error("HTTP request timed out while waiting for update data")]
+    DownloadReadTimeout,
     #[error("filesystem error: {0}")]
     Io(#[from] std::io::Error),
     #[error("update worker failed: {0}")]
@@ -131,7 +133,7 @@ impl UpdateError {
             Self::WrongArchitecture { .. } => FailureReason::WrongArchitecture,
             Self::AppChanged(_) | Self::SourceChanged(_) => FailureReason::AppChanged,
             Self::Http(_) => FailureReason::Network,
-            Self::HttpTimeout(_) => FailureReason::Timeout,
+            Self::HttpTimeout(_) | Self::DownloadReadTimeout => FailureReason::Timeout,
             Self::Inspect(_) | Self::Zsync(_) | Self::InvalidRange(_) => {
                 FailureReason::InvalidDownload
             }
