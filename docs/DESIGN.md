@@ -72,7 +72,7 @@ Search spans every category and groups matching rows by category. In a narrow wi
 - **Empty / first run**: outline mark, short explanation, *Choose file…* and *Adopt n from Downloads*.
 - **Loading**: skeleton rows fading out, spinner + "Reading n of m".
 - **Error**: inline error card (what failed, what is safe, expected vs got hash, Retry / View log) and dismissible warning row.
-- **Remove**: dialog with itemized cleanup and total freed space in the destructive button.
+- **Remove**: dialog with itemized cleanup and an estimate of the space freed above the checklist.
 
 ## Interaction rules
 
