@@ -564,6 +564,7 @@ mod tests {
             installed_at: 0,
             update: None,
             missing: false,
+            kept_sizes: Default::default(),
         };
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         store.append(&glib::BoxedAnyObject::new(entry.clone()));
@@ -652,6 +653,7 @@ mod tests {
             installed_at: 0,
             update: Some("2026.02.0".into()),
             missing: false,
+            kept_sizes: Default::default(),
         }));
         let selection = gtk::SingleSelection::new(Some(store));
         let (view, compact_columns, ..) = build_column_view(&selection, Rc::new(|_| {}));

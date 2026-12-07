@@ -63,11 +63,11 @@ impl View {
         }
     }
 
-    pub fn set_destination(&self, backend: &Backend, dir: &Path) -> bool {
+    pub fn set_destination(&self, backend: &Backend, dir: &Path, in_place: bool) -> bool {
         let Some(location) = &self.location else {
             return false;
         };
-        location.set_folder(backend, dir);
+        location.set_folder(backend, dir, in_place);
         self.set_free_space(None);
         true
     }
@@ -136,6 +136,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
         let location = Rc::new(Location::new(
             backend,
             subject.path,
+            inspected.in_place && inspected.destination == backend.apps_dir(),
             &handlers.open_settings,
         ));
         let form = Form::new(backend, info, existing);

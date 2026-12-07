@@ -160,28 +160,36 @@ impl ImportPage {
     }
 
     pub fn refresh_location(&self) {
-        let Some(view) = self
+        let Some((view, path)) = self
             .review
             .borrow()
             .as_ref()
             .filter(|_| self.step() == 3)
-            .map(|state| state.view.clone())
+            .map(|state| (state.view.clone(), state.path.clone()))
         else {
             return;
         };
         let backend = self.backend.clone();
         let folder = backend.apps_dir();
-        if !view.set_destination(&backend, &folder) {
+        let exact_match = path.parent() == Some(folder.as_path());
+        if !view.set_destination(&backend, &folder, exact_match) {
             return;
         }
+        view.primary.set_sensitive(false);
         glib::spawn_future_local(async move {
             let target = folder.clone();
-            let free = crate::backend::blocking(move || crate::backend::free_space(&target))
-                .await
-                .ok()
-                .flatten();
+            let (in_place, free) = crate::backend::blocking(move || {
+                (
+                    crate::backend::in_apps_folder(&path, &target),
+                    crate::backend::free_space(&target),
+                )
+            })
+            .await
+            .unwrap_or((exact_match, None));
             if backend.apps_dir() == folder {
+                view.set_destination(&backend, &folder, in_place);
                 view.set_free_space(free);
+                view.primary.set_sensitive(true);
             }
         });
     }
@@ -256,7 +264,7 @@ impl ImportPage {
         let inspected = self.backend.inspect(path.to_path_buf()).await.ok()?;
         let info = &inspected.info;
         let existing = inspected.existing.as_ref();
-        if inspected.ambiguous {
+        if inspected.ambiguous || inspected.destination != self.backend.apps_dir() {
             return None;
         }
         if checks::checks(info, &inspected.host).blocker().is_some() || inspected.installed_copy {
@@ -275,7 +283,7 @@ impl ImportPage {
                 (integration, None)
             }
         };
-        let mode = if path.parent() == Some(self.backend.apps_dir().as_path()) {
+        let mode = if inspected.in_place {
             InstallMode::InPlace
         } else if self.backend.config.borrow().storage.move_on_import {
             InstallMode::Move
