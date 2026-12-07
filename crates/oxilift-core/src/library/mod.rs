@@ -125,7 +125,9 @@ impl Library {
             apps,
             _writer_lock: None,
         };
-        library.recover_update()?;
+        if let Err(error) = library.recover_update() {
+            tracing::warn!(%error, "could not finish pending update recovery");
+        }
         library.recover_removals()?;
         Ok(library)
     }

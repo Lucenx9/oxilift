@@ -6,8 +6,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use super::pending_update::PendingUpdate;
-use super::reviewed::Leftover;
+use super::pending_update::{InstallCleanup, PendingUpdate};
 use super::{AppRecord, InstallMode, InstallOptions, KeptVersion, Library, LibraryError, Result};
 use crate::appimage::AppImageInfo;
 use crate::{fsutil, integration, launcher};
@@ -101,10 +100,14 @@ impl Library {
         );
         inherit_versions(&mut record, old.as_ref(), kept.as_ref(), &info.path);
         let pruned = versions_to_prune(&mut record, opts.keep_versions);
+        let cleanup = InstallCleanup {
+            current: &record,
+            pruned: &pruned,
+        };
         let pending = old
             .as_ref()
             .filter(|_| previous == PreviousVersion::KeepVerified)
-            .map(|old| PendingUpdate::begin(&self.paths, old, &record, &info.path))
+            .map(|old| PendingUpdate::begin(&self.paths, old, &info.path, cleanup))
             .transpose()?;
         let placement = if pending.is_some() {
             Placement::apply_update(info, &dest)
@@ -130,14 +133,7 @@ impl Library {
             }
         };
         placement.finish();
-        undo(
-            integration::remove_obsolete_command(&self.paths, old.as_ref(), &record),
-            "removing previous PATH command",
-        );
-        prune_versions(pruned);
-        if let Some(update) = &pending {
-            update.finish(&self.paths);
-        }
+        self.finish_install(old.as_ref(), cleanup, pending);
         Ok(&self.apps[idx])
     }
 
@@ -607,15 +603,6 @@ fn restore_previous(old: Option<&AppRecord>, kept: Option<&KeptVersion>) {
         undo(
             fsutil::move_file(&kept.path, &old.path),
             "restoring previous AppImage",
-        );
-    }
-}
-
-fn prune_versions(versions: Vec<KeptVersion>) {
-    for version in versions {
-        undo(
-            Leftover::remove_kept(&version.path, &version.sha256).map(|_| ()),
-            "pruning a previous version",
         );
     }
 }
