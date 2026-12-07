@@ -252,11 +252,12 @@ pub fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
     let mut unit = 0;
-    while value >= 1000.0 && unit < UNITS.len() - 1 {
+    // Compare the rounded number so 999.96 kB reads 1.0 MB, not 1000 kB.
+    while value.round() >= 1000.0 && unit < UNITS.len() - 1 {
         value /= 1000.0;
         unit += 1;
     }
-    if unit == 0 || value >= 100.0 {
+    if unit == 0 || (value * 10.0).round() >= 1000.0 {
         format!("{value:.0} {}", UNITS[unit])
     } else {
         format!("{value:.1} {}", UNITS[unit])
@@ -411,6 +412,18 @@ mod tests {
         assert_eq!(relative_time(Some(100), 220), "2 min ago");
         assert_eq!(relative_time(Some(0), 86_400 * 3), "3 days ago");
         assert_eq!(relative_time(Some(0), 86_400 * 8), "Last week");
+    }
+
+    #[test]
+    fn sizes_that_round_up_use_the_next_unit_or_precision() {
+        assert_eq!(human_size(1_000), "1.0 kB");
+        assert_eq!(human_size(99_949), "99.9 kB");
+        assert_eq!(human_size(99_950), "100 kB");
+        assert_eq!(human_size(999_499), "999 kB");
+        assert_eq!(human_size(999_500), "1.0 MB");
+        assert_eq!(human_size(99_960), "100 kB");
+        assert_eq!(human_size(999_960), "1.0 MB");
+        assert_eq!(human_size(999_999_999), "1.0 GB");
     }
 
     #[test]
