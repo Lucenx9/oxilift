@@ -683,7 +683,12 @@ fn build_snapshot(
         .flat_map(|entry| entry.kept_sizes.values())
         .sum();
     let in_downloads = downloads
-        .filter(|d| !watched.iter().any(|w| w == d))
+        .filter(|dir| {
+            let id = oxilift_core::fsutil::directory_id(dir);
+            !locations.iter().any(|(location, _)| {
+                location == dir || id.is_some_and(|id| location_ids.get(location) == Some(&id))
+            })
+        })
         .map(|d| {
             lib.find_unmanaged(&[d.to_path_buf()])
                 .into_iter()
@@ -920,5 +925,28 @@ mod tests {
         let snapshot = build_snapshot(&library, &[archive.clone(), apps.clone()], None, |_, _| {});
 
         assert_eq!(snapshot.locations, vec![(apps, 0), (archive, 0)]);
+    }
+
+    #[test]
+    fn downloads_discovered_through_an_alias_are_not_offered_for_adoption() {
+        let root = tempfile::tempdir().unwrap();
+        let downloads = root.path().join("Downloads");
+        let alias = root.path().join("Watched");
+        std::fs::create_dir(&downloads).unwrap();
+        std::os::unix::fs::symlink(&downloads, &alias).unwrap();
+        Fixture::app("org.example.Loose", "Loose", "1.0")
+            .write_to(&downloads.join("Loose.AppImage"))
+            .unwrap();
+        let library = Library::open(Paths::under(root.path())).unwrap();
+
+        let snapshot = build_snapshot(
+            &library,
+            std::slice::from_ref(&alias),
+            Some(&downloads),
+            |_, _| {},
+        );
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.locations.last(), Some(&(alias, 1)));
+        assert!(snapshot.in_downloads.is_empty());
     }
 }
