@@ -74,15 +74,24 @@ fn a_linked_trash_directory_leaves_selected_files_and_the_record_intact_for_retr
 
 #[test]
 fn a_missing_image_can_be_forgotten_even_when_trash_is_unavailable() {
-    let env = env();
-    let mut lib = Library::open(env.paths.clone()).unwrap();
-    let app = install(&env, &mut lib, "Gone.AppImage");
-    fs::remove_file(&app.path).unwrap();
-    fs::write(env.paths.data_home.join("Trash"), b"unavailable").unwrap();
-    let plan = lib.removal_plan(&app.id, false).unwrap();
-    assert!(plan.items.iter().all(|i| i.kind != RemovalKind::AppImage));
-    lib.remove(&plan).unwrap();
-    assert!(Library::open(env.paths).unwrap().get(&app.id).is_none());
+    for parent_is_file in [false, true] {
+        let env = env();
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        let app = install(&env, &mut lib, "Gone.AppImage");
+        fs::remove_file(&app.path).unwrap();
+        if parent_is_file {
+            fs::remove_dir(&env.paths.apps_dir).unwrap();
+            fs::write(&env.paths.apps_dir, b"unrelated file").unwrap();
+        }
+        fs::write(env.paths.data_home.join("Trash"), b"unavailable").unwrap();
+        let plan = lib.removal_plan(&app.id, false).unwrap();
+        assert!(plan.items.iter().all(|i| i.kind != RemovalKind::AppImage));
+        lib.remove(&plan).unwrap();
+        if parent_is_file {
+            assert_eq!(fs::read(&env.paths.apps_dir).unwrap(), b"unrelated file");
+        }
+        assert!(Library::open(env.paths).unwrap().get(&app.id).is_none());
+    }
 }
 
 #[test]

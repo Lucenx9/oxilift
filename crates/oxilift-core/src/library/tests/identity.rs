@@ -81,6 +81,51 @@ fn replacing_an_appimage_with_a_full_length_name_preserves_rollback() {
 }
 
 #[test]
+fn replaces_an_appimage_when_its_old_parent_becomes_a_file() {
+    for reviewed in [false, true] {
+        let env = env();
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        let old_dir = env._dir.path().join("External");
+        let saved_dir = env._dir.path().join("Moved");
+        std::fs::create_dir(&old_dir).unwrap();
+        let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+        let old_path = old_dir.join(old.path.file_name().unwrap());
+        std::fs::rename(&old.path, &old_path).unwrap();
+        let info = appimage::inspect(&old_path).unwrap();
+        let installed = lib
+            .install(
+                &info,
+                &InstallOptions {
+                    mode: InstallMode::InPlace,
+                    ..InstallOptions::default()
+                },
+            )
+            .unwrap()
+            .clone();
+        std::fs::rename(&old_dir, &saved_dir).unwrap();
+        std::fs::write(&old_dir, b"unrelated file").unwrap();
+
+        let new = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+        let app = if reviewed {
+            let review = review_of(&new, Some(&installed), InstallMode::Copy);
+            install_reviewed(&mut lib, &env, &new.path, review).unwrap()
+        } else {
+            lib.install(&new, &InstallOptions::default())
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(app.id, installed.id);
+        assert_eq!(appimage::sha256_file(&app.path).unwrap(), new.sha256);
+        assert!(app.versions.is_empty());
+        assert_eq!(std::fs::read(&old_dir).unwrap(), b"unrelated file");
+        assert_eq!(
+            appimage::sha256_file(&saved_dir.join(old_path.file_name().unwrap())).unwrap(),
+            old.sha256
+        );
+    }
+}
+
+#[test]
 fn a_reviewed_reinstall_does_not_keep_damaged_bytes_as_a_rollback_version() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
