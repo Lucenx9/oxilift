@@ -370,6 +370,12 @@ impl LibraryPage {
 
     pub fn set_snapshot(&self, snap: &Snapshot) {
         self.query.location_ids.replace(snap.location_ids.clone());
+        if self
+            .location()
+            .is_some_and(|location| !snap.locations.iter().any(|(dir, _)| *dir == location))
+        {
+            self.set_location(None, String::new());
+        }
         self.replace_entries(snap.entries.clone());
         let n = snap.in_downloads.len();
         *self.adoptable.borrow_mut() = snap.in_downloads.clone();
