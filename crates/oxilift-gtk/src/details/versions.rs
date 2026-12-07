@@ -9,7 +9,20 @@ use super::{short_date, DetailsAction};
 use crate::i18n::{fill, gettext, pgettext, plural};
 use crate::widgets::{self, hbox, label};
 
-pub(super) fn versions(ctx: &Ctx) -> gtk::Widget {
+pub(super) struct Card {
+    pub widget: gtk::Widget,
+    pub rollback: Vec<(String, gtk::Button)>,
+}
+
+impl Card {
+    pub(super) fn focused_rollback(&self) -> Option<&str> {
+        self.rollback
+            .iter()
+            .find_map(|(digest, button)| button.is_focus().then_some(digest.as_str()))
+    }
+}
+
+pub(super) fn versions(ctx: &Ctx) -> Card {
     let keep = ctx.backend.config.borrow().storage.keep_versions.max(1); // D37
     let keep = usize::try_from(keep).unwrap_or(usize::MAX);
     let (card, body) = panel(
@@ -48,13 +61,19 @@ pub(super) fn versions(ctx: &Ctx) -> gtk::Widget {
     ));
     let mut kept: Vec<&KeptVersion> = r.versions.iter().collect();
     kept.sort_by_key(|version| std::cmp::Reverse(version.installed_at));
-    for v in kept {
-        body.append(&kept_row(ctx, v));
+    let mut rollback = Vec::with_capacity(kept.len());
+    for version in kept {
+        let (row, button) = kept_row(ctx, version);
+        body.append(&row);
+        rollback.push((version.sha256.clone(), button));
     }
-    card.upcast()
+    Card {
+        widget: card.upcast(),
+        rollback,
+    }
 }
 
-fn kept_row(ctx: &Ctx, v: &KeptVersion) -> gtk::Box {
+fn kept_row(ctx: &Ctx, v: &KeptVersion) -> (gtk::Box, gtk::Button) {
     let version = v.version.as_deref().unwrap_or("—");
     let button = small_button(&gettext("Roll back"));
     button.set_tooltip_text(Some(&fill("Make {} current again", &[version])));
@@ -69,7 +88,7 @@ fn kept_row(ctx: &Ctx, v: &KeptVersion) -> gtk::Box {
         || gettext("File missing"),
         |size| fill("Kept · {}", &[&widgets::human_size(size)]),
     );
-    row(version, &note, &button.upcast(), "kept")
+    (row(version, &note, button.upcast_ref(), "kept"), button)
 }
 
 fn row(version: &str, note: &str, trailing: &gtk::Widget, class: &str) -> gtk::Box {
