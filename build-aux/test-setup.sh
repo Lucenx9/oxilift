@@ -295,6 +295,21 @@ if "$setup" --prefix "$prefix" 2>"$work/stderr"; then fail "reported a broken bi
 grep -q 'Oxilift 0.8.1 could not start' "$work/stderr" || fail "broken binary: $(cat "$work/stderr")"
 cp "$work/binary" "$binary"
 
+echo "an active binary reporting the wrong version is repaired"
+ln "$root/current/libexec/oxilift/setup.sh" "$work/working-update-helper"
+printf '#!/bin/sh\ncase $1 in\n--version) echo "Oxilift 9.9.9" ;;\n--desktop-entry-for) printf "[Desktop Entry]\\nExec=%%s %%%%F\\n" "$2" ;;\nesac\n' >"$binary"
+"$setup" --prefix "$prefix" 2>"$work/stderr"
+[ "$("$prefix/bin/oxilift" --version)" = "Oxilift 0.8.1" ] || fail "kept a binary reporting the wrong version"
+[ "$(stat -c '%d:%i' "$root/current/libexec/oxilift/setup.sh")" = "$(stat -c '%d:%i' "$work/working-update-helper")" ] ||
+    fail "replaced a valid update helper"
+
+echo "a wrong-version binary is repaired with an incomplete release"
+printf '#!/bin/sh\ncase $1 in\n--version) echo "Oxilift 9.9.9" ;;\n--desktop-entry-for) printf "[Desktop Entry]\\nExec=%%s %%%%F\\n" "$2" ;;\nesac\n' >"$binary"
+rm "$root/current/libexec/oxilift/dwarfsck"
+"$setup" --prefix "$prefix" 2>"$work/stderr"
+[ "$("$prefix/bin/oxilift" --version)" = "Oxilift 0.8.1" ] || fail "kept a wrong-version binary during repair"
+[ -x "$root/current/libexec/oxilift/dwarfsck" ] || fail "did not restore dwarfsck during repair"
+
 echo "foreign installation is left alone"
 other=$work/other
 mkdir -p "$other/bin"
