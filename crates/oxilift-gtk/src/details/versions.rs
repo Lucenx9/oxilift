@@ -58,17 +58,18 @@ fn kept_row(ctx: &Ctx, v: &KeptVersion) -> gtk::Box {
     let version = v.version.as_deref().unwrap_or("—");
     let button = small_button(&gettext("Roll back"));
     button.set_tooltip_text(Some(&fill("Make {} current again", &[version])));
+    let size = ctx.entry.kept_sizes.get(&v.path).copied();
+    button.set_sensitive(size.is_some());
     let (c, sha, name) = (ctx.clone(), v.sha256.clone(), version.to_owned());
     button.connect_clicked(move |b| {
         b.set_sensitive(false);
         rollback(&c, sha.clone(), name.clone(), b.clone());
     });
-    row(
-        version,
-        &fill("Kept · {}", &[&widgets::human_size(v.size)]),
-        &button.upcast(),
-        "kept",
-    )
+    let note = size.map_or_else(
+        || gettext("File missing"),
+        |size| fill("Kept · {}", &[&widgets::human_size(size)]),
+    );
+    row(version, &note, &button.upcast(), "kept")
 }
 
 fn row(version: &str, note: &str, trailing: &gtk::Widget, class: &str) -> gtk::Box {
