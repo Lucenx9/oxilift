@@ -1,11 +1,11 @@
 //! The identity, version, status and actions shared by the Library views.
 
-use gtk::prelude::*;
+use gtk::{glib, prelude::*};
 
 use super::{Action, Emit};
 use crate::backend::{Entry, Status};
 use crate::i18n::{fill, gettext};
-use crate::widgets::{ellipsized, hbox, label, vbox, wrapped};
+use crate::widgets::{ellipsized, hbox, label, text_scale, vbox, wrapped};
 
 pub(super) const LAUNCH: &str = "library-launch";
 pub(super) const DETAILS: &str = "library-details";
@@ -37,6 +37,26 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
 }
 
 pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
+    let status_label = |text: &str, classes: &[&str], lines| {
+        if compact {
+            let label = wrapped(text, classes);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            // Reserve another line for very large text while keeping smaller rows short.
+            label
+                .settings()
+                .bind_property("gtk-font-name", &label, "lines")
+                .transform_to(move |binding, _: Option<glib::GString>| {
+                    let settings = binding.source()?.downcast::<gtk::Settings>().ok()?;
+                    Some(lines + i32::from(text_scale(&settings) >= 2.0))
+                })
+                .sync_create()
+                .build();
+            label.set_tooltip_text(Some(text));
+            label
+        } else {
+            label(text, classes)
+        }
+    };
     let status = vbox(0);
     status.set_valign(gtk::Align::Center);
     let menu = hbox(5);
@@ -51,25 +71,15 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
         Status::NotIntegrated => gettext("Outside app menu"),
         Status::Unmanaged => gettext("Ready to import"),
     };
-    let caption = label(&description, &["ox-label", "ox-muted"]);
-    if compact {
-        caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        caption.set_tooltip_text(Some(&description));
-    }
-    menu.append(&caption);
+    let description = status_label(&description, &["ox-label", "ox-muted"], 1);
+    menu.append(&description);
     status.append(&menu);
     if entry.missing {
-        let classes = &["ox-label", "ox-library-missing"];
-        let text = gettext("File missing");
-        let missing = if compact {
-            let missing = wrapped(&text, classes);
-            // GtkColumnView can measure the label at its minimum width.
-            missing.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            missing.set_lines(2);
-            missing
-        } else {
-            label(&text, classes)
-        };
+        let missing = status_label(
+            &gettext("File missing"),
+            &["ox-label", "ox-library-missing"],
+            2,
+        );
         missing.set_tooltip_text(Some(&fill(
             "Not found at {}",
             &[&crate::paths_display(&entry.path)],
