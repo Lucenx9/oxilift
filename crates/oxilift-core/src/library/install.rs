@@ -202,9 +202,17 @@ impl Library {
             let short = old.sha256.get(..12).unwrap_or(&old.sha256);
             let name = format!("{short}-{}", file_name(&old.path));
             let dest = free_name(&self.paths.versions_dir(&old.id), &old.path, &name);
-            fsutil::move_file(&old.path, &dest)
-                .map_err(LibraryError::io("keeping previous version"))?;
-            dest
+            match fsutil::move_file(&old.path, &dest) {
+                Ok(()) => dest,
+                Err(error)
+                    if error.raw_os_error()
+                        == Some(rustix::io::Errno::NAMETOOLONG.raw_os_error()) =>
+                {
+                    // Retain the original path so rollback can reuse the full filename.
+                    old.path.clone()
+                }
+                Err(error) => return Err(LibraryError::io("keeping previous version")(error)),
+            }
         };
         Ok(Some(KeptVersion {
             version: old.version.clone(),
@@ -593,12 +601,23 @@ fn free_name(dir: &Path, src: &Path, name: &str) -> PathBuf {
     if candidate.symlink_metadata().is_err() || same_entry(&candidate, src) {
         return candidate;
     }
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) => (s.to_owned(), format!(".{e}")),
-        None => (name.to_owned(), String::new()),
-    };
+    let stem_len = name
+        .rsplit_once('.')
+        .map_or(name.len(), |(stem, _)| stem.len());
+    let (stem, ext) = name.split_at(stem_len);
+    let max = rustix::fs::statvfs(dir)
+        .ok()
+        .and_then(|fs| usize::try_from(fs.f_namemax).ok())
+        .filter(|&max| max > 0)
+        .unwrap_or(255);
     (2..)
-        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .map(|n| {
+            let suffix = format!(" ({n})");
+            let available = max.saturating_sub(suffix.len());
+            let ext = &ext[..ext.floor_char_boundary(available)];
+            let end = stem.floor_char_boundary(available - ext.len());
+            dir.join(format!("{}{suffix}{ext}", &stem[..end]))
+        })
         .find(|p| p.symlink_metadata().is_err())
         .unwrap_or(candidate)
 }
