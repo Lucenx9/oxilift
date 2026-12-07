@@ -1,6 +1,8 @@
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
+use gio_unix::{prelude::AppInfoExt, DesktopAppInfo};
+
 #[test]
 fn desktop_sessions_cannot_open_the_same_library_for_writing() {
     const WORKER: &str = "OXILIFT_TEST_LIBRARY_WRITER_LOCK";
@@ -91,6 +93,12 @@ fn desktop_names_survive_install_rename_and_reset() {
     assert_eq!(renamed.main("Name"), Some("Settings"));
     assert_eq!(renamed.main("Name[it]"), None);
     assert_eq!(renamed.main("Name[de]"), None);
+
+    let custom = r"Settings\nTools";
+    lib.update_settings(&info.app_id, |s| s.menu_name = Some(custom.into()))
+        .unwrap();
+    let renamed = DesktopAppInfo::from_filename(&desktop).unwrap();
+    assert_eq!(renamed.name(), custom);
 
     lib.update_settings(&info.app_id, |s| s.menu_name = None)
         .unwrap();
