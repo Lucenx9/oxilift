@@ -14,9 +14,7 @@ pub(super) struct States {
     pub stack: gtk::Stack,
     pub column_view: gtk::ColumnView,
     pub grid: gtk::GridView,
-    pub compact_columns: Vec<gtk::ColumnViewColumn>,
-    pub version_column: gtk::ColumnViewColumn,
-    action_columns: [gtk::ColumnViewColumn; 2],
+    pub columns: LibraryColumns,
     pub empty_body: gtk::Label,
     pub adopt_button: gtk::Button,
     pub loading_label: gtk::Label,
@@ -24,13 +22,19 @@ pub(super) struct States {
     pub no_results: NoResults,
 }
 
+pub(super) struct LibraryColumns {
+    pub secondary: [gtk::ColumnViewColumn; 2],
+    pub version: gtk::ColumnViewColumn,
+    status: gtk::ColumnViewColumn,
+    actions: [gtk::ColumnViewColumn; 2],
+}
+
 pub(super) fn states(
     selection: &gtk::SingleSelection,
     emit: &Emit,
     weak: Weak<LibraryPage>,
 ) -> States {
-    let (column_view, compact_columns, version_column, action_columns) =
-        build_column_view(selection, emit.clone());
+    let (column_view, columns) = build_column_view(selection, emit.clone());
     let grid = build_grid(selection, emit.clone());
     let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak.clone());
     let (loading, loading_label) = build_loading();
@@ -52,9 +56,7 @@ pub(super) fn states(
         stack,
         column_view,
         grid,
-        compact_columns,
-        version_column,
-        action_columns,
+        columns,
         empty_body,
         adopt_button,
         loading_label,
@@ -64,6 +66,10 @@ pub(super) fn states(
 }
 
 impl States {
+    pub fn add_inline_status_setter(&self, breakpoint: &adw::Breakpoint) {
+        breakpoint.add_setter(&self.columns.status, "visible", Some(&false.to_value()));
+    }
+
     pub fn focus_item(&self, position: u32, previous: &gtk::Widget) -> bool {
         let flags = gtk::ListScrollFlags::FOCUS;
         let name = previous.widget_name();
@@ -82,7 +88,7 @@ impl States {
         }
         self.column_view.scroll_to(
             position,
-            action.map(|i| &self.action_columns[i]),
+            action.map(|i| &self.columns.actions[i]),
             flags,
             None,
         );
@@ -225,12 +231,7 @@ fn column(title: &str, bind: impl Fn(&Entry) -> gtk::Widget + 'static) -> gtk::C
 fn build_column_view(
     selection: &gtk::SingleSelection,
     emit: Emit,
-) -> (
-    gtk::ColumnView,
-    Vec<gtk::ColumnViewColumn>,
-    gtk::ColumnViewColumn,
-    [gtk::ColumnViewColumn; 2],
-) {
+) -> (gtk::ColumnView, LibraryColumns) {
     let view = gtk::ColumnView::new(Some(selection.clone()));
     view.add_css_class("ox-library");
     view.set_show_row_separators(false);
@@ -240,14 +241,15 @@ fn build_column_view(
     let version = column(&gettext("Version"), |entry| {
         rows::version(entry, false).upcast()
     });
+    let status = column(&gettext("Status"), |entry| rows::status(entry, false));
     let version_column = version.clone();
+    let status_column = status.clone();
     let name = column(&gettext("Name"), move |entry| {
-        app_identity_cell(entry, &version_column)
+        app_identity_cell(entry, &version_column, &status_column)
     });
     let source = column(&gettext("Source and size"), |entry| {
         label(&source_and_size(entry), &["ox-muted", "ox-label"]).upcast()
     });
-    let status = column(&gettext("Status"), rows::status);
     let last = column(&gettext("Last used"), |e| {
         let text = if e.running {
             gettext("Running")
@@ -277,7 +279,15 @@ fn build_column_view(
             emit(Action::Launch(e));
         }
     });
-    (view, vec![source, last], version, [launch, inspect])
+    (
+        view,
+        LibraryColumns {
+            secondary: [source, last],
+            version,
+            status,
+            actions: [launch, inspect],
+        },
+    )
 }
 
 fn source_and_size(entry: &Entry) -> String {
@@ -296,9 +306,21 @@ fn app_name(entry: &Entry) -> gtk::Label {
     name
 }
 
-fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> gtk::Widget {
-    let row = hbox(10);
-    row.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 28));
+fn app_identity_cell(
+    entry: &Entry,
+    version_column: &gtk::ColumnViewColumn,
+    status_column: &gtk::ColumnViewColumn,
+) -> gtk::Widget {
+    let row = gtk::Grid::new();
+    row.add_css_class("ox-library-identity");
+    row.set_column_spacing(10);
+    row.attach(
+        &widgets::app_tile(&entry.name, entry.icon.as_deref(), 28),
+        0,
+        0,
+        1,
+        1,
+    );
     let text = vbox(0);
     text.set_valign(gtk::Align::Center);
     text.set_hexpand(true);
@@ -317,7 +339,15 @@ fn app_identity_cell(entry: &Entry, version_column: &gtk::ColumnViewColumn) -> g
         .sync_create()
         .build();
     text.append(&version);
-    row.append(&text);
+    let status = rows::status(entry, true);
+    status.set_margin_top(3);
+    status_column
+        .bind_property("visible", &status, "visible")
+        .invert_boolean()
+        .sync_create()
+        .build();
+    text.append(&status);
+    row.attach(&text, 1, 0, 1, 1);
     row.upcast()
 }
 
@@ -398,7 +428,7 @@ fn grid_card(entry: &Entry, emit: Emit) -> gtk::Widget {
     let footer = vbox(4);
     footer.set_vexpand(true);
     footer.set_valign(gtk::Align::End);
-    footer.append(&rows::status(entry));
+    footer.append(&rows::status(entry, false));
 
     let actions = hbox(4);
     actions.append(&rows::launch(entry, &emit));
@@ -592,7 +622,41 @@ mod tests {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         store.append(&glib::BoxedAnyObject::new(entry.clone()));
         let selection = gtk::SingleSelection::new(Some(store.clone()));
-        let (view, ..) = build_column_view(&selection, Rc::new(|_| {}));
+        assert_scaled_columns_fit(&selection);
+
+        settings.set_gtk_xft_dpi(96 * 1024);
+        assert_wide_columns_share_space(&selection);
+        store.append(&glib::BoxedAnyObject::new(Entry {
+            name: "AppImage with an exceptionally long name "
+                .repeat(4)
+                .trim_end()
+                .into(),
+            path: "/apps/LongName.AppImage".into(),
+            status: Status::NotIntegrated,
+            missing: true,
+            ..entry
+        }));
+        assert_wide_columns_share_space(&selection);
+        settings.set_gtk_font_name(Some("Sans 18"));
+        assert_library_fits_at_the_compact_breakpoint(&settings);
+        settings.set_gtk_font_name(Some("Sans 24"));
+        assert_smallest_rows_fit(
+            &selection,
+            &[
+                "Example",
+                "1.1.1",
+                "Ready to import",
+                "File missing",
+                "Launch",
+                "Import",
+            ],
+        );
+        settings.set_gtk_font_name(Some("Sans 32"));
+        assert_smallest_rows_fit(&selection, &["1.1.1", "File missing", "Launch", "Import"]);
+    }
+
+    fn assert_scaled_columns_fit(selection: &gtk::SingleSelection) {
+        let (view, ..) = build_column_view(selection, Rc::new(|_| {}));
         let scroll = scrolled(&view);
         let window = gtk::Window::builder()
             .default_width(1100)
@@ -617,20 +681,6 @@ mod tests {
             assert_label_fits(&view, &text);
         }
         window.close();
-
-        settings.set_gtk_xft_dpi(96 * 1024);
-        assert_wide_columns_share_space(&selection);
-        store.append(&glib::BoxedAnyObject::new(Entry {
-            name: "AppImage with an exceptionally long name "
-                .repeat(4)
-                .trim_end()
-                .into(),
-            path: "/apps/LongName.AppImage".into(),
-            ..entry
-        }));
-        assert_wide_columns_share_space(&selection);
-        settings.set_gtk_font_name(Some("Sans 18"));
-        assert_library_fits_at_the_compact_breakpoint(&settings);
     }
 
     fn assert_wide_columns_share_space(selection: &gtk::SingleSelection) {
@@ -680,7 +730,7 @@ mod tests {
             kept_sizes: Default::default(),
         }));
         let selection = gtk::SingleSelection::new(Some(store));
-        let (view, compact_columns, ..) = build_column_view(&selection, Rc::new(|_| {}));
+        let (view, columns) = build_column_view(&selection, Rc::new(|_| {}));
         let scroll = scrolled(&view);
         scroll.set_hexpand(true);
         let sidebar = hbox(0);
@@ -696,7 +746,7 @@ mod tests {
             .build();
         window.add_css_class("oxilift");
         let breakpoint = super::super::secondary_columns_breakpoint(settings);
-        for column in &compact_columns {
+        for column in &columns.secondary {
             breakpoint.add_setter(column, "visible", Some(&false.to_value()));
         }
         window.add_breakpoint(breakpoint);
@@ -704,7 +754,7 @@ mod tests {
         present_and_wait_for_layout(window.upcast_ref());
         assert_fits_horizontally(&scroll);
         assert_label_fits(&view, &fill("Available {}", &["2026.02.0"]));
-        for column in &compact_columns {
+        for column in &columns.secondary {
             assert!(
                 !column.is_visible(),
                 "Expected the compact Library layout at {} px",
@@ -722,6 +772,40 @@ mod tests {
             adjustment.upper(),
             adjustment.page_size(),
         );
+    }
+
+    fn assert_smallest_rows_fit(selection: &gtk::SingleSelection, full_labels: &[&str]) {
+        let (view, columns) = build_column_view(selection, Rc::new(|_| {}));
+        for column in columns
+            .secondary
+            .iter()
+            .chain([&columns.version, &columns.status])
+        {
+            column.set_visible(false);
+        }
+        let scroll = scrolled(&view);
+        let window = gtk::Window::builder()
+            .default_width(640 - 52)
+            .default_height(760)
+            .child(&scroll)
+            .build();
+        window.add_css_class("oxilift");
+        present_and_wait_for_layout(&window);
+        assert_fits_horizontally(&scroll);
+        for text in full_labels {
+            assert_label_fits(&view, &gettext(text));
+        }
+        let status = find_label(view.upcast_ref(), &gettext("Outside app menu"))
+            .expect("Expected the inline status for the missing AppImage");
+        let warning = find_label(view.upcast_ref(), &gettext("File missing"))
+            .expect("Expected a visible missing-file warning");
+        assert_eq!(
+            status.tooltip_text().as_deref(),
+            Some(gettext("Outside app menu").as_str())
+        );
+        assert!(warning.tooltip_text().is_some());
+        assert!(find_label(view.upcast_ref(), &gettext("Status")).is_none());
+        window.close();
     }
 
     fn present_and_wait_for_layout(window: &gtk::Window) {
