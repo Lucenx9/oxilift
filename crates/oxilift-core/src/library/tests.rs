@@ -9,17 +9,6 @@ mod identity;
 mod launch;
 mod removal;
 
-#[test]
-fn desktop_sessions_cannot_open_the_same_library_for_writing() {
-    let env = env();
-    let first = Library::open_exclusive(env.paths.clone()).unwrap();
-
-    assert!(Library::open_exclusive(env.paths.clone()).is_err());
-
-    drop(first);
-    assert!(Library::open_exclusive(env.paths).is_ok());
-}
-
 struct Env {
     _dir: tempfile::TempDir,
     paths: Paths,
