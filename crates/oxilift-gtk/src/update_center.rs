@@ -140,6 +140,7 @@ impl State {
                 pending.job = None;
             }
         }
+        self.discard_inactive_updates_for_missing_images();
     }
 
     fn reconcile<'a>(&mut self, apps: impl Iterator<Item = &'a AppRecord>) {
@@ -174,13 +175,27 @@ impl State {
     }
 
     fn reconcile_missing_images(&mut self, missing_images: HashSet<String>) {
-        if self.missing_images == missing_images {
-            return;
+        if self.missing_images != missing_images {
+            self.missing_images = missing_images;
+            self.checked = 0;
         }
-        self.missing_images = missing_images;
-        self.checked = 0;
-        self.pending
-            .retain(|id, pending| in_flight(pending) || !self.missing_images.contains(id));
+        self.discard_inactive_updates_for_missing_images();
+    }
+
+    fn set_job_state(&mut self, app_id: String, state: JobState) {
+        let pending = self.pending.entry(app_id).or_default();
+        if state == JobState::Queued {
+            pending.verified = None; // a new download
+        }
+        pending.job = Some(state);
+        self.discard_inactive_updates_for_missing_images();
+    }
+
+    fn discard_inactive_updates_for_missing_images(&mut self) {
+        if !self.missing_images.is_empty() {
+            self.pending
+                .retain(|id, pending| in_flight(pending) || !self.missing_images.contains(id));
+        }
     }
 
     /// New versions by app id, for the library's update chips; "new
@@ -678,14 +693,7 @@ impl UpdateCenter {
             JobState::Failed(failure) => Some((app_id.clone(), failure.reason)),
             _ => None,
         };
-        {
-            let mut s = self.state.borrow_mut();
-            let p = s.pending.entry(app_id).or_default();
-            if state == JobState::Queued {
-                p.verified = None; // a new download
-            }
-            p.job = Some(state);
-        }
+        self.state.borrow_mut().set_job_state(app_id, state);
         self.notify(Change::List);
         if let Some((id, reason)) = failed {
             self.report_failure(id, reason);
@@ -886,6 +894,29 @@ mod tests {
 
         state.reconcile_missing_images(HashSet::new());
         assert_eq!(state.record(result(), 3, &HashSet::new()), [app.id]);
+    }
+
+    #[test]
+    fn a_job_that_stops_while_its_image_is_missing_cannot_offer_an_update() {
+        let app = example_app();
+        let missing = HashSet::from([app.id.clone()]);
+        for terminal in [
+            JobState::Cancelled,
+            JobState::Failed(UpdateFailure {
+                reason: FailureReason::NoChecksum,
+                detail: String::new(),
+            }),
+        ] {
+            let mut state = State::default();
+            state.pending.entry(app.id.clone()).or_default().available = Some(example_update());
+            state.set_job_state(app.id.clone(), JobState::Paused);
+            state.reconcile_missing_images(missing.clone());
+            assert_eq!(state.pending[&app.id].job, Some(JobState::Paused));
+
+            state.set_job_state(app.id.clone(), terminal);
+            assert!(state.pending.is_empty());
+            assert!(state.actionable().next().is_none());
+        }
     }
 
     #[test]
