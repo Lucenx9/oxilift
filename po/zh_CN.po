@@ -1,0 +1,2174 @@
+# Simplified Chinese translation for Oxilift.
+msgid ""
+msgstr ""
+"Project-Id-Version: oxilift\n"
+"Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
+"POT-Creation-Date: 2026-12-07 01:56+0000\n"
+"PO-Revision-Date: 2026-12-07 13:05+0800\n"
+"Last-Translator: Oxilift contributors\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: crates/oxilift-gtk/src/app.rs:120
+msgid "Oxilift can’t start"
+msgstr "无法启动 Oxilift"
+
+#: crates/oxilift-gtk/src/app.rs:123
+#: crates/oxilift-gtk/src/import_page/mod.rs:646
+msgid "Close"
+msgstr "关闭"
+
+#: crates/oxilift-gtk/src/cards.rs:104
+#: crates/oxilift-gtk/src/details/hero.rs:136
+msgid "Copy path"
+msgstr "复制路径"
+
+#: crates/oxilift-gtk/src/cards.rs:105
+#: crates/oxilift-gtk/src/details/hero.rs:163
+msgid "Path copied"
+msgstr "路径已复制"
+
+#: crates/oxilift-gtk/src/cards.rs:109
+msgid "Copy SHA-256"
+msgstr "复制 SHA-256"
+
+#: crates/oxilift-gtk/src/cards.rs:110
+msgid "SHA-256 copied"
+msgstr "SHA-256 已复制"
+
+#: crates/oxilift-gtk/src/cards.rs:158
+msgid "Open {} links"
+msgstr "打开 {} 链接"
+
+#: crates/oxilift-gtk/src/cards.rs:163
+#: crates/oxilift-gtk/src/i18n/catalogs.rs:101
+msgid "{n} file type"
+msgid_plural "{n} file types"
+msgstr[0] "{n} 种文件类型"
+
+#: crates/oxilift-gtk/src/cards.rs:160
+msgid "Open {} links and {}"
+msgstr "打开 {} 链接和 {}"
+
+#: crates/oxilift-gtk/src/cards.rs:166
+msgid "Opens no file types or links"
+msgstr "不打开任何文件类型或链接"
+
+#: crates/oxilift-gtk/src/cards.rs:167
+msgid "Open {n} file type"
+msgid_plural "Open {n} file types"
+msgstr[0] "打开 {n} 种文件类型"
+
+#: crates/oxilift-gtk/src/details/files.rs:16
+#: crates/oxilift-gtk/src/details/hero.rs:133
+msgid "Show in file manager"
+msgstr "在文件管理器中显示"
+
+#: crates/oxilift-gtk/src/details/files.rs:21
+msgid "File"
+msgstr "文件"
+
+#: crates/oxilift-gtk/src/details/files.rs:36
+msgid "Looking…"
+msgstr "正在查找…"
+
+#: crates/oxilift-gtk/src/details/files.rs:40
+msgid "Location"
+msgstr "位置"
+
+#: crates/oxilift-gtk/src/details/files.rs:45
+#: crates/oxilift-gtk/src/import_page/review.rs:314
+msgid "App ID"
+msgstr "应用 ID"
+
+#: crates/oxilift-gtk/src/details/files.rs:46
+msgid "Data"
+msgstr "数据"
+
+#: crates/oxilift-gtk/src/details/files.rs:63
+msgid "None found"
+msgstr "未找到"
+
+#: crates/oxilift-gtk/src/details/files.rs:68
+msgid "{} · {}"
+msgstr "{} · {}"
+
+#: crates/oxilift-gtk/src/details/files.rs:92
+msgid "Installed files"
+msgstr "已安装的文件"
+
+#: crates/oxilift-gtk/src/details/files.rs:99
+msgid "Everything Oxilift wrote for {}. Removing the app deletes these."
+msgstr "Oxilift 为 {} 写入的所有内容。移除应用时会删除这些文件。"
+
+#: crates/oxilift-gtk/src/details/files.rs:137
+msgid "AppImage"
+msgstr "AppImage"
+
+#: crates/oxilift-gtk/src/details/files.rs:144
+msgid "Kept version"
+msgstr "保留的版本"
+
+#: crates/oxilift-gtk/src/details/files.rs:146
+msgid "Menu entry"
+msgstr "菜单项"
+
+#: crates/oxilift-gtk/src/details/files.rs:148
+#: crates/oxilift-gtk/src/details/overview.rs:46
+msgid "Icon"
+msgstr "图标"
+
+#: crates/oxilift-gtk/src/details/files.rs:150
+msgid "PATH link"
+msgstr "PATH 链接"
+
+#: crates/oxilift-gtk/src/details/files.rs:152
+msgid "Oxilift data"
+msgstr "Oxilift 数据"
+
+#: crates/oxilift-gtk/src/details/hero.rs:36
+msgid "Update to {}"
+msgstr "更新至 {}"
+
+#: crates/oxilift-gtk/src/details/hero.rs:86
+#: crates/oxilift-gtk/src/details/versions.rs:69
+#: crates/oxilift-gtk/src/library_page/rows.rs:59
+#: crates/oxilift-gtk/src/update_center/check_message.rs:78
+msgid "File missing"
+msgstr "文件缺失"
+
+#: crates/oxilift-gtk/src/details/hero.rs:88
+#: crates/oxilift-gtk/src/library_page/rows.rs:63
+msgid "Not found at {}"
+msgstr "在 {} 未找到"
+
+#: crates/oxilift-gtk/src/details/hero.rs:105
+#: crates/oxilift-gtk/src/library_page/chrome.rs:228
+#: crates/oxilift-gtk/src/library_page/rows.rs:49
+msgid "In app menu"
+msgstr "在应用菜单中"
+
+#: crates/oxilift-gtk/src/details/hero.rs:107
+#: crates/oxilift-gtk/src/library_page/rows.rs:51
+msgid "Outside app menu"
+msgstr "不在应用菜单中"
+
+#: crates/oxilift-gtk/src/details/hero.rs:115
+#: crates/oxilift-gtk/src/import_page/mod.rs:606
+#: crates/oxilift-gtk/src/library_page/rows.rs:72
+#: crates/oxilift-gtk/src/library_page/rows.rs:75
+#: crates/oxilift-gtk/src/library_page/views.rs:592
+msgid "Launch"
+msgstr "启动"
+
+#: crates/oxilift-gtk/src/details/hero.rs:123
+#: crates/oxilift-gtk/src/library_page/rows.rs:72
+msgid "Launch {}"
+msgstr "启动 {}"
+
+#: crates/oxilift-gtk/src/details/hero.rs:138
+#: crates/oxilift-gtk/src/details/overview.rs:313
+msgid "Remove…"
+msgstr "移除…"
+
+#: crates/oxilift-gtk/src/details/hero.rs:145
+#: crates/oxilift-gtk/src/details/hero.rs:146
+msgid "More actions"
+msgstr "更多操作"
+
+#: crates/oxilift-gtk/src/details/launch.rs:52
+msgid "A {} quote isn’t closed."
+msgstr "引号 {} 未闭合。"
+
+#: crates/oxilift-gtk/src/details/launch.rs:56
+msgid "The line ends with a backslash; add the character it escapes."
+msgstr "该行以反斜杠结尾；请补充其转义的字符。"
+
+#: crates/oxilift-gtk/src/details/launch.rs:84
+msgid "“{}” is not KEY=value"
+msgstr "“{}”不符合 KEY=value 格式"
+
+#: crates/oxilift-gtk/src/details/launch.rs:89
+msgid "“{}” is not a valid variable name"
+msgstr "“{}”不是有效的变量名"
+
+#: crates/oxilift-gtk/src/details/launch_tab.rs:17
+#: crates/oxilift-gtk/src/details/mod.rs:361
+msgid "Launch options"
+msgstr "启动选项"
+
+#: crates/oxilift-gtk/src/details/launch_tab.rs:28
+msgid "Arguments"
+msgstr "参数"
+
+#: crates/oxilift-gtk/src/details/launch_tab.rs:30
+msgid "Added after the program. Quotes group words; nothing else is expanded."
+msgstr "附加在程序命令之后。引号可用于组合词项，不会展开其他内容。"
+
+#: crates/oxilift-gtk/src/details/launch_tab.rs:38
+#: crates/oxilift-gtk/src/details/launch_tab.rs:51
+msgid "Environment"
+msgstr "环境变量"
+
+#: crates/oxilift-gtk/src/details/launch_tab.rs:53
+msgid "One <tt>KEY=value</tt> per line."
+msgstr "每行一个 <tt>KEY=value</tt>。"
+
+#: crates/oxilift-gtk/src/details/launch_tab.rs:64
+msgid "Revert"
+msgstr "还原"
+
+#: crates/oxilift-gtk/src/details/launch_tab.rs:65
+#: crates/oxilift-gtk/src/details/source_dialog.rs:60
+msgid "Save"
+msgstr "保存"
+
+#: crates/oxilift-gtk/src/details/launch_tab.rs:201
+msgid "Launch options saved"
+msgstr "启动选项已保存"
+
+#: crates/oxilift-gtk/src/details/mod.rs:343
+msgid "Versions {}"
+msgstr "版本 {}"
+
+#: crates/oxilift-gtk/src/details/mod.rs:356
+msgid "Sections"
+msgstr "分区"
+
+#: crates/oxilift-gtk/src/details/mod.rs:359
+msgid "Overview"
+msgstr "概览"
+
+#: crates/oxilift-gtk/src/details/mod.rs:360
+msgid "Versions"
+msgstr "版本"
+
+#: crates/oxilift-gtk/src/details/mod.rs:362
+msgid "Files & data"
+msgstr "文件与数据"
+
+#: crates/oxilift-gtk/src/details/mod.rs:423
+#: crates/oxilift-gtk/src/window.rs:484
+msgid "Back to Library"
+msgstr "返回应用库"
+
+#: crates/oxilift-gtk/src/details/mod.rs:475
+msgid "Couldn’t open the file manager: {}"
+msgstr "无法打开文件管理器：{}"
+
+#: crates/oxilift-gtk/src/details/overview.rs:18
+#: crates/oxilift-gtk/src/import_page/options.rs:133
+#: crates/oxilift-gtk/src/settings_page/sections.rs:183
+msgid "Desktop integration"
+msgstr "桌面集成"
+
+#: crates/oxilift-gtk/src/details/overview.rs:19
+msgid "Managed by Oxilift"
+msgstr "由 Oxilift 管理"
+
+#: crates/oxilift-gtk/src/details/overview.rs:26
+#: crates/oxilift-gtk/src/details/overview.rs:30
+msgid "App menu entry"
+msgstr "应用菜单项"
+
+#: crates/oxilift-gtk/src/details/overview.rs:38
+#: crates/oxilift-gtk/src/import_page/options.rs:68
+msgid "Install icon"
+msgstr "安装图标"
+
+#: crates/oxilift-gtk/src/details/overview.rs:48
+msgid "Icon · none in this AppImage"
+msgstr "图标 · 此 AppImage 中无图标"
+
+#: crates/oxilift-gtk/src/details/overview.rs:67
+#: crates/oxilift-gtk/src/import_page/options.rs:77
+msgid "Add to PATH as <tt>{}</tt>"
+msgstr "以 <tt>{}</tt> 添加到 PATH"
+
+#: crates/oxilift-gtk/src/details/overview.rs:70
+msgid "Add to PATH"
+msgstr "添加到 PATH"
+
+#: crates/oxilift-gtk/src/details/overview.rs:122
+msgid "Edit"
+msgstr "编辑"
+
+#: crates/oxilift-gtk/src/details/overview.rs:132
+msgid "Launch arguments & environment"
+msgstr "启动参数与环境变量"
+
+#: crates/oxilift-gtk/src/details/overview.rs:140
+msgid "Runs with no extra arguments or environment."
+msgstr "不使用额外参数或环境变量运行。"
+
+#: crates/oxilift-gtk/src/details/overview.rs:166
+#: crates/oxilift-gtk/src/details/source_dialog.rs:35
+msgid "Update source"
+msgstr "更新源"
+
+#: crates/oxilift-gtk/src/details/overview.rs:170
+msgid "Verification"
+msgstr "校验"
+
+#: crates/oxilift-gtk/src/details/overview.rs:175
+msgid ""
+"This app updates itself. Oxilift leaves it alone and won’t check for updates."
+msgstr "此应用会自行更新。Oxilift 不会干预，也不会检查其更新。"
+
+#: crates/oxilift-gtk/src/details/overview.rs:178
+msgid "This AppImage has no update information. Set a source to get updates."
+msgstr "此 AppImage 不含更新信息。请设置更新源以获取更新。"
+
+#: crates/oxilift-gtk/src/details/overview.rs:191
+#: crates/oxilift-gtk/src/updates_page/rows.rs:458
+msgid "Set source…"
+msgstr "设置更新源…"
+
+#: crates/oxilift-gtk/src/details/overview.rs:193
+#: crates/oxilift-gtk/src/updates_page/rows.rs:401
+msgid "Change source…"
+msgstr "更改更新源…"
+
+#: crates/oxilift-gtk/src/details/overview.rs:215
+msgid "Delta"
+msgstr "增量"
+
+#: crates/oxilift-gtk/src/details/overview.rs:216
+msgid "zsync (downloads only changes)"
+msgstr "zsync（仅下载更改部分）"
+
+#: crates/oxilift-gtk/src/details/overview.rs:228
+#: crates/oxilift-gtk/src/details/overview.rs:231
+#: crates/oxilift-gtk/src/details/overview.rs:232
+#: crates/oxilift-gtk/src/details/overview.rs:246
+msgid "Provider"
+msgstr "提供方"
+
+#: crates/oxilift-gtk/src/details/overview.rs:229
+msgid "URL"
+msgstr "URL"
+
+#: crates/oxilift-gtk/src/details/overview.rs:231
+msgid "In-app updater"
+msgstr "应用内置更新器"
+
+#: crates/oxilift-gtk/src/details/overview.rs:232
+msgctxt "provider"
+msgid "Unknown"
+msgstr "未知"
+
+#: crates/oxilift-gtk/src/details/overview.rs:241
+msgid "Stable"
+msgstr "稳定版"
+
+#: crates/oxilift-gtk/src/details/overview.rs:242
+msgid "Pre-release"
+msgstr "预发布版"
+
+#: crates/oxilift-gtk/src/details/overview.rs:247
+msgid "Channel"
+msgstr "发布渠道"
+
+#: crates/oxilift-gtk/src/details/overview.rs:248
+msgid "Asset"
+msgstr "发布文件"
+
+#: crates/oxilift-gtk/src/details/overview.rs:264
+msgid "SHA-256 required"
+msgstr "必须校验 SHA-256"
+
+#: crates/oxilift-gtk/src/details/overview.rs:270
+msgid "SHA-256 when published"
+msgstr "提供时校验 SHA-256"
+
+#: crates/oxilift-gtk/src/details/overview.rs:277
+msgid "Signed (not verified)"
+msgstr "已签名（未验证）"
+
+#: crates/oxilift-gtk/src/details/overview.rs:283
+msgid "No signature"
+msgstr "无签名"
+
+#: crates/oxilift-gtk/src/details/overview.rs:303
+msgid "Remove {}"
+msgstr "移除 {}"
+
+#: crates/oxilift-gtk/src/details/overview.rs:307
+msgid ""
+"Moves the current AppImage to Trash. You choose which other files to delete."
+msgstr "将当前 AppImage 移至回收站。你可以选择要删除的其他文件。"
+
+#: crates/oxilift-gtk/src/details/parts.rs:31
+msgid "{}: {}"
+msgstr "{}：{}"
+
+#: crates/oxilift-gtk/src/details/parts.rs:59
+msgid "Couldn’t save the change"
+msgstr "无法保存更改"
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:52
+msgid "Update string"
+msgstr "更新字符串"
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:59
+#: crates/oxilift-gtk/src/import_page/mod.rs:372
+#: crates/oxilift-gtk/src/import_page/review.rs:92
+#: crates/oxilift-gtk/src/import_page/review.rs:454
+#: crates/oxilift-gtk/src/remove_dialog.rs:51
+#: crates/oxilift-gtk/src/remove_dialog.rs:99
+#: crates/oxilift-gtk/src/updates_page/history.rs:105
+#: crates/oxilift-gtk/src/updates_page/rows.rs:271
+#: crates/oxilift-gtk/src/updates_page/rows.rs:292
+msgid "Cancel"
+msgstr "取消"
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:134
+#: crates/oxilift-gtk/src/window.rs:713
+msgid "Couldn’t set the source: {}"
+msgstr "无法设置更新源：{}"
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:159
+msgid ""
+"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
+"latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the "
+"AppImage."
+msgstr ""
+"粘贴 AppImage 更新字符串，例如 gh-releases-zsync|owner|repo|latest|App-*"
+"x86_64.AppImage.zsync。留空则使用 AppImage 内嵌的更新信息。"
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:160
+msgid ""
+"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
+"latest|App-*x86_64.AppImage.zsync. Leave it empty to remove this source."
+msgstr ""
+"粘贴 AppImage 更新字符串，例如 gh-releases-zsync|owner|repo|latest|App-*"
+"x86_64.AppImage.zsync。留空则移除此更新源。"
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:161
+msgid ""
+"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
+"latest|App-*x86_64.AppImage.zsync."
+msgstr ""
+"粘贴 AppImage 更新字符串，例如 gh-releases-zsync|owner|repo|latest|App-*"
+"x86_64.AppImage.zsync。"
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:181
+msgid ""
+"Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or "
+"zsync|https://…"
+msgstr ""
+"不是 Oxilift 支持的更新源格式，例如 github|owner|repo|*.AppImage 或 "
+"zsync|https://…"
+
+#: crates/oxilift-gtk/src/details/versions.rs:16
+msgid "Versions & rollback"
+msgstr "版本与回滚"
+
+#: crates/oxilift-gtk/src/details/versions.rs:18
+msgid "Keeps {n} previous"
+msgid_plural "Keeps {n} previous"
+msgstr[0] "保留 {n} 个旧版本"
+
+#: crates/oxilift-gtk/src/details/versions.rs:25
+#: crates/oxilift-gtk/src/import_page/mod.rs:30
+#: crates/oxilift-gtk/src/import_page/review.rs:148
+#: crates/oxilift-gtk/src/updates_page/rows.rs:303
+msgid "Install"
+msgstr "安装"
+
+#: crates/oxilift-gtk/src/details/versions.rs:31
+msgctxt "version"
+msgid "Available"
+msgstr "可用"
+
+#: crates/oxilift-gtk/src/details/versions.rs:37
+msgid "Current · installed {}"
+msgstr "当前版本 · 安装于 {}"
+
+#: crates/oxilift-gtk/src/details/versions.rs:39
+msgid "In use"
+msgstr "使用中"
+
+#: crates/oxilift-gtk/src/details/versions.rs:59
+msgid "Roll back"
+msgstr "回滚"
+
+#: crates/oxilift-gtk/src/details/versions.rs:60
+msgid "Make {} current again"
+msgstr "将 {} 重新设为当前版本"
+
+#: crates/oxilift-gtk/src/details/versions.rs:70
+msgid "Kept · {}"
+msgstr "已保留 · {}"
+
+#: crates/oxilift-gtk/src/details/versions.rs:97
+msgid "{} is back on {}"
+msgstr "{} 已回滚至 {}"
+
+#: crates/oxilift-gtk/src/details/versions.rs:102
+msgid "Couldn’t roll back"
+msgstr "无法回滚"
+
+#: crates/oxilift-gtk/src/details/versions.rs:110
+msgid "the newest one"
+msgid_plural "the newest {n}"
+msgstr[0] "最新的 {n} 个版本"
+
+#: crates/oxilift-gtk/src/details/versions.rs:112
+msgid ""
+"When {} updates, the version it replaces is kept so you can roll back. "
+"Oxilift keeps {} and deletes older ones; change this in Settings → Storage. "
+"Rolling back keeps the current version too."
+msgstr ""
+"当 {} 更新时，被替换的版本会被保留以便回滚。Oxilift 会保留{}并删除更早的版"
+"本；可在“设置 → 存储”中更改此项。回滚时也会保留当前版本。"
+
+#: crates/oxilift-gtk/src/i18n/catalogs.rs:70
+msgid "Auto"
+msgstr "自动"
+
+#. TRANSLATORS: The name of your language in that language, e.g. Italiano.
+#: crates/oxilift-gtk/src/i18n/catalogs.rs:73
+msgctxt "language name"
+msgid "English"
+msgstr "简体中文"
+
+#: crates/oxilift-gtk/src/i18n/catalogs.rs:98
+#: crates/oxilift-gtk/src/settings_page/sections.rs:383
+msgid "Language"
+msgstr "语言"
+
+#: crates/oxilift-gtk/src/import_page/checks.rs:43
+msgid "Valid Type 2 AppImage"
+msgstr "有效的 Type 2 AppImage"
+
+#: crates/oxilift-gtk/src/import_page/checks.rs:46
+msgid "Type 1 AppImage, an old format. It needs FUSE 2 to run."
+msgstr "Type 1 AppImage（旧格式），需要 FUSE 2 才能运行。"
+
+#: crates/oxilift-gtk/src/import_page/checks.rs:53
+msgid "Has an embedded signature. Oxilift doesn’t verify it."
+msgstr "包含内嵌签名。Oxilift 不会验证该签名。"
+
+#: crates/oxilift-gtk/src/import_page/checks.rs:56
+msgid "No embedded GPG signature"
+msgstr "无内嵌 GPG 签名"
+
+#: crates/oxilift-gtk/src/import_page/checks.rs:66
+msgid "This file is for {}. Choose the {} build for this computer."
+msgstr "此文件适用于 {}。请为此计算机选择 {} 版本。"
+
+#: crates/oxilift-gtk/src/import_page/checks.rs:78
+msgid "Needs {}; this system has {}. It may not start."
+msgstr "需要 {}，当前系统为 {}。应用可能无法启动。"
+
+#: crates/oxilift-gtk/src/import_page/checks.rs:87
+msgid "Matches this system: {}"
+msgstr "与此系统匹配：{}"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:27
+msgid "Choose file"
+msgstr "选择文件"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:28
+msgid "Inspect"
+msgstr "检查"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:29
+msgid "Review & integrate"
+msgstr "核对与集成"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:116
+#: crates/oxilift-gtk/src/import_page/mod.rs:389
+#: crates/oxilift-gtk/src/library_page/rows.rs:90
+#: crates/oxilift-gtk/src/library_page/views.rs:593
+#: crates/oxilift-gtk/src/shortcuts.rs:31 crates/oxilift-gtk/src/sidebar.rs:53
+#: crates/oxilift-gtk/src/window.rs:482
+msgid "Import"
+msgstr "导入"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:199
+msgid "Drop one or more .AppImage files here to review them."
+msgstr "将一个或多个 .AppImage 文件拖放到此处进行核对。"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:201
+msgid "Drop .AppImage files here to install them automatically."
+msgstr "将 .AppImage 文件拖放到此处以自动安装。"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:203
+msgid "Drop .AppImage files here to run them once."
+msgstr "将 .AppImage 文件拖放到此处以临时运行一次。"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:250
+#: crates/oxilift-gtk/src/import_page/mod.rs:571
+msgid "{} is installed"
+msgstr "{} 已安装"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:366
+msgid "Reading {}…"
+msgstr "正在读取 {}…"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:367
+msgid "Checking the format, architecture and contents. Nothing is run."
+msgstr "正在检查格式、架构和内容。不会运行任何程序。"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:372
+msgid "Skip file"
+msgstr "跳过文件"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:376
+msgid "Installing {}…"
+msgstr "正在安装 {}…"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:377
+msgid "Placing the file and adding it to your desktop."
+msgstr "正在将文件放到安装位置并与桌面环境集成。"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:387
+msgid "Review AppImage"
+msgstr "核对 AppImage"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:395
+msgid "File {} of {}"
+msgstr "第 {} 个文件，共 {} 个"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:546
+msgid "it changed since you reviewed it. Review it again."
+msgstr "自你核对以来文件已发生变化，请重新核对。"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:551
+msgid "Couldn’t install {}: {}"
+msgstr "无法安装 {}：{}"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:585
+msgid "Next file"
+msgstr "下一个文件"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:585
+msgid "Import another"
+msgstr "导入其他文件"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:603
+msgid "Show details"
+msgstr "显示详情"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:619
+msgid "Couldn’t read {}"
+msgstr "无法读取 {}"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:633
+#: crates/oxilift-gtk/src/import_page/review.rs:131
+msgid "Choose another file…"
+msgstr "选择其他文件…"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:646
+msgid "Skip to next file"
+msgstr "跳至下一个文件"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:687
+msgid "Add AppImages"
+msgstr "添加 AppImage"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:690
+#: crates/oxilift-gtk/src/library_page/views.rs:432
+msgid "Choose file…"
+msgstr "选择文件…"
+
+#: crates/oxilift-gtk/src/import_page/mod.rs:697
+msgid "Choosing a file opens it for review without running it."
+msgstr "选择文件后将仅打开核对，不会运行它。"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:64
+msgid "Use the app’s default name"
+msgstr "使用应用默认名称"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:70
+msgid "Install icon · none in this AppImage"
+msgstr "安装图标 · 此 AppImage 中无图标"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:95
+msgid "Register desktop entry (hidden from app menu)"
+msgstr "注册桌面项（在应用菜单中隐藏）"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:96
+msgid "Desktop entry name"
+msgstr "桌面项名称"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:99
+msgid "Add to app menu"
+msgstr "添加到应用菜单"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:99
+msgid "Name in app menu"
+msgstr "应用菜单中的名称"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:112
+msgid "File associations require a desktop entry."
+msgstr "文件关联需要桌面项。"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:158
+msgid "Desktop entry"
+msgstr "桌面项"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:160
+msgid "App menu"
+msgstr "应用菜单"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:163
+msgid "App icon"
+msgstr "应用图标"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:164
+msgid "File associations"
+msgstr "文件关联"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:165
+msgid "Terminal command"
+msgstr "终端命令"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:172
+msgid "No integration options selected"
+msgstr "未选择任何集成选项"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:236
+msgid "Open storage settings"
+msgstr "打开存储设置"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:244
+msgid "Destination"
+msgstr "目标位置"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:254
+msgid "Source folder"
+msgstr "源文件夹"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:257
+msgid "App folder"
+msgstr "应用文件夹"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:262
+msgid "Already in the apps folder; it stays where it is."
+msgstr "已在应用文件夹中，将保留在原位置。"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:266
+msgid "Move original"
+msgstr "移动原文件"
+
+#: crates/oxilift-gtk/src/import_page/options.rs:268
+msgid "Copy and keep original"
+msgstr "复制并保留原文件"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:89
+msgid "Keep both applications?"
+msgstr "同时保留两个应用？"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:90
+msgid ""
+"{} uses the same identifier as the installed app {}. You can install it "
+"separately or replace the installed app."
+msgstr ""
+"{} 与已安装的应用 {} 使用相同的标识符。你可以单独安装，也可以替换已安装的应"
+"用。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:93
+msgid "Replace installed app"
+msgstr "替换已安装的应用"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:94
+msgid "Keep both"
+msgstr "同时保留"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:146
+msgid "Reinstall"
+msgstr "重新安装"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:147
+msgid "Install update"
+msgstr "安装更新"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:177
+msgid "Installation blocked"
+msgstr "安装已阻止"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:179
+msgid "Already installed"
+msgstr "已安装"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:263
+msgid "Version {} · {}"
+msgstr "版本 {} · {}"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:269
+msgid "Change file…"
+msgstr "更改文件…"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:286
+msgid "File details and checks"
+msgstr "文件详情与检查"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:287
+msgid "App ID, updates, SHA-256"
+msgstr "应用 ID、更新、SHA-256"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:309
+#: crates/oxilift-gtk/src/library_page/views.rs:240
+#: crates/oxilift-gtk/src/library_page/views.rs:626
+msgid "Version"
+msgstr "版本"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:312
+#: crates/oxilift-gtk/src/library_page/mod.rs:69
+msgid "Size"
+msgstr "大小"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:313
+msgid "Architecture"
+msgstr "架构"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:315
+msgid "Categories"
+msgstr "分类"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:317
+msgid "Update info"
+msgstr "更新信息"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:319
+msgid "No update info embedded"
+msgstr "未内嵌更新信息"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:323
+msgid "SHA-256"
+msgstr "SHA-256"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:329
+msgid "Compare the SHA-256 above with the one the publisher lists."
+msgstr "将上方的 SHA-256 与发布者提供的值进行比对。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:334
+msgid "Updates itself. Oxilift won’t check it for updates."
+msgstr "自行更新。Oxilift 不会检查其更新。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:340
+msgid ""
+"AppImages aren’t sandboxed: this one can read your home folder and use the "
+"network."
+msgstr "AppImage 不受沙盒隔离：此应用可以读取你的主文件夹并使用网络。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:400
+msgid "{} {} is already installed."
+msgstr "{} {} 已安装。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:402
+msgid "This is the same file, so there is nothing to install."
+msgstr "这是同一个文件，无需安装。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:404
+msgid "This will reinstall the recorded version."
+msgstr "这将重新安装已记录的版本。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:406
+msgid ""
+"This will replace it. The current version stays available for rollback if "
+"its file is unchanged."
+msgstr "这将替换该应用。只要当前版本的文件未被修改，仍可用于回滚。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:409
+msgid ""
+"This will install as an update. {} stays available for rollback if its file "
+"is unchanged."
+msgstr "这将作为更新安装。只要 {} 的文件未被修改，仍可用于回滚。"
+
+#: crates/oxilift-gtk/src/import_page/review.rs:438
+msgid " · {} free"
+msgstr " · 剩余 {}"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:23
+#: crates/oxilift-gtk/src/shortcuts.rs:24 crates/oxilift-gtk/src/sidebar.rs:51
+#: crates/oxilift-gtk/src/window.rs:484
+msgid "Library"
+msgstr "应用库"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:29
+msgid "Add AppImage"
+msgstr "添加 AppImage"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:30
+msgid "Add AppImage (Ctrl+O)"
+msgstr "添加 AppImage (Ctrl+O)"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:37
+#: crates/oxilift-gtk/src/shortcuts.rs:14
+msgid "Check for updates"
+msgstr "检查更新"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:38
+#: crates/oxilift-gtk/src/updates_page/mod.rs:446
+msgid "Check for updates (Ctrl+U)"
+msgstr "检查更新 (Ctrl+U)"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:62
+#: crates/oxilift-gtk/src/library_page/chrome.rs:64
+#: crates/oxilift-gtk/src/shortcuts.rs:12
+msgid "Search apps"
+msgstr "搜索应用"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:163
+msgid "{n} file found in watched folders"
+msgid_plural "{n} files found in watched folders"
+msgstr[0] "在监视的文件夹中找到 {n} 个文件"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:182
+msgid "List view"
+msgstr "列表视图"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:183
+msgid "Grid view"
+msgstr "网格视图"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:186
+msgid "View"
+msgstr "视图"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:224
+msgid "Filter"
+msgstr "筛选"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:227
+msgid "All"
+msgstr "全部"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:229
+msgid "With updates"
+msgstr "有可用更新"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:230
+#: crates/oxilift-gtk/src/library_page/rows.rs:52
+#: crates/oxilift-gtk/src/library_page/views.rs:590
+msgid "Ready to import"
+msgstr "待导入"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:257
+msgid "Sort"
+msgstr "排序"
+
+#: crates/oxilift-gtk/src/library_page/chrome.rs:266
+msgid "Sort: {}"
+msgstr "排序：{}"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:49
+msgid "No AppImages in this folder."
+msgstr "此文件夹中没有 AppImage。"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:50
+msgid "No matching AppImages in the app menu."
+msgstr "应用菜单中没有匹配的 AppImage。"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:51
+msgid "No known updates for these AppImages."
+msgstr "这些 AppImage 暂无已知更新。"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:52
+msgid "No matching AppImages to import."
+msgstr "没有匹配的待导入 AppImage。"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:67
+msgid "Recently used"
+msgstr "最近使用"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:68
+#: crates/oxilift-gtk/src/library_page/views.rs:244
+msgid "Name"
+msgstr "名称"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:73
+msgid "Recently installed"
+msgstr "最近安装"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:360
+msgid "Reading {} of {}"
+msgstr "正在读取第 {} 个，共 {} 个"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:379
+msgid "Adopt {n} from Downloads"
+msgid_plural "Adopt {n} from Downloads"
+msgstr[0] "从“下载”文件夹导入 {n} 个"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:385
+msgid ""
+"Drop an .AppImage anywhere in this window, or choose one. We found {n} in "
+"Downloads you can adopt."
+msgid_plural ""
+"Drop an .AppImage anywhere in this window, or choose one. We found {n} in "
+"Downloads you can adopt."
+msgstr[0] ""
+"将 .AppImage 拖放到此窗口任意位置，或选择一个文件。在“下载”文件夹中找到了 "
+"{n} 个可导入的文件。"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:390
+msgid "Drop an .AppImage anywhere in this window, or choose one."
+msgstr "将 .AppImage 拖放到此窗口任意位置，或选择一个文件。"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:491
+#: crates/oxilift-gtk/src/updates_page/mod.rs:413
+msgid "{n} app"
+msgid_plural "{n} apps"
+msgstr[0] "{n} 个应用"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:595
+msgid "{n} AppImage"
+msgid_plural "{n} AppImages"
+msgstr[0] "{n} 个 AppImage"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:598
+msgid "{} of {} AppImages"
+msgstr "{} / {} 个 AppImage"
+
+#: crates/oxilift-gtk/src/library_page/mod.rs:605
+msgid "{} in {}"
+msgstr "{}（位于 {}）"
+
+#: crates/oxilift-gtk/src/library_page/rows.rs:28
+#: crates/oxilift-gtk/src/library_page/views.rs:684
+msgid "Available {}"
+msgstr "可用版本 {}"
+
+#: crates/oxilift-gtk/src/library_page/rows.rs:85
+msgid "Details"
+msgstr "详情"
+
+#: crates/oxilift-gtk/src/library_page/rows.rs:85
+msgid "Details for {}"
+msgstr "{} 的详情"
+
+#: crates/oxilift-gtk/src/library_page/rows.rs:90
+msgid "Import {}"
+msgstr "导入 {}"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:136
+msgid "Clear search"
+msgstr "清除搜索"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:143
+msgid "Show all statuses"
+msgstr "显示所有状态"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:149
+msgid "Show all locations"
+msgstr "显示所有位置"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:187
+msgid "No results for “{}” with the current filters."
+msgstr "在当前筛选条件下未找到“{}”的结果。"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:189
+msgid "No apps match “{}”."
+msgstr "没有与“{}”匹配的应用。"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:238
+#: crates/oxilift-gtk/src/library_page/views.rs:377
+#: crates/oxilift-gtk/src/window.rs:592
+msgid "AppImages"
+msgstr "AppImage"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:247
+#: crates/oxilift-gtk/src/library_page/views.rs:588
+msgid "Source and size"
+msgstr "来源与大小"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:250
+msgid "Status"
+msgstr "状态"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:251
+msgid "Last used"
+msgstr "上次使用"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:253
+#: crates/oxilift-gtk/src/library_page/views.rs:591
+msgid "Running"
+msgstr "正在运行"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:263
+msgid "Actions"
+msgstr "操作"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:420
+msgid "No AppImages yet"
+msgstr "暂无 AppImage"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:449
+msgid "No root needed. Everything stays in your home folder."
+msgstr "无需 root 权限。所有内容均保存在你的主文件夹中。"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:510
+msgid "The library couldn’t be read"
+msgstr "无法读取应用库"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:518
+msgid "Nothing was changed on disk."
+msgstr "磁盘上未作任何更改。"
+
+#: crates/oxilift-gtk/src/library_page/views.rs:521
+#: crates/oxilift-gtk/src/updates_page/rows.rs:337
+msgid "Retry"
+msgstr "重试"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:36
+msgid ""
+"Trash is unavailable for {} ({}). You can cancel and enable Trash on this "
+"volume, or permanently delete the AppImage and continue the selected "
+"cleanup. Permanent deletion cannot be undone."
+msgstr ""
+"{} 无法使用回收站（{}）。你可以取消并在此卷上启用回收站，或永久删除该 "
+"AppImage 并继续执行所选清理。永久删除无法撤销。"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:43
+msgid "{} deleted permanently"
+msgstr "已永久删除 {}"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:50
+msgid "Delete {} permanently?"
+msgstr "要永久删除 {} 吗？"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:52
+msgid "Delete permanently"
+msgstr "永久删除"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:61
+msgid "{} moved to Trash"
+msgstr "已将 {} 移至回收站"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:63
+msgid "{} removed from the library"
+msgstr "已将 {} 从应用库移除"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:69
+msgid "{} · {} freed by cleanup"
+msgstr "{} · 清理释放了 {}"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:77
+msgid "Move to Trash"
+msgstr "移至回收站"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:79
+msgid "Remove from library"
+msgstr "从应用库移除"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:112
+msgid "Estimated space freed · {}"
+msgstr "预计释放的空间 · {}"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:90
+msgid "Remove {}?"
+msgstr "要移除 {} 吗？"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:125
+msgid "Files you made with {} elsewhere are never touched."
+msgstr "你在其他位置用 {} 创建的文件绝不会被触动。"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:169
+msgid "Move AppImage to Trash"
+msgstr "将 AppImage 移至回收站"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:172
+msgid "Remove desktop integration"
+msgstr "移除桌面集成"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:177
+msgid "Delete previous version ({n})"
+msgid_plural "Delete previous versions ({n})"
+msgstr[0] "删除旧版本（{n}）"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:184
+msgid "Delete app data, settings and cache"
+msgstr "删除应用数据、设置和缓存"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:221
+msgid "File paths"
+msgstr "文件路径"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:225
+msgid "File paths for {}"
+msgstr "{} 的文件路径"
+
+#: crates/oxilift-gtk/src/remove_dialog.rs:240
+msgid "Included"
+msgstr "已包含"
+
+#: crates/oxilift-gtk/src/settings_page/controls.rs:109
+msgid "Fewer"
+msgstr "减少"
+
+#: crates/oxilift-gtk/src/settings_page/controls.rs:112
+msgid "More"
+msgstr "增加"
+
+#: crates/oxilift-gtk/src/settings_page/controls.rs:196
+#: crates/oxilift-gtk/src/settings_page/sections.rs:399
+msgid "Theme"
+msgstr "主题"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs:146
+msgid "Back"
+msgstr "返回"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs:154
+#: crates/oxilift-gtk/src/settings_page/mod.rs:507
+msgid "Settings sections"
+msgstr "设置分区"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs:158
+#: crates/oxilift-gtk/src/settings_page/mod.rs:556
+#: crates/oxilift-gtk/src/shortcuts.rs:15 crates/oxilift-gtk/src/sidebar.rs:359
+#: crates/oxilift-gtk/src/sidebar/footer.rs:37
+msgid "Settings"
+msgstr "设置"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs:163
+msgid "All categories"
+msgstr "全部分类"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs:235
+msgid "For rollback · uses {} now"
+msgstr "用于回滚 · 当前占用 {}"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs:385
+msgid "No settings match “{}”"
+msgstr "没有与“{}”匹配的设置"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs:567
+#: crates/oxilift-gtk/src/settings_page/mod.rs:569
+msgid "Search settings"
+msgstr "搜索设置"
+
+#: crates/oxilift-gtk/src/settings_page/mod.rs:580
+msgid "Search results"
+msgstr "搜索结果"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:53
+#: crates/oxilift-gtk/src/sidebar/footer.rs:17
+msgid "Storage"
+msgstr "存储"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:61
+msgid "Previous versions to keep"
+msgstr "保留的旧版本数量"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:62
+msgid "For rollback"
+msgstr "用于回滚"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:71
+msgid "Remove an app’s data when uninstalling"
+msgstr "卸载时移除应用数据"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:72
+msgid "Pre-ticks its data folders in the Remove dialog"
+msgstr "在移除对话框中默认勾选其数据文件夹"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:78
+msgid "Default folder"
+msgstr "默认文件夹"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:79
+msgid "Change…"
+msgstr "更改…"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:90
+msgid "Folder for new apps"
+msgstr "新应用的文件夹"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:116
+#: crates/oxilift-gtk/src/sidebar.rs:52 crates/oxilift-gtk/src/sidebar.rs:189
+#: crates/oxilift-gtk/src/updates_page/mod.rs:478
+msgid "Updates"
+msgstr "更新"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:121
+#: crates/oxilift-gtk/src/widgets.rs:262
+msgid "Never"
+msgstr "从不"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:122
+msgid "Hourly"
+msgstr "每小时"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:123
+msgid "Daily"
+msgstr "每天"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:124
+msgid "Weekly"
+msgstr "每周"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:129
+msgid "Check automatically"
+msgstr "自动检查"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:134
+msgid "Only notify"
+msgstr "仅通知"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:137
+msgid "Download, ask to install"
+msgstr "下载后询问是否安装"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:139
+msgid "Install automatically"
+msgstr "自动安装"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:144
+msgid "When updates are found"
+msgstr "发现更新时"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:145
+msgid "Running apps update after they quit"
+msgstr "正在运行的应用将在退出后更新"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:151
+msgid "Delta updates (zsync)"
+msgstr "增量更新（zsync）"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:152
+msgid "Only download changed blocks"
+msgstr "仅下载发生变化的数据块"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:158
+msgid "Skip on metered connections"
+msgstr "在按流量计费的连接上跳过"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:174
+msgid "Update Oxilift automatically"
+msgstr "自动更新 Oxilift"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:175
+msgid "Uses the check interval above. Updates take effect on the next launch."
+msgstr "使用上方的检查间隔。更新将在下次启动时生效。"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:189
+msgid "Ask every time"
+msgstr "每次询问"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:192
+msgid "Integrate automatically"
+msgstr "自动集成"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:194
+msgid "Run once, don’t install"
+msgstr "仅运行一次，不安装"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:199
+msgid "New AppImages"
+msgstr "新的 AppImage"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:200
+msgid "When one is opened or dropped"
+msgstr "打开或拖放文件时"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:204
+msgid "Open .AppImage files with Oxilift"
+msgstr "使用 Oxilift 打开 .AppImage 文件"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:280
+msgid "Watch folders"
+msgstr "监视文件夹"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:290
+msgid "Add…"
+msgstr "添加…"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:294
+msgid "Watch a folder"
+msgstr "监视文件夹"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:328
+msgid "None"
+msgstr "无"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:342
+msgid "Stop watching {}"
+msgstr "停止监视 {}"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:367
+msgid "Appearance"
+msgstr "外观"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:384
+msgid "Auto follows the system language"
+msgstr "“自动”会跟随系统语言"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:392
+#: crates/oxilift-gtk/src/settings_page/sections.rs:405
+msgid "System"
+msgstr "跟随系统"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:393
+msgid "Light"
+msgstr "浅色"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:394
+msgid "Dark"
+msgstr "深色"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:404
+msgid "Copper"
+msgstr "铜色"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:410
+msgid "Accent"
+msgstr "强调色"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:415
+msgid "Comfortable"
+msgstr "舒适"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:416
+msgid "Compact"
+msgstr "紧凑"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:421
+msgid "Density"
+msgstr "界面密度"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:429
+msgid "Notifications"
+msgstr "通知"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:440
+msgid "Updates available"
+msgstr "有可用更新"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:449
+msgid "Update installed"
+msgstr "更新已安装"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:451
+msgid "Always on"
+msgstr "始终开启"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:452
+msgid "Errors and failed checksums"
+msgstr "错误与校验失败"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:460
+msgid "Advanced & diagnostics"
+msgstr "高级与诊断"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:464
+msgid "Open"
+msgstr "打开"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:465
+msgid "Config file"
+msgstr "配置文件"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:484
+msgid "Couldn’t open the config file: {}"
+msgstr "无法打开配置文件：{}"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:498
+msgid "Errors"
+msgstr "错误"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:499
+msgid "Warnings"
+msgstr "警告"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:500
+msgid "Info"
+msgstr "信息"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:501
+msgid "Debug"
+msgstr "调试"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:502
+msgid "Trace"
+msgstr "追踪"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:514
+msgid "Log level"
+msgstr "日志级别"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:521
+msgid "Legal"
+msgstr "法律信息"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:522
+#: crates/oxilift-gtk/src/settings_page/sections.rs:531
+msgid "Oxilift license"
+msgstr "Oxilift 许可证"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:523
+msgid "GNU GPL version 3 or later"
+msgstr "GNU GPL 第 3 版或更高版本"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:524
+msgid "View license"
+msgstr "查看许可证"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:35
+msgid ""
+"Oxilift isn’t installed with a desktop entry, so the system can’t open "
+"AppImages with it"
+msgstr "Oxilift 未安装桌面项，因此系统无法用它打开 AppImage 文件"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:152
+msgid "Another app is set to open AppImage files in this desktop’s settings"
+msgstr "此桌面环境的设置中已将其他应用设为默认打开 AppImage 文件"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:173
+msgid "A system setting still opens AppImage files with Oxilift"
+msgstr "仍有系统设置将 AppImage 文件关联到 Oxilift 打开"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:259
+msgid "glibc unknown"
+msgstr "glibc 版本未知"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:263
+msgid "portal available"
+msgstr "桌面门户可用"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:265
+msgid "no desktop portal"
+msgstr "无桌面门户"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:292
+msgid "no FUSE"
+msgstr "无 FUSE"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:324
+msgid "FUSE unknown"
+msgstr "FUSE 状态未知"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:360
+msgid "System check"
+msgstr "系统检查"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:361
+msgid "Export report…"
+msgstr "导出报告…"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:363
+#: crates/oxilift-gtk/src/updates_page/mod.rs:252
+#: crates/oxilift-gtk/src/updates_page/mod.rs:461
+msgid "Checking…"
+msgstr "正在检查…"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:377
+msgid "Export report"
+msgstr "导出报告"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:454
+msgid "Report saved"
+msgstr "报告已保存"
+
+#: crates/oxilift-gtk/src/settings_page/system.rs:455
+#: crates/oxilift-gtk/src/settings_page/system.rs:456
+msgid "Couldn’t save the report: {}"
+msgstr "无法保存报告：{}"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:10
+msgid "General"
+msgstr "常规"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:13
+msgid "Import an AppImage"
+msgstr "导入 AppImage"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:16
+msgid "Go back"
+msgstr "返回"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:17
+msgid "Reload the library"
+msgstr "重新加载应用库"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:18
+msgid "Keyboard shortcuts"
+msgstr "快捷键"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:19
+msgid "Close the window"
+msgstr "关闭窗口"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:20
+msgid "Quit"
+msgstr "退出"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:26
+msgid "Launch the selected app"
+msgstr "启动所选应用"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:27
+msgid "Remove the selected app"
+msgstr "移除所选应用"
+
+#: crates/oxilift-gtk/src/shortcuts.rs:32
+msgid "Cancel the file under review"
+msgstr "取消当前核对的文件"
+
+#: crates/oxilift-gtk/src/sidebar.rs:74
+#: crates/oxilift-gtk/src/sidebar/locations.rs:18
+msgid "Locations"
+msgstr "位置"
+
+#: crates/oxilift-gtk/src/sidebar.rs:77
+msgid "Update sources"
+msgstr "更新源"
+
+#: crates/oxilift-gtk/src/sidebar.rs:180
+#: crates/oxilift-gtk/src/updates_page/mod.rs:604
+msgid "{n} update to handle"
+msgid_plural "{n} updates to handle"
+msgstr[0] "{n} 个待处理的更新"
+
+#: crates/oxilift-gtk/src/sidebar.rs:187
+msgid "Updates, {n} to handle"
+msgid_plural "Updates, {n} to handle"
+msgstr[0] "更新，{n} 个待处理"
+
+#: crates/oxilift-gtk/src/sidebar.rs:210
+msgid "In-app update"
+msgstr "应用内更新"
+
+#: crates/oxilift-gtk/src/sidebar.rs:211
+msgid "Unknown source"
+msgstr "未知来源"
+
+#: crates/oxilift-gtk/src/sidebar.rs:237
+msgid "No apps in the library"
+msgstr "应用库中暂无应用"
+
+#: crates/oxilift-gtk/src/sidebar.rs:252
+msgid "{} in current versions, {} kept for rollback"
+msgstr "当前版本占 {}，保留的回滚版本占 {}"
+
+#: crates/oxilift-gtk/src/sidebar.rs:406
+msgid "Main"
+msgstr "主要"
+
+#: crates/oxilift-gtk/src/sidebar.rs:450
+msgid "Download queue"
+msgstr "下载队列"
+
+#: crates/oxilift-gtk/src/sidebar.rs:454
+msgid "Active"
+msgstr "进行中"
+
+#: crates/oxilift-gtk/src/sidebar.rs:485
+msgid "{} of {}"
+msgstr "{} / {}"
+
+#: crates/oxilift-gtk/src/sidebar.rs:498
+#: crates/oxilift-gtk/src/updates_page/rows.rs:85
+msgid "{}/s"
+msgstr "{}/s"
+
+#: crates/oxilift-gtk/src/sidebar.rs:505
+msgid "done"
+msgstr "已完成"
+
+#: crates/oxilift-gtk/src/sidebar.rs:506
+msgid "current step"
+msgstr "当前步骤"
+
+#: crates/oxilift-gtk/src/sidebar.rs:507
+msgid "not started"
+msgstr "未开始"
+
+#: crates/oxilift-gtk/src/sidebar.rs:527
+msgid "Import steps"
+msgstr "导入步骤"
+
+#: crates/oxilift-gtk/src/sidebar/footer.rs:57
+#: crates/oxilift-gtk/src/sidebar/release_notes.rs:38
+msgid "Restart to update"
+msgstr "重启以完成更新"
+
+#: crates/oxilift-gtk/src/sidebar/footer.rs:92
+msgid "AppImage storage on the apps volume"
+msgstr "应用所在卷上的 AppImage 存储空间"
+
+#: crates/oxilift-gtk/src/sidebar/locations.rs:87
+msgid "Show apps in {}"
+msgstr "显示 {} 中的应用"
+
+#: crates/oxilift-gtk/src/sidebar/release_notes.rs:60
+msgid "Oxilift {} is ready"
+msgstr "Oxilift {} 已就绪"
+
+#: crates/oxilift-gtk/src/update_center.rs:230
+msgid "new version"
+msgstr "新版本"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:76
+msgid "This app updates itself."
+msgstr "此应用会自行更新。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:77
+msgid "No supported update source."
+msgstr "没有受支持的更新源。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:80
+msgid "The latest release has no file matching {}."
+msgstr "最新版本中没有与 {} 匹配的文件。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:84
+msgid "{} didn’t answer in time. Try checking again."
+msgstr "{} 响应超时。请重试检查。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:87
+msgid "Cancelled."
+msgstr "已取消。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:103
+msgid "GitHub’s hourly request limit was reached. Try again later."
+msgstr "已达到 GitHub 每小时请求上限。请稍后再试。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:106
+msgid ""
+"{} doesn’t have the update file. The app’s update source may be out of date."
+msgstr "{} 中没有该更新文件。应用的更新源可能已过时。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:109
+msgid "{} had a server error. Try again later."
+msgstr "{} 发生服务器错误。请稍后再试。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:110
+msgid "{} answered {}."
+msgstr "{} 返回了 {}。"
+
+#: crates/oxilift-gtk/src/update_center/check_message.rs:111
+msgid "Couldn’t reach {}. Try checking again."
+msgstr "无法连接到 {}。请重试检查。"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:24
+msgid "History"
+msgstr "历史记录"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:30
+msgid "No activity recorded."
+msgstr "暂无活动记录。"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:37
+msgid "Clear history…"
+msgstr "清除历史记录…"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:95
+msgid "Clear history?"
+msgstr "要清除历史记录吗？"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:97
+msgid ""
+"This permanently deletes history. Installed apps and active updates stay."
+msgstr "这将永久清除历史记录。已安装的应用和正在进行的更新将保留。"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:106
+msgid "Clear history"
+msgstr "清除历史记录"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:118
+msgid "Updated"
+msgstr "已更新"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:120
+msgid "Cancelled"
+msgstr "已取消"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:122
+#: crates/oxilift-gtk/src/updates_page/rows.rs:314
+msgid "Failed"
+msgstr "失败"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:137
+msgid " · delta {}"
+msgstr " · 增量 {}"
+
+#: crates/oxilift-gtk/src/updates_page/history.rs:160
+#: crates/oxilift-gtk/src/updates_page/rows.rs:346
+msgid "Not verified"
+msgstr "未校验"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:75
+msgid "Not checked automatically"
+msgstr "不自动检查更新的应用"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:113
+msgid "Update activity"
+msgstr "更新活动"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:231
+msgid "History cleared"
+msgstr "历史记录已清除"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:235
+msgid "Couldn’t clear update history ({})"
+msgstr "无法清除更新历史记录（{}）"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:256
+#: crates/oxilift-gtk/src/window.rs:849
+msgid "Not checked yet"
+msgstr "尚未检查"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:385
+msgid "Couldn’t check {n} app"
+msgid_plural "Couldn’t check {n} apps"
+msgstr[0] "无法检查 {n} 个应用"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:438
+#: crates/oxilift-gtk/src/updates_page/mod.rs:463
+msgid "Check now"
+msgstr "立即检查"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:560
+#: crates/oxilift-gtk/src/window.rs:846
+msgid "Checking for updates…"
+msgstr "正在检查更新…"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:562
+msgid "No update check yet"
+msgstr "尚未检查更新"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:564
+msgid "Update check incomplete"
+msgstr "更新检查未完成"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:566
+msgid "Checked apps are up to date"
+msgstr "已检查的应用均为最新版本"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:568
+msgid "No updates found"
+msgstr "未发现更新"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:599
+#: crates/oxilift-gtk/src/window.rs:800
+msgid "{n} update available"
+msgid_plural "{n} updates available"
+msgstr[0] "有 {n} 个可用更新"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:600
+msgid "Update {n} app"
+msgid_plural "Update {n} apps"
+msgstr[0] "更新 {n} 个应用"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:605
+msgid "Continue {n} update"
+msgid_plural "Continue {n} updates"
+msgstr[0] "继续 {n} 个更新"
+
+#: crates/oxilift-gtk/src/updates_page/mod.rs:615
+msgid "{} estimated download"
+msgstr "预计下载 {}"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:51
+msgid "{} · {} saved by delta"
+msgstr "{} · 增量更新节省了 {}"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:93
+msgid "{} s left"
+msgstr "剩余 {} 秒"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:94
+msgid "{} min left"
+msgstr "剩余 {} 分钟"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:205
+msgid "Download progress for {}"
+msgstr "{} 的下载进度"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:243
+msgid "View log"
+msgstr "查看日志"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:265
+msgid "Update"
+msgstr "更新"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:268
+msgid "Queued"
+msgstr "已排队"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:276
+msgid "Downloading"
+msgstr "正在下载"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:279
+msgid "Pause"
+msgstr "暂停"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:284
+msgid "Paused"
+msgstr "已暂停"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:287
+msgid "Resume"
+msgstr "继续"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:299
+msgid "Verifying"
+msgstr "正在校验"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:306
+msgid "Waiting for app to quit"
+msgstr "等待应用退出"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:309
+msgid "Installed"
+msgstr "已安装"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:311
+msgid "Checking again…"
+msgstr "正在重新检查…"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:335
+msgid "Check again"
+msgstr "重新检查"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:347
+msgid "Downloaded"
+msgstr "已下载"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:352
+msgid "Verified"
+msgstr "已校验"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:360
+msgid ""
+"{} is running. The new version is staged and will replace the old one when "
+"you quit it."
+msgstr "{} 正在运行。新版本已准备就绪，将在你退出该应用后替换旧版本。"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:364
+msgid "Downloaded and verified. Install when you’re ready."
+msgstr "已下载并校验。准备好后即可安装。"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:366
+msgid "Downloaded. Install when you’re ready."
+msgstr "已下载。准备好后即可安装。"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:367
+msgid "Update failed: {}"
+msgstr "更新失败：{}"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:419
+msgid "Updates itself from inside the app"
+msgstr "在应用内自行更新"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:434
+msgid "No update info embedded. Found a likely match:"
+msgstr "未内嵌更新信息。找到一个可能匹配的来源："
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:441
+msgid "No update source"
+msgstr "无更新源"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:445
+msgid "Use GitHub"
+msgstr "使用 GitHub"
+
+#: crates/oxilift-gtk/src/widgets.rs:238
+msgid "In-app"
+msgstr "应用内"
+
+#: crates/oxilift-gtk/src/widgets.rs:239 crates/oxilift-gtk/src/widgets.rs:265
+msgid "Unknown"
+msgstr "未知"
+
+#: crates/oxilift-gtk/src/widgets.rs:269
+msgid "Just now"
+msgstr "刚刚"
+
+#: crates/oxilift-gtk/src/widgets.rs:272
+msgid "{n} min ago"
+msgid_plural "{n} min ago"
+msgstr[0] "{n} 分钟前"
+
+#: crates/oxilift-gtk/src/widgets.rs:276
+msgid "Today"
+msgstr "今天"
+
+#: crates/oxilift-gtk/src/widgets.rs:277
+msgid "Yesterday"
+msgstr "昨天"
+
+#: crates/oxilift-gtk/src/widgets.rs:278
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n} 天前"
+
+#: crates/oxilift-gtk/src/widgets.rs:279
+msgid "Last week"
+msgstr "上周"
+
+#: crates/oxilift-gtk/src/widgets.rs:280
+msgid "{n} week ago"
+msgid_plural "{n} weeks ago"
+msgstr[0] "{n} 周前"
+
+#: crates/oxilift-gtk/src/widgets.rs:281
+msgid "{n} month ago"
+msgid_plural "{n} months ago"
+msgstr[0] "{n} 个月前"
+
+#: crates/oxilift-gtk/src/widgets.rs:282
+msgid "{n} year ago"
+msgid_plural "{n} years ago"
+msgstr[0] "{n} 年前"
+
+#: crates/oxilift-gtk/src/widgets.rs:302
+msgid "Checked just now"
+msgstr "刚刚检查过"
+
+#: crates/oxilift-gtk/src/widgets.rs:303
+msgid "Checked {n} min ago"
+msgid_plural "Checked {n} min ago"
+msgstr[0] "{n} 分钟前检查过"
+
+#: crates/oxilift-gtk/src/widgets.rs:305
+msgid "Checked {n} hour ago"
+msgid_plural "Checked {n} hours ago"
+msgstr[0] "{n} 小时前检查过"
+
+#: crates/oxilift-gtk/src/widgets.rs:310
+msgid "Checked {n} day ago"
+msgid_plural "Checked {n} days ago"
+msgstr[0] "{n} 天前检查过"
+
+#: crates/oxilift-gtk/src/widgets.rs:332
+msgid "Quit {} first, then try again."
+msgstr "请先退出 {}，然后再试。"
+
+#: crates/oxilift-gtk/src/widgets.rs:334
+msgid "{} changed since you looked at it. Have a look again."
+msgstr "自你上次查看以来，{} 已发生变化。请重新查看。"
+
+#: crates/oxilift-gtk/src/widgets.rs:348
+msgid "You don’t have permission to read this file."
+msgstr "你没有读取此文件的权限。"
+
+#: crates/oxilift-gtk/src/widgets.rs:350
+msgid "Oxilift couldn’t read this file."
+msgstr "Oxilift 无法读取此文件。"
+
+#: crates/oxilift-gtk/src/widgets.rs:351
+msgid "This file isn’t an AppImage."
+msgstr "此文件不是 AppImage。"
+
+#: crates/oxilift-gtk/src/widgets.rs:353
+msgid ""
+"This AppImage’s contents can’t be read. The file may be damaged or "
+"incomplete."
+msgstr "无法读取此 AppImage 的内容。文件可能已损坏或不完整。"
+
+#: crates/oxilift-gtk/src/widgets.rs:362
+msgid ""
+"The publisher lists no SHA-256 checksum, so the download can’t be verified."
+msgstr "发布者未提供 SHA-256 校验和，因此无法验证此下载。"
+
+#: crates/oxilift-gtk/src/widgets.rs:365
+msgid "The download doesn’t match the publisher’s checksum; it was discarded."
+msgstr "下载内容与发布者的校验和不匹配，已将其丢弃。"
+
+#: crates/oxilift-gtk/src/widgets.rs:367
+msgid "The download has the wrong size; it was discarded."
+msgstr "下载的文件大小不正确，已将其丢弃。"
+
+#: crates/oxilift-gtk/src/widgets.rs:368
+msgid "The AppImage is too large to download."
+msgstr "此 AppImage 过大，无法下载。"
+
+#: crates/oxilift-gtk/src/widgets.rs:369
+msgid "The download is for a different app."
+msgstr "此下载对应的是其他应用。"
+
+#: crates/oxilift-gtk/src/widgets.rs:370
+msgid "The download is for a different architecture."
+msgstr "此下载适用于不同的架构。"
+
+#: crates/oxilift-gtk/src/widgets.rs:371
+msgid "The app changed since the check; check again."
+msgstr "自上次检查以来应用已发生变化，请重新检查。"
+
+#: crates/oxilift-gtk/src/widgets.rs:372
+msgid "Couldn’t reach the server."
+msgstr "无法连接到服务器。"
+
+#: crates/oxilift-gtk/src/widgets.rs:373
+msgid "The server didn’t answer in time."
+msgstr "服务器响应超时。"
+
+#: crates/oxilift-gtk/src/widgets.rs:374
+msgid "The publisher’s update file could not be read."
+msgstr "无法读取发布者的更新文件。"
+
+#: crates/oxilift-gtk/src/widgets.rs:375
+msgid "See the log for details."
+msgstr "详情请查看日志。"
+
+#: crates/oxilift-gtk/src/window.rs:162
+msgid "Settings will last only until you quit. Couldn’t write {}."
+msgstr "设置仅在本次退出前有效。无法写入 {}。"
+
+#: crates/oxilift-gtk/src/window.rs:482
+msgid "Back to Import"
+msgstr "返回导入"
+
+#: crates/oxilift-gtk/src/window.rs:508
+msgid "{} isn’t managed by Oxilift. Delete its file in your file manager."
+msgstr "{} 不受 Oxilift 管理。请在文件管理器中删除其文件。"
+
+#: crates/oxilift-gtk/src/window.rs:521
+msgid "Couldn’t remove {}: {}"
+msgstr "无法移除 {}：{}"
+
+#: crates/oxilift-gtk/src/window.rs:571
+msgid "{} isn’t at {}. Move it back, or remove it from Oxilift."
+msgstr "{} 不在 {}。请将其移回原处，或从 Oxilift 中移除。"
+
+#: crates/oxilift-gtk/src/window.rs:579
+msgid "Launching {}…"
+msgstr "正在启动 {}…"
+
+#: crates/oxilift-gtk/src/window.rs:581 crates/oxilift-gtk/src/window.rs:664
+msgid "Couldn’t launch {}: {}"
+msgstr "无法启动 {}：{}"
+
+#: crates/oxilift-gtk/src/window.rs:600
+msgid "Choose an AppImage"
+msgstr "选择 AppImage"
+
+#: crates/oxilift-gtk/src/window.rs:764
+msgid "Couldn’t open the update log: {}"
+msgstr "无法打开更新日志：{}"
+
+#: crates/oxilift-gtk/src/window.rs:784
+msgid "{} updated"
+msgstr "{} 已更新"
+
+#: crates/oxilift-gtk/src/window.rs:811
+msgid "Couldn’t update {}"
+msgstr "无法更新 {}"
+
+#: crates/oxilift-gtk/src/window.rs:1011
+msgid "Drop to review"
+msgstr "松开以核对"
+
+#: crates/oxilift-gtk/src/window.rs:1012
+msgid "Drop to install"
+msgstr "松开以安装"
+
+#: crates/oxilift-gtk/src/window.rs:1013
+msgid "Drop to run once"
+msgstr "松开以运行一次"
+
+#: crates/oxilift-gtk/src/window.rs:1079
+msgid "{n} file"
+msgid_plural "{n} files"
+msgstr[0] "{n} 个文件"

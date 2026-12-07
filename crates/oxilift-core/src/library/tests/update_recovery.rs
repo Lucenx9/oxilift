@@ -263,7 +263,7 @@ fn make_update(env: &Env) -> (AppRecord, AppImageInfo) {
     (old, appimage::inspect(&source).unwrap())
 }
 
-fn open_test_library(paths: &Paths) -> Result<Library> {
+pub(super) fn open_test_library(paths: &Paths) -> Result<Library> {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match Library::open_exclusive(paths.clone()) {
