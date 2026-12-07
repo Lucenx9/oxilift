@@ -5,7 +5,7 @@
 //! `glib::spawn_future_local`, so the main loop never blocks.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -90,6 +90,8 @@ pub struct Entry {
     /// deleted outside Oxilift). Kept for Details and removal; not
     /// launchable.
     pub missing: bool,
+    /// Retained AppImage files that still exist and their current sizes.
+    pub kept_sizes: HashMap<PathBuf, u64>,
 }
 
 impl Entry {
@@ -519,6 +521,11 @@ impl Entry {
             installed_at: r.installed_at,
             update: None,
             missing: file_size.is_none(),
+            kept_sizes: r
+                .versions
+                .iter()
+                .filter_map(|v| Some((v.path.clone(), image_file_size(&v.path)?)))
+                .collect(),
             record: Some(r.clone()),
         }
     }
@@ -565,6 +572,7 @@ fn unmanaged_entry(path: PathBuf, running: bool) -> Entry {
         installed_at: 0,
         update: None,
         missing: false,
+        kept_sizes: HashMap::new(),
         path,
     }
 }
@@ -613,10 +621,9 @@ fn build_snapshot(
             (dir.clone(), n)
         })
         .collect();
-    let kept = managed
+    let kept = entries
         .iter()
-        .flat_map(|a| &a.versions)
-        .filter_map(|v| image_file_size(&v.path))
+        .flat_map(|entry| entry.kept_sizes.values())
         .sum();
     let in_downloads = downloads
         .filter(|d| !watched.iter().any(|w| w == d))
@@ -686,14 +693,17 @@ mod tests {
             .unwrap()
             .set_len(kept_size)
             .unwrap();
+        let snapshot = build_snapshot(&library, &[], None, |_, _| {});
+        assert_eq!(snapshot.storage, (0, kept_size));
         assert_eq!(
-            build_snapshot(&library, &[], None, |_, _| {}).storage,
-            (0, kept_size)
+            snapshot.entries[0].kept_sizes.get(&kept.path),
+            Some(&kept_size)
         );
         std::fs::remove_file(&kept.path).unwrap();
         let snapshot = build_snapshot(&library, &[], None, |_, _| {});
         assert_eq!(snapshot.storage, (0, 0));
         assert!(snapshot.entries[0].missing);
+        assert!(snapshot.entries[0].kept_sizes.is_empty());
     }
 
     #[test]
