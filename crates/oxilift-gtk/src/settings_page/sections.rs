@@ -184,7 +184,12 @@ fn manual_update(action: &gio::Action) -> (String, gtk::Box) {
     use crate::self_update::{manual, RESTART_ACTION};
 
     let title = gettext("Oxilift updates");
-    let check = button(&gettext("Check now"));
+    let check = gtk::Button::new();
+    check.add_css_class("ox-select");
+    let content = adw::ButtonContent::builder()
+        .icon_name("view-refresh-symbolic")
+        .label(gettext("Check now"))
+        .build();
     let (row, description) = Row::described(&title, "").build(&check);
     let sync = glib::clone!(
         #[weak]
@@ -195,12 +200,13 @@ fn manual_update(action: &gio::Action) -> (String, gtk::Box) {
             if let Some(label) = &description {
                 label.set_text(&gettext(message));
             }
-            let (name, caption) = if message == manual::READY {
-                (RESTART_ACTION, gettext("Restart"))
+            let name = if message == manual::READY {
+                check.set_label(&gettext("Restart"));
+                RESTART_ACTION
             } else {
-                (manual::ACTION, gettext("Check now"))
+                check.set_child(Some(&content));
+                manual::ACTION
             };
-            check.set_label(&caption);
             check.set_action_name(Some(&format!("app.{name}")));
         }
     );
