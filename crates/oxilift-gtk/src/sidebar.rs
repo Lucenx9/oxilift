@@ -223,14 +223,19 @@ impl Sidebar {
             }
 
             let row = source_row(kind);
+            row.set_baseline_position(gtk::BaselinePosition::Top);
             if unknown {
                 row.add_css_class("ox-source-unknown");
             }
-            let name = widgets::wrapped(&text, &["ox-label"]);
+            let name = widgets::wrapped(&text, &["ox-label", "ox-muted"]);
             name.set_hexpand(true);
+            name.set_valign(gtk::Align::BaselineCenter);
             row.append(&name);
-            let count = label(&count.to_string(), &["ox-label", "ox-source-count"]);
-            count.set_valign(gtk::Align::Start);
+            let count = label(
+                &count.to_string(),
+                &["ox-mono-small", "ox-subtle", "ox-source-count"],
+            );
+            count.set_valign(gtk::Align::BaselineCenter);
             row.append(&count);
             self.sources.append(&row);
         }
@@ -261,7 +266,7 @@ impl Sidebar {
 }
 
 fn storage_widths(current: u64, kept: u64, disk: Option<u64>) -> (i32, i32) {
-    const TROUGH: i32 = 184;
+    const TROUGH: i32 = 180;
     // Logical file sizes can exceed capacity with sparse or compressed files.
     let capacity = disk
         .filter(|bytes| *bytes > 0)
@@ -579,9 +584,9 @@ mod tests {
 
     #[test]
     fn storage_segments_fit_the_meter_and_keep_small_groups_visible() {
-        assert_eq!(storage_widths(1_000, 0, Some(2_000)), (92, 0));
-        assert_eq!(storage_widths(100, 50, Some(100)), (123, 61));
-        assert_eq!(storage_widths(1_000, 1, Some(1_000)), (182, 2));
+        assert_eq!(storage_widths(1_000, 0, Some(2_000)), (90, 0));
+        assert_eq!(storage_widths(100, 50, Some(100)), (120, 60));
+        assert_eq!(storage_widths(1_000, 1, Some(1_000)), (178, 2));
         assert_eq!(storage_widths(1, 1, None), (2, 2));
     }
 }

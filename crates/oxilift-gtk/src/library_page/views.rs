@@ -431,6 +431,7 @@ fn grid_card(entry: &Entry, emit: Emit) -> gtk::Widget {
     footer.append(&rows::status(entry, false));
 
     let actions = hbox(4);
+    actions.add_css_class("ox-card-actions");
     actions.append(&rows::launch(entry, &emit));
     actions.append(&rows::inspect(entry, &emit));
     footer.append(&actions);

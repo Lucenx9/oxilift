@@ -127,7 +127,7 @@ impl Form {
         self.name.set_sensitive(menu.is_active());
         let name = self.name.clone();
         menu.connect_toggled(move |m| name.set_sensitive(m.is_active()));
-        self.name.add_css_class("ox-name-entry");
+        self.name.add_css_class("ox-entry");
         body.append(&self.name);
         let row = adw::ExpanderRow::new();
         row.set_title(&gettext("Desktop integration"));

@@ -22,8 +22,8 @@ pub(super) fn build(
     storage_row.append(&storage_label);
     let (trough, storage_bar) = storage_meter();
     for w in [&storage_row, &trough] {
-        w.set_margin_start(16);
-        w.set_margin_end(16);
+        w.set_margin_start(18);
+        w.set_margin_end(18);
         footer.append(w);
     }
 

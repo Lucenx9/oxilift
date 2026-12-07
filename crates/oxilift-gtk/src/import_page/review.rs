@@ -322,13 +322,17 @@ fn file_details(info: &AppImageInfo, format_check: &Check) -> adw::ExpanderRow {
     }
     let text = |t: &str| -> gtk::Widget { label(t, &[]).upcast() };
     let size = hbox(6);
-    size.append(&mono(&widgets::human_size(info.size)));
+    let bytes = mono(&widgets::human_size(info.size));
+    bytes.set_valign(gtk::Align::BaselineCenter);
+    size.append(&bytes);
     let format = match &info.compression {
         Some(c) if c == "DwarFS" => "(DwarFS)".to_owned(),
         Some(c) => format!("(squashfs, {c})"),
         None => format!("({})", info.kind),
     };
-    size.append(&label(&format, &["ox-mono", "ox-subtle"]));
+    let format_label = label(&format, &["ox-mono", "ox-subtle"]);
+    format_label.set_valign(gtk::Align::BaselineCenter);
+    size.append(&format_label);
     let categories = if info.categories.is_empty() {
         "—".to_owned()
     } else {

@@ -99,7 +99,7 @@ async fn choose(
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");
 
-    let estimate = wrapped("", &["ox-muted", "ox-label"]);
+    let estimate = wrapped("", &["ox-muted", "ox-label", "ox-removal-estimate"]);
     let plan = Rc::new(RefCell::new(plan));
     let update_estimate = {
         let plan = plan.clone();

@@ -72,11 +72,18 @@ pub fn kv_grid(rows: Vec<(String, gtk::Widget)>) -> gtk::Grid {
     grid.add_css_class("ox-kv");
     for (i, (key, value)) in rows.into_iter().enumerate() {
         let row = i32::try_from(i).unwrap_or(i32::MAX);
+        let baseline = value.is::<gtk::Label>() || value.is::<gtk::Box>();
         let k = label(&key, &["ox-subtle"]);
         k.set_size_request(92, -1);
         k.set_wrap(true);
         k.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        k.set_valign(gtk::Align::Start);
+        if baseline {
+            grid.set_row_baseline_position(row, gtk::BaselinePosition::Top);
+            k.set_valign(gtk::Align::BaselineCenter);
+            value.set_valign(gtk::Align::BaselineCenter);
+        } else {
+            k.set_valign(gtk::Align::Start);
+        }
         grid.attach(&k, 0, row, 1, 1);
         value.set_hexpand(true);
         grid.attach(&value, 1, row, 1, 1);
@@ -111,7 +118,9 @@ pub fn copy_value(value: gtk::Widget, content: CopyValue<'_>) -> gtk::Widget {
         ),
     };
     let row = hbox(6);
+    row.set_baseline_position(gtk::BaselinePosition::Center);
     value.set_hexpand(true);
+    value.set_valign(gtk::Align::BaselineCenter);
     row.append(&value);
     let button = crate::widgets::icon_button("edit-copy-symbolic", &action);
     button.connect_clicked(move |b| {

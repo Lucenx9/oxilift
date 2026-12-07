@@ -21,8 +21,8 @@ window.oxilift { font-size: 0.975rem; }
 .ox-mono { font-family: monospace; font-size: 0.9rem; }
 .ox-mono-small { font-family: monospace; font-size: 0.825rem; }
 .ox-caption { font-size: 0.9rem; font-weight: 600; color: @ox_text_muted; }
-.ox-app-name { font-weight: 600; }
 .ox-label { font-size: 0.9rem; font-weight: 500; }
+.ox-app-name { font-weight: 600; }
 
 /* Sidebar navigation */
 .ox-nav { background: transparent; }
@@ -33,7 +33,7 @@ window.oxilift { font-size: 0.975rem; }
 .ox-dot { min-width: 7px; min-height: 7px; border-radius: 4px; }
 .ox-dot.ok { background: @ox_success; }
 .ox-source-icon { color: @ox_text_muted; min-height: 1.3em; }
-.ox-source-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ox-source-count { font-variant-numeric: tabular-nums; }
 box + .ox-source-unknown { border-top: 1px solid @ox_border; padding-top: 6px; }
 .ox-sidebar-footer { border-top: 1px solid @ox_border; padding: 14px 0; }
 
@@ -67,8 +67,9 @@ menubutton.ox-icon > button:hover { color: @ox_text; }
 }
 button.ox-add-app { min-width: 16px; min-height: 32px; padding: 0 8px; }
 button.suggested-action { background-color: @ox_accent; color: @accent_fg_color; font-weight: 500; }
-/* The light libadwaita hover overlay puts white text on copper below 4.5:1. */
-button.suggested-action:hover:not(:active):not(:disabled):not(.keyboard-activating) {
+/* Darken filled action buttons on hover so white text stays above 4.5:1. */
+button.suggested-action:hover:not(:active):not(:disabled):not(.keyboard-activating),
+button.destructive-action:hover:not(:active):not(:disabled):not(.keyboard-activating) {
   background-image: image(alpha(#000000, 0.08));
 }
 button.destructive-action { background-color: @ox_danger_fill; color: #FFFFFF; font-weight: 500; }
@@ -84,8 +85,12 @@ entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 .ox-search-box:focus-within { outline: 2px solid @ox_accent_text; outline-offset: -1px; }
 .ox-search-box > .ox-search { min-width: 112px; min-height: 34px; background: none; box-shadow: none; outline: none; }
 /* The libadwaita placeholder opacity lowers contrast on Oxilift surfaces. */
-.ox-search text > placeholder,
-.ox-settings-search text > placeholder { color: @ox_text_subtle; opacity: 1; }
+entry > text > placeholder { color: @ox_text_subtle; opacity: 1; }
+.ox-entry { background: @ox_surface; border: 1px solid @ox_border_strong; }
+.ox-entry.error { border-color: @ox_danger; }
+.ox-entry:focus-within,
+.ox-code-input:focus-within { outline: 2px solid @ox_accent_text; outline-offset: -1px; }
+.ox-entry.error:focus-within { outline-color: @ox_danger; }
 .ox-kbd {
   font-family: monospace; font-size: 0.75rem; color: @ox_text_subtle;
   border: 1px solid @ox_border_strong; border-radius: 4px; padding: 0 5px;
@@ -139,7 +144,7 @@ menubutton.ox-sort > button:checked:not(:disabled) {
 .ox-library-toolbar .ox-segmented > button { min-height: 30px; padding: 0 8px; }
 .ox-library-toolbar .ox-segmented > button.image-button { min-width: 30px; padding: 0; }
 .ox-library-filters { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; }
-.ox-library-summary { min-height: 34px; border-bottom: 1px solid @ox_border; font-size: 0.9rem; }
+.ox-library-summary { min-height: 34px; border-bottom: 1px solid @ox_border; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 button.ox-library-action { min-height: 40px; padding: 0 5px; font-size: 0.9rem; color: @ox_text_muted; }
 button.ox-library-action:hover { color: @ox_text; }
 button.ox-library-found { min-height: 32px; padding: 0 5px; font-size: 0.9rem; }
@@ -181,6 +186,9 @@ gridview.ox-grid > child { padding: 6px; background: transparent; }
   background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px;
   padding: 12px 12px 8px;
 }
+.ox-card button.ox-library-action { min-height: 30px; padding: 0 6px; }
+.ox-card-actions { margin-left: -6px; }
+.ox-card-actions:dir(rtl) { margin-left: 0; margin-right: -6px; }
 gridview.ox-grid > child:hover .ox-card { border-color: @ox_border_strong; }
 gridview.ox-grid > child:selected .ox-card { border-color: @ox_border_strong; background: @ox_surface_raised; }
 
@@ -231,6 +239,7 @@ dialog.ox-compact-confirmation .message-area label.title-2,
 dialog.ox-compact-confirmation .message-area label.title-4 { font-size: 1rem; }
 dialog.ox-compact-confirmation .message-area > label:not(.title-2):not(.title-4),
 dialog.ox-compact-confirmation .ox-removal-choice { font-size: 0.85rem; }
+.ox-removal-estimate { font-variant-numeric: tabular-nums; }
 .ox-removal-paths > box > title {
   min-height: 28px;
   padding: 2px 6px;
@@ -302,7 +311,7 @@ flowbox.ox-verification > flowboxchild { padding: 0; }
 .ox-panel-header.divided { padding-bottom: 11px; border-bottom: 1px solid @ox_border; }
 .ox-panel-body { padding: 4px 14px; }
 .ox-panel-body.plain, .ox-panel-body.ox-form { padding: 10px 14px 12px 14px; }
-.ox-pref-row { min-height: 38px; }
+.ox-pref-row { min-height: 38px; padding: 3px 0; }
 .ox-pref-row + .ox-pref-row { border-top: 1px solid @ox_border; }
 .ox-version-row { min-height: 36px; font-size: 0.9rem; }
 .ox-version-row + .ox-version-row { border-top: 1px solid @ox_border; }
@@ -315,7 +324,10 @@ button.ox-link { min-height: 24px; padding: 0 6px; font-size: 0.9rem; color: @ox
   font-family: monospace; font-size: 0.8625rem; padding: 8px 10px;
   background: @ox_bg_sidebar; border: 1px solid @ox_border; border-radius: 6px; color: @ox_text_muted;
 }
-.ox-code-input { font-size: 0.9rem; padding: 8px 10px; border: 1px solid @ox_border_strong; border-radius: 7px; }
+.ox-code-input {
+  font-size: 0.9rem; padding: 8px 10px; background: @ox_surface;
+  border: 1px solid @ox_border_strong; border-radius: 7px;
+}
 .ox-code-input textview, .ox-code-input text { background: transparent; }
 .ox-code-text { font-size: 0.9rem; }
 .ox-env-key { color: @ox_accent_text; }
@@ -325,6 +337,7 @@ button.ox-link { min-height: 24px; padding: 0 6px; font-size: 0.9rem; color: @ox
 .ox-danger-panel { padding: 12px 14px; }
 button.ox-danger-outline { background: transparent; border: 1px solid alpha(@ox_danger, 0.50); color: @ox_danger; font-weight: 500; padding: 0 12px; }
 button.ox-danger-outline:hover { background: alpha(@ox_danger, 0.08); }
+button.ox-danger-outline:active { background: alpha(@ox_danger, 0.14); }
 /* GtkSwitch paints the thumb position and optional status shapes natively. */
 switch {
   /* The transparent border keeps the hit area larger than the track. */
@@ -401,7 +414,6 @@ button.text-button { padding: 0 12px; }
 .ox-import-disclosures row.header label.title { font-weight: 600; }
 .ox-import-disclosures row.header label.subtitle { color: @ox_text_muted; opacity: 1; }
 .ox-import-expanded { padding: 8px 14px 12px 14px; }
-.ox-name-entry { background: @ox_surface; border: 1px solid @ox_border_strong; }
 .ox-import-banner { background: @ox_accent_subtle; color: @ox_accent_text; border-radius: 10px; padding: 12px 14px; }
 .ox-import-footer { padding: 8px 20px; border-top: 1px solid @ox_border; background: @ox_bg_window; }
 .ox-import-footer button { min-height: 36px; }
@@ -425,9 +437,11 @@ button.ox-update-all { min-height: 36px; padding: 0 12px; }
 .ox-update-check-errors > .ox-update-row { padding: 6px 0; }
 .ox-update-disclosure > box > title {
   min-height: 36px;
+  margin-left: -8px;
   padding: 4px 8px;
   border-radius: 8px;
 }
+.ox-update-disclosure > box > title:dir(rtl) { margin-left: 0; margin-right: -8px; }
 .ox-update-disclosure > box > title:hover { background: alpha(@ox_text, 0.05); }
 .ox-update-disclosure:focus:focus-visible > box > title {
   outline: 2px solid @ox_accent_text;
@@ -452,7 +466,9 @@ button.ox-back .ox-title { font-size: 1.05rem; }
 .ox-settings-about { border-top: 1px solid @ox_border; font-size: 0.825rem; }
 .ox-settings-about-content { padding: 14px 18px; }
 .ox-about-name { font-size: 0.9rem; font-weight: 500; }
-.ox-settings-sidebar { background: @ox_bg_sidebar; }
+.ox-settings-sidebar { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; }
+.ox-settings-sidebar:dir(rtl) { border-right: none; border-left: 1px solid @ox_border; }
+.ox-settings-split.ox-collapsed .ox-settings-sidebar { border-left: none; border-right: none; }
 .ox-settings-main { padding: 24px 28px; }
 .ox-settings-heading { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; }
 .ox-settings-results .ox-settings-heading.category { font-size: 1.075rem; }

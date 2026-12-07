@@ -235,8 +235,12 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
 
 fn github_rows(owner: &str, repo: &str, tag: &Tag, pattern: &str) -> Vec<(String, gtk::Widget)> {
     let provider = hbox(4);
-    provider.append(&wrapped("GitHub Releases ·", &[]));
-    provider.append(&mono(&format!("{owner}/{repo}")));
+    let source = wrapped("GitHub Releases ·", &[]);
+    source.set_valign(gtk::Align::BaselineCenter);
+    let slug = mono(&format!("{owner}/{repo}"));
+    slug.set_valign(gtk::Align::BaselineCenter);
+    provider.append(&source);
+    provider.append(&slug);
     let channel = match tag {
         Tag::Latest => gettext("Stable"),
         Tag::LatestPre => gettext("Pre-release"),
