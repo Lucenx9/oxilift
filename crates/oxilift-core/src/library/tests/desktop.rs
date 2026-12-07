@@ -2,6 +2,32 @@ use super::*;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
+fn desktop_sessions_cannot_open_the_same_library_for_writing() {
+    const WORKER: &str = "OXILIFT_TEST_LIBRARY_WRITER_LOCK";
+    if std::env::var_os(WORKER).is_none() {
+        // A parallel test can fork and briefly inherit this lock before exec.
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "library::tests::desktop::desktop_sessions_cannot_open_the_same_library_for_writing",
+            ])
+            .env(WORKER, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+
+    let env = env();
+    let first = Library::open_exclusive(env.paths.clone()).unwrap();
+
+    assert!(Library::open_exclusive(env.paths.clone()).is_err());
+
+    drop(first);
+    assert!(Library::open_exclusive(env.paths).is_ok());
+}
+
+#[test]
 fn menu_visibility_uses_the_current_desktop() {
     const WORKER: &str = "OXILIFT_TEST_MENU_VISIBILITY";
     if std::env::var_os(WORKER).is_none() {
