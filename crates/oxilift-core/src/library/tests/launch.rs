@@ -132,17 +132,39 @@ fn missing_template_uses_image_and_custom_options_without_a_menu_entry() {
 
 #[test]
 fn running_image_is_visible_to_staging_when_launch_returns() {
+    use rustix::fs::{flock, FlockOperation};
+
+    const WAIT_FILE: &str = "OXILIFT_TEST_LAUNCH_WAIT_FILE";
+    if let Some(path) = std::env::var_os(WAIT_FILE) {
+        let lock = std::fs::File::open(path).unwrap();
+        flock(&lock, FlockOperation::LockShared).unwrap();
+        return;
+    }
+
     let env = env();
     let mut lib = install(&env);
     let image = lib.get(ID).unwrap().path.clone();
-    std::fs::copy("/bin/sleep", &image).unwrap();
+    let wait = env.paths.home.join("wait-for-process-scan");
+    let lock = std::fs::File::create(&wait).unwrap();
+    flock(&lock, FlockOperation::LockExclusive).unwrap();
+
+    // Keep an executable alive until the process scan, even on multicall systems.
+    std::fs::remove_file(&image).unwrap();
+    std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &image).unwrap();
     std::fs::remove_file(env.paths.app_meta_dir(ID).join("template.desktop")).unwrap();
-    lib.update_settings(ID, |s| s.launch.args = vec!["2".into()])
-        .unwrap();
-    let pid = launcher::launch_managed(&env.paths, lib.get(ID).unwrap())
-        .unwrap()
-        .pid();
-    assert!(launcher::running_pids(&[image]).contains(&pid));
+    lib.update_settings(ID, |s| {
+        s.launch.args = vec![
+            "--exact".into(),
+            "library::tests::launch::running_image_is_visible_to_staging_when_launch_returns"
+                .into(),
+        ];
+        s.launch.env = vec![(WAIT_FILE.into(), wait.to_str().unwrap().into())];
+    })
+    .unwrap();
+    let launch = launcher::launch_managed(&env.paths, lib.get(ID).unwrap()).unwrap();
+    assert!(launcher::running_pids(&[image]).contains(&launch.pid()));
+    drop(lock);
+    launch.check_startup().unwrap();
 }
 
 #[test]
