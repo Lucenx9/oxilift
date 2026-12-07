@@ -53,19 +53,51 @@ pub enum ImportAction {
 
 type Emit = Rc<dyn Fn(ImportAction)>;
 
+/// Retain the inputs for the visible step so a language change can redraw it
+/// independently of the inspection or installation worker.
+#[derive(Clone)]
+enum Screen {
+    Choose,
+    Reading(PathBuf),
+    Review,
+    Installing(PathBuf),
+    Done(Rc<Entry>),
+    Error(PathBuf, Rc<anyhow::Error>),
+}
+
+struct ReviewState {
+    path: PathBuf,
+    inspected: Inspected,
+    keep_both: bool,
+    handlers: review::Handlers,
+    view: review::View,
+}
+
+impl ReviewState {
+    fn retranslate(&mut self, backend: &Backend) {
+        let subject = review::Subject {
+            path: &self.path,
+            inspected: &self.inspected,
+            keep_both: self.keep_both,
+        };
+        let view = review::view(backend, &subject, &self.handlers);
+        view.restore_from(&self.view);
+        self.view = view;
+    }
+}
+
 pub struct ImportPage {
     root: adw::ToolbarView,
     heading: gtk::Label,
     file_counter: gtk::Label,
-    chooser: adw::Clamp,
-    drop_hint: gtk::Label,
+    drop_hint: RefCell<gtk::Label>,
     queue: RefCell<VecDeque<PathBuf>>,
     /// (files finished or skipped, files in this batch)
     progress: Cell<(usize, usize)>,
-    step: Cell<usize>,
+    screen: RefCell<Screen>,
     /// The review on screen and its Install button, shown again when an
     /// install fails for a reason other than the file changing.
-    review: RefCell<Option<review::View>>,
+    review: RefCell<Option<ReviewState>>,
     /// "Next file" / "Close" style button whose label depends on the queue.
     next_button: RefCell<Option<(gtk::Button, String, String)>>,
     backend: Rc<Backend>,
@@ -96,11 +128,10 @@ impl ImportPage {
                 root,
                 heading,
                 file_counter,
-                chooser: choose_panel(&drop_hint, &emit),
-                drop_hint,
+                drop_hint: RefCell::new(drop_hint),
                 queue: RefCell::new(VecDeque::new()),
                 progress: Cell::new((0, 0)),
-                step: Cell::new(1),
+                screen: RefCell::new(Screen::Choose),
                 review: RefCell::default(),
                 next_button: RefCell::default(),
                 backend,
@@ -108,8 +139,7 @@ impl ImportPage {
                 weak: weak.clone(),
             };
             page.install_shortcuts();
-            page.refresh_drop_hint();
-            page.show_choose();
+            page.render_screen();
             page
         })
     }
@@ -120,11 +150,23 @@ impl ImportPage {
 
     /// Current step (1–4; 5 when done), for the sidebar.
     pub fn step(&self) -> usize {
-        self.step.get()
+        match *self.screen.borrow() {
+            Screen::Choose => 1,
+            Screen::Reading(_) | Screen::Error(..) => 2,
+            Screen::Review => 3,
+            Screen::Installing(_) => 4,
+            Screen::Done(_) => 5,
+        }
     }
 
     pub fn refresh_location(&self) {
-        let Some(view) = self.review.borrow().clone().filter(|_| self.step() == 3) else {
+        let Some(view) = self
+            .review
+            .borrow()
+            .as_ref()
+            .filter(|_| self.step() == 3)
+            .map(|state| state.view.clone())
+        else {
             return;
         };
         let backend = self.backend.clone();
@@ -152,7 +194,7 @@ impl ImportPage {
             }
             NewAppBehavior::RunOnce => n_("Drop .AppImage files here to run them once."),
         };
-        self.drop_hint.set_text(&gettext(text));
+        self.drop_hint.borrow().set_text(&gettext(text));
     }
 
     /// Queues `paths`. Starts on the first one unless a file is already
@@ -163,7 +205,7 @@ impl ImportPage {
         }
         // Busy: reviewing, installing, or showing a result with more files
         // queued. A finished batch's result screen just gets replaced.
-        let busy = match self.step.get() {
+        let busy = match self.step() {
             2..=4 => true,
             5 => !self.queue.borrow().is_empty(),
             _ => false,
@@ -292,14 +334,50 @@ impl ImportPage {
         }
     }
 
-    fn set_step(&self, step: usize) {
-        self.step.set(step);
+    fn show(&self, screen: Screen) {
+        self.screen.replace(screen);
+        self.render_screen();
+        (self.emit)(ImportAction::Step(self.step()));
+    }
+
+    pub fn retranslate(&self) {
+        if let Some(review) = self.review.borrow_mut().as_mut() {
+            review.retranslate(&self.backend);
+        }
+        self.render_screen();
+        self.refresh_location();
+    }
+
+    fn render_screen(&self) {
+        match self.screen.borrow().clone() {
+            Screen::Choose => {
+                let hint = centered_label("", &["ox-muted"]);
+                self.set_content(&choose_panel(&hint, &self.emit));
+                self.drop_hint.replace(hint);
+                self.refresh_drop_hint();
+            }
+            Screen::Reading(path) => self.set_content(&busy(
+                &fill("Reading {}…", &[&file_name(&path)]),
+                &gettext("Checking the format, architecture and contents. Nothing is run."),
+            )),
+            Screen::Review => {
+                if let Some(review) = self.review.borrow().as_ref() {
+                    self.set_content(&review.view.widget);
+                    self.track_next(&review.view.cancel, gettext("Skip file"), gettext("Cancel"));
+                }
+            }
+            Screen::Installing(path) => self.set_content(&busy(
+                &fill("Installing {}…", &[&file_name(&path)]),
+                &gettext("Placing the file and adding it to your desktop."),
+            )),
+            Screen::Done(entry) => self.show_done((*entry).clone()),
+            Screen::Error(path, error) => self.show_error(&path, &error),
+        }
         self.update_header();
-        (self.emit)(ImportAction::Step(step));
     }
 
     fn update_header(&self) {
-        self.heading.set_text(&if self.step.get() == 3 {
+        self.heading.set_text(&if self.step() == 3 {
             gettext("Review AppImage")
         } else {
             gettext("Import")
@@ -323,7 +401,8 @@ impl ImportPage {
     fn next(&self) {
         let Some(path) = self.queue.borrow_mut().pop_front() else {
             self.progress.set((0, 0));
-            self.show_choose();
+            self.review.borrow_mut().take();
+            self.show(Screen::Choose);
             return;
         };
         self.inspect(path);
@@ -351,25 +430,16 @@ impl ImportPage {
         (self.emit)(ImportAction::ChooseFiles { replace: true });
     }
 
-    fn show_choose(&self) {
-        self.set_content(&self.chooser);
-        self.set_step(1);
-    }
-
     fn inspect(&self, path: PathBuf) {
         self.review.borrow_mut().take();
-        self.set_content(&busy(
-            &fill("Reading {}…", &[&file_name(&path)]),
-            &gettext("Checking the format, architecture and contents. Nothing is run."),
-        ));
-        self.set_step(2);
+        self.show(Screen::Reading(path.clone()));
         let Some(page) = self.weak.upgrade() else {
             return;
         };
         glib::spawn_future_local(async move {
             match page.backend.inspect(path.clone()).await {
                 Ok(inspected) => page.show_review(path, inspected).await,
-                Err(e) => page.show_error(&path, &e),
+                Err(e) => page.show(Screen::Error(path, Rc::new(e))),
             }
         });
     }
@@ -421,35 +491,35 @@ impl ImportPage {
             keep_both,
         };
         let view = review::view(&self.backend, &subject, &handlers);
-        self.set_content(&view.widget);
-        // Cancelling one file of a batch moves on to the next.
-        self.track_next(&view.cancel, gettext("Skip file"), gettext("Cancel"));
-        *self.review.borrow_mut() = Some(view);
-        self.set_step(3);
-        if self.backend.apps_dir() != inspected.destination {
+        let refresh_location = self.backend.apps_dir() != inspected.destination;
+        self.review.replace(Some(ReviewState {
+            path,
+            inspected,
+            keep_both,
+            handlers,
+            view,
+        }));
+        self.show(Screen::Review);
+        if refresh_location {
             self.refresh_location();
         }
     }
 
-    /// Back to the review after a failed install, with the choices made.
     fn show_review_again(&self) -> bool {
-        let Some(view) = self.review.borrow().clone() else {
-            return false;
-        };
+        let view = self
+            .review
+            .borrow()
+            .as_ref()
+            .map(|state| state.view.clone());
+        let Some(view) = view else { return false };
         view.primary.set_sensitive(true);
-        self.set_content(&view.widget);
-        self.track_next(&view.cancel, gettext("Skip file"), gettext("Cancel"));
-        self.set_step(3);
+        self.show(Screen::Review);
         true
     }
 
     fn install(&self, path: PathBuf, review: Review) {
         let name = file_name(&path);
-        self.set_content(&busy(
-            &fill("Installing {}…", &[&name]),
-            &gettext("Placing the file and adding it to your desktop."),
-        ));
-        self.set_step(4);
+        self.show(Screen::Installing(path.clone()));
         let Some(page) = self.weak.upgrade() else {
             return;
         };
@@ -458,7 +528,8 @@ impl ImportPage {
             match result {
                 Ok(entry) => {
                     (page.emit)(ImportAction::Installed);
-                    page.show_done(entry);
+                    page.review.borrow_mut().take();
+                    page.show(Screen::Done(Rc::new(entry)));
                 }
                 Err(e) => {
                     let changed = matches!(
@@ -506,7 +577,7 @@ impl ImportPage {
         card.append(&buttons);
         self.set_content(&card);
         self.track_next(&next, gettext("Next file"), gettext("Import another"));
-        self.set_step(5);
+
         if next.is_mapped() {
             next.grab_focus();
         }

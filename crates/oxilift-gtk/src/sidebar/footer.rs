@@ -8,7 +8,7 @@ use crate::widgets::{self, hbox, icon_button, label, vbox};
 /// Storage and application actions pinned to the bottom of the sidebar.
 pub(super) fn build(
     on_action: &OnAction,
-    app: &adw::Application,
+    window: &adw::ApplicationWindow,
 ) -> (gtk::Box, gtk::Label, (gtk::Box, gtk::Box)) {
     let footer = vbox(10);
     footer.add_css_class("ox-sidebar-footer");
@@ -46,14 +46,14 @@ pub(super) fn build(
     actions.set_margin_start(8);
     actions.set_margin_end(8);
     actions.append(&settings);
-    actions.append(&restart_button(app));
+    actions.append(&restart_button(window));
     footer.append(&actions);
     (footer, storage_label, storage_bar)
 }
 
 /// The restart arrow, shown only while an update is ready. Its box also
 /// parents the release-notes popover, which box layout leaves unallocated.
-pub(super) fn restart_button(app: &adw::Application) -> gtk::Box {
+pub(super) fn restart_button(window: &adw::ApplicationWindow) -> gtk::Box {
     let button = icon_button("view-refresh-symbolic", &gettext("Restart to update"));
     button.add_css_class("ox-restart");
     button.set_halign(gtk::Align::Center);
@@ -64,7 +64,10 @@ pub(super) fn restart_button(app: &adw::Application) -> gtk::Box {
     anchor.set_halign(gtk::Align::Center);
     anchor.append(&button);
     anchor.set_visible(false);
-    if let Some(action) = app.lookup_action(RESTART_ACTION) {
+    if let Some(action) = window
+        .application()
+        .and_then(|app| app.lookup_action(RESTART_ACTION))
+    {
         action
             .bind_property("enabled", &anchor, "visible")
             .sync_create()

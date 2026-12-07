@@ -28,6 +28,7 @@ pub enum SettingsAction {
     Updates,
     /// Theme, accent or density changed.
     Appearance,
+    Language,
     Toast(String),
 }
 
@@ -112,6 +113,7 @@ pub struct SettingsPage {
     exit: gtk::Button,
     categories_back: gtk::Button,
     scroller: gtk::ScrolledWindow,
+    language: gtk::DropDown,
     nav: gtk::ListBox,
     sections: Vec<Section>,
     active: Cell<usize>,
@@ -129,11 +131,12 @@ impl SettingsPage {
             emit: emit.clone(),
         });
         let (storage, kept) = sections::storage(&ctx);
+        let (appearance, language) = sections::appearance(&ctx);
         let sections = vec![
             storage,
             sections::updates(&ctx),
             sections::integration(&ctx),
-            sections::appearance(&ctx),
+            appearance,
             sections::notifications(&ctx),
             sections::advanced(&ctx),
             sections::legal(),
@@ -175,6 +178,7 @@ impl SettingsPage {
             categories_back,
             scroller,
             nav,
+            language,
             sections,
             active: Cell::new(0),
             kept,
@@ -202,6 +206,11 @@ impl SettingsPage {
         } else {
             self.exit.grab_focus();
         }
+    }
+
+    pub fn show_language(&self) {
+        self.show_section("appearance");
+        self.language.grab_focus();
     }
 
     pub fn focus_search(&self) {
@@ -318,7 +327,14 @@ impl SettingsPage {
             let sync = sync.clone();
             move |_| sync()
         });
-        window.connect_visible_dialog_notify(move |_| sync());
+        let handler = window.connect_visible_dialog_notify(move |_| sync());
+        let handler_cell = Cell::new(Some(handler));
+        let window = window.downgrade();
+        self.root.connect_destroy(move |_| {
+            if let (Some(window), Some(handler)) = (window.upgrade(), handler_cell.take()) {
+                window.disconnect(handler);
+            }
+        });
     }
 
     fn connect_back_keys(self: &Rc<Self>, window: &adw::ApplicationWindow, emit: Emit) {
@@ -342,7 +358,13 @@ impl SettingsPage {
             }
             glib::Propagation::Proceed
         });
-        window.add_controller(keys);
+        window.add_controller(keys.clone());
+        let window = window.downgrade();
+        self.root.connect_destroy(move |_| {
+            if let Some(window) = window.upgrade() {
+                window.remove_controller(&keys);
+            }
+        });
     }
 
     fn filter(&self) {

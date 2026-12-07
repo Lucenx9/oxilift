@@ -13,7 +13,7 @@ use super::parts::{panel, Ctx};
 use crate::i18n::gettext;
 use crate::widgets::{hbox, label, vbox};
 
-pub(super) fn editor(ctx: &Ctx) -> gtk::Widget {
+pub(super) fn editor(ctx: &Ctx) -> (gtk::Widget, Form) {
     let (card, body) = panel(&gettext("Launch options"), None, true);
     body.set_spacing(8);
     body.add_css_class("ox-form");
@@ -83,8 +83,8 @@ pub(super) fn editor(ctx: &Ctx) -> gtk::Widget {
         let saved = f.draft.saved.borrow().clone();
         f.reset(&saved);
     });
-    connect_save(ctx, &save, form, dirty);
-    card.upcast()
+    connect_save(ctx, &save, form.clone(), dirty);
+    (card.upcast(), form)
 }
 
 /// Revert and Save act only on a change; returns the check, rerun after a
@@ -125,7 +125,7 @@ fn track_changes(form: &Form, revert: &gtk::Button, save: &gtk::Button) -> Rc<dy
 
 /// The editor's inputs and its error line.
 #[derive(Clone)]
-struct Form {
+pub(super) struct Form {
     args: gtk::Entry,
     env: gtk::TextView,
     error: gtk::Label,
@@ -138,6 +138,10 @@ struct Draft {
 }
 
 impl Form {
+    pub fn restore_from(&self, old: &Self) {
+        self.reset(&text(&old.args, &old.env));
+    }
+
     fn reset(&self, (args, env): &(String, String)) {
         self.args.set_text(args);
         self.env.buffer().set_text(env);

@@ -57,6 +57,7 @@ pub struct DetailsPage {
     launch: gtk::Box,
     files: gtk::Box,
     shown: RefCell<Option<Entry>>,
+    editor: RefCell<Option<launch_tab::Form>>,
     backend: Rc<Backend>,
     emit: Emit,
     weak: Weak<Self>,
@@ -125,6 +126,7 @@ impl DetailsPage {
                 launch,
                 files,
                 shown: RefCell::new(None),
+                editor: RefCell::default(),
                 backend,
                 emit,
                 weak: weak.clone(),
@@ -134,6 +136,23 @@ impl DetailsPage {
 
     pub fn widget(&self) -> gtk::Widget {
         self.root.clone().upcast()
+    }
+
+    pub fn restore_from(&self, old: &Self) {
+        let Some(entry) = old.shown.borrow().clone() else {
+            return;
+        };
+        self.show(entry);
+        if let Some((tab, _)) = old
+            .tab_buttons
+            .iter()
+            .find(|(_, button)| button.is_active())
+        {
+            self.select_tab(tab);
+        }
+        if let (Some(new), Some(old)) = (&*self.editor.borrow(), &*old.editor.borrow()) {
+            new.restore_from(old);
+        }
     }
 
     pub fn set_back_target(&self, section: &str, action: &str) {
@@ -287,7 +306,9 @@ impl DetailsPage {
     fn render(&self, ctx: &parts::Ctx, full: bool, launch: bool) {
         fill_box(&self.hero, hero::hero(ctx));
         if launch {
-            fill_box(&self.launch, [launch_tab::editor(ctx)]);
+            let (widget, form) = launch_tab::editor(ctx);
+            fill_box(&self.launch, [widget]);
+            self.editor.replace(Some(form));
         }
         if full {
             fill_box(&self.removal, [overview::remove(ctx)]);

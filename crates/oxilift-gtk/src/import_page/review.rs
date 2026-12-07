@@ -48,11 +48,21 @@ pub(super) struct View {
     /// Cancel, or Skip file while more files wait.
     pub cancel: gtk::Button,
     location: Option<Rc<Location>>,
+    form: Option<Rc<Form>>,
     usage: gtk::Label,
     size: u64,
 }
 
 impl View {
+    pub fn restore_from(&self, previous: &Self) {
+        if let (Some(form), Some(old)) = (&self.form, &previous.form) {
+            form.restore_from(old);
+        }
+        if let (Some(location), Some(old)) = (&self.location, &previous.location) {
+            location.restore_from(old);
+        }
+    }
+
     pub fn set_destination(&self, backend: &Backend, dir: &Path) -> bool {
         let Some(location) = &self.location else {
             return false;
@@ -116,9 +126,10 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     details.add_css_class("boxed-list");
     details.add_css_class("ox-import-disclosures");
     details.set_selection_mode(gtk::SelectionMode::None);
-    let (primary, location) = if blocked {
+    let (primary, location, form) = if blocked {
         (
             change_file_button(handlers, n_("Choose another file…")),
+            None,
             None,
         )
     } else {
@@ -131,8 +142,14 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
         details.append(&form.row(info));
         columns.append(&location.card);
         (
-            install_button(handlers, replacing.is_some(), form, location.clone()),
+            install_button(
+                handlers,
+                replacing.is_some(),
+                form.clone(),
+                location.clone(),
+            ),
             Some(location),
+            Some(form),
         )
     };
     details.append(&file_details(info, &checks.format));
@@ -141,23 +158,28 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     details.set_valign(gtk::Align::Start);
     content.append(&columns);
 
-    let note = if checks.blocker().is_some() {
-        gettext("Installation blocked")
-    } else if same_file {
-        gettext("Already installed")
-    } else {
-        space_summary(info.size, inspected.free)
-    };
-    let usage = wrapped(&note, &["ox-muted", "ox-import-usage"]);
+    let usage = usage_label(&checks, same_file, info.size, inspected.free);
     let (bar, cancel) = footer(&usage, &primary, handlers);
     View {
         widget: adaptive_panel(&content, &columns, &bar),
         primary,
         cancel,
         location,
+        form,
         usage,
         size: info.size,
     }
+}
+
+fn usage_label(checks: &Checks, same_file: bool, size: u64, free: Option<u64>) -> gtk::Label {
+    let note = if checks.blocker().is_some() {
+        gettext("Installation blocked")
+    } else if same_file {
+        gettext("Already installed")
+    } else {
+        space_summary(size, free)
+    };
+    wrapped(&note, &["ox-muted", "ox-import-usage"])
 }
 
 fn install_button(

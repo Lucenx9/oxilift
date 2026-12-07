@@ -3,6 +3,9 @@
 //! `Ui` is the coordinator: screens emit actions, `Ui` runs them through the
 //! backend and refreshes the screens with the result.
 
+mod pages;
+use pages::Pages;
+use std::cell::{Ref, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -28,20 +31,16 @@ pub struct Ui {
     pub backend: Rc<Backend>,
     pub styler: Rc<Styler>,
     toasts: adw::ToastOverlay,
-    /// The main split, or Settings with its own sidebar.
-    shell: gtk::Stack,
-    stack: gtk::Stack,
+    overlay: gtk::Overlay,
+    pages: RefCell<Pages>,
     details_origin: std::cell::Cell<Page>,
     settings_return_focus: glib::WeakRef<gtk::Widget>,
     /// Timers and monitors are set up once, on the first `present`.
     started: std::cell::Cell<bool>,
-    settings: Rc<SettingsPage>,
-    sidebar: Rc<Sidebar>,
-    library: Rc<LibraryPage>,
-    details: Rc<DetailsPage>,
     import: Rc<ImportPage>,
     center: Rc<UpdateCenter>,
-    updates: Rc<UpdatesPage>,
+    last_snapshot: RefCell<Option<crate::backend::Snapshot>>,
+    reload_error: RefCell<Option<anyhow::Error>>,
     reload_generation: std::cell::Cell<u64>,
     folders: FolderWatch,
 }
@@ -92,6 +91,10 @@ fn folder_target(path: &Path) -> PathBuf {
 }
 
 impl Ui {
+    fn pages(&self) -> Ref<'_, Pages> {
+        self.pages.borrow()
+    }
+
     pub fn flush_on_exit(&self) {
         self.backend.flush_config();
         self.center.flush_check();
@@ -104,36 +107,13 @@ impl Ui {
         center: Rc<UpdateCenter>,
     ) -> Rc<Self> {
         Rc::new_cyclic(|weak: &std::rc::Weak<Ui>| {
-            let library = LibraryPage::new(forward(weak, |ui, a| ui.on_library(a)));
-            let sidebar = Sidebar::new(forward(weak, |ui, a| ui.on_sidebar(a)), app);
-            let details =
-                DetailsPage::new(backend.clone(), forward(weak, |ui, a| ui.on_details(a)));
-            let import = ImportPage::new(backend.clone(), forward(weak, |ui, a| ui.on_import(a)));
-            let updates = UpdatesPage::new(center.clone(), forward(weak, |ui, a| ui.on_updates(a)));
-            center.set_listener(forward(weak, |ui, c| ui.on_update_change(c)));
             let window = build_window(app);
-            let on_settings = forward(weak, |ui, a| ui.on_settings(a));
-            let settings = SettingsPage::new(&window, backend.clone(), on_settings);
-            let stack = gtk::Stack::new();
-            stack.set_hhomogeneous(false);
-            stack.set_vhomogeneous(false);
-            stack.set_hexpand(true);
-            stack.add_named(&library.widget(), Some("library"));
-            stack.add_named(&details.widget(), Some("details"));
-            stack.add_named(&import.widget(), Some("import"));
-            stack.add_named(&updates.widget(), Some("updates"));
-
-            let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            split.append(&sidebar.root);
-            split.append(&sidebar.rail);
-            split.append(&stack);
-            let shell = gtk::Stack::new();
-            shell.set_hhomogeneous(false);
-            shell.set_vhomogeneous(false);
-            shell.add_named(&split, Some("main"));
-            shell.add_named(&settings.widget(), Some("settings"));
+            let import = ImportPage::new(backend.clone(), forward(weak, |ui, a| ui.on_import(a)));
+            center.set_listener(forward(weak, |ui, c| ui.on_update_change(c)));
+            let pages = Pages::new(weak, &window, &backend, &center);
+            pages.stack.add_named(&import.widget(), Some("import"));
             let overlay = gtk::Overlay::new();
-            overlay.set_child(Some(&shell));
+            overlay.set_child(Some(&pages.root));
             let toasts = adw::ToastOverlay::new();
             toasts.set_child(Some(&overlay));
             window.set_content(Some(&toasts));
@@ -143,27 +123,23 @@ impl Ui {
                 backend,
                 styler,
                 toasts,
-                shell,
-                stack,
+                overlay: overlay.clone(),
+                pages: RefCell::new(pages),
                 details_origin: std::cell::Cell::new(Page::Library),
                 settings_return_focus: glib::WeakRef::new(),
                 started: std::cell::Cell::new(false),
-                settings,
-                sidebar,
-                library,
-                details,
                 import,
                 center,
-                updates,
+                last_snapshot: RefCell::default(),
+                reload_error: RefCell::default(),
                 reload_generation: std::cell::Cell::new(0),
                 folders: FolderWatch::default(),
             };
-            ui.add_breakpoints();
             ui.report_save_failures(weak.clone());
             ui.install_drop(&overlay, weak.clone());
             ui.install_actions(weak.clone());
             let view = ui.backend.config.borrow().appearance.view;
-            ui.library.set_view(view);
+            ui.pages().library.set_view(view);
             ui.apply_appearance();
             ui
         })
@@ -198,7 +174,7 @@ impl Ui {
         self.reload();
         // GTK's own pick lands on the Settings row at the bottom.
         self.select_page(Page::Library);
-        self.sidebar.focus_current();
+        self.pages().sidebar.focus_current();
         self.watch_network();
         self.watch_folders();
         self.schedule_checks();
@@ -334,21 +310,22 @@ impl Ui {
             Page::Updates => "updates",
             Page::Import => "import",
             Page::Settings => {
-                if self.shell.visible_child_name().as_deref() != Some("settings") {
+                if self.pages().shell.visible_child_name().as_deref() != Some("settings") {
                     self.settings_return_focus
                         .set(gtk::prelude::RootExt::focus(&self.window).as_ref());
                 }
-                self.shell.set_visible_child_name("settings");
-                self.settings.focus();
+                self.pages().shell.set_visible_child_name("settings");
+                self.pages().settings.focus();
                 return;
             }
         };
         self.settings_return_focus.set(None);
-        self.shell.set_visible_child_name("main");
-        self.stack.set_visible_child_name(name);
-        self.details.forget();
+        self.pages().shell.set_visible_child_name("main");
+        self.pages().stack.set_visible_child_name(name);
+        self.pages().details.forget();
         self.select_page(page);
-        self.sidebar
+        self.pages()
+            .sidebar
             .set_import_step((page == Page::Import).then(|| self.import.step()));
     }
 
@@ -365,7 +342,7 @@ impl Ui {
             let ticker = glib::timeout_add_local(std::time::Duration::from_millis(80), move || {
                 let latest = progress_ui.reload_generation.get() == generation;
                 if let Some((done, total)) = rx.try_iter().last().filter(|_| latest) {
-                    progress_ui.library.set_loading(done, total);
+                    progress_ui.pages().library.set_loading(done, total);
                 }
                 glib::ControlFlow::Continue
             });
@@ -380,57 +357,43 @@ impl Ui {
                 return;
             }
             match result {
-                Ok(snap) => ui.apply_snapshot(&snap),
-                Err(e) => ui.library.set_error(&crate::widgets::error_text(&e)),
+                Ok(snap) => {
+                    ui.reload_error.borrow_mut().take();
+                    ui.center.reconcile(&snap.entries);
+                    ui.apply_snapshot(&snap);
+                    ui.refresh_details(&snap);
+                    ui.refresh_update_summary();
+                    ui.last_snapshot.replace(Some(snap));
+                }
+                Err(error) => {
+                    ui.pages().library.set_error(&widgets::error_text(&error));
+                    ui.reload_error.replace(Some(error));
+                }
             }
         });
-    }
-
-    /// The Library drops secondary columns below 980 sp. The icon rail
-    /// starts below 900 sp, and details use one column below 820 sp.
-    /// Only the last matching breakpoint applies, so narrower ones repeat
-    /// the Library column and sidebar setters they still need.
-    fn add_breakpoints(&self) {
-        let settings = self.window.settings();
-        let fewer_columns = library_page::secondary_columns_breakpoint(&settings);
-        self.library.add_compact_setters(&fewer_columns);
-        self.window.add_breakpoint(fewer_columns);
-        let compact = widgets::width_breakpoint(900.0, &settings);
-        let narrow = widgets::width_breakpoint(820.0, &settings);
-        let tight = widgets::width_breakpoint(575.0, &settings);
-        for bp in [&compact, &narrow, &tight] {
-            bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
-            self.settings.add_compact_setters(bp);
-            bp.add_setter(&self.sidebar.rail, "visible", Some(&true.to_value()));
-            self.library.add_compact_setters(bp);
-        }
-        for bp in [&narrow, &tight] {
-            self.details.add_narrow_setters(bp);
-            self.library.add_narrow_setters(bp);
-        }
-        self.library.add_tight_setters(&tight);
-        self.window.add_breakpoint(compact);
-        self.window.add_breakpoint(narrow);
-        self.window.add_breakpoint(tight);
     }
 
     fn on_settings(self: &Rc<Self>, action: SettingsAction) {
         match action {
             SettingsAction::Back => {
-                self.shell.set_visible_child_name("main");
+                self.pages().shell.set_visible_child_name("main");
                 if let Some(focus) = self
                     .settings_return_focus
                     .upgrade()
                     .filter(|w| w.is_mapped())
                 {
                     focus.grab_focus();
+                } else if self.pages().stack.visible_child_name().as_deref() == Some("details") {
+                    self.pages().details.focus();
+                } else {
+                    self.pages().sidebar.focus_current();
                 }
                 self.settings_return_focus.set(None);
-                self.details.refresh();
+                self.pages().details.refresh();
             }
             SettingsAction::Saved => self.import.refresh_drop_hint(),
             SettingsAction::Reload => {
-                self.settings.refresh_search();
+                self.pages().settings.refresh_search();
                 self.watch_folders();
                 self.import.refresh_location();
                 self.reload();
@@ -438,6 +401,11 @@ impl Ui {
             }
             SettingsAction::Updates => self.center.set_config(&self.backend.config.borrow()),
             SettingsAction::Appearance => self.apply_appearance(),
+            SettingsAction::Language => {
+                let ui = self.clone();
+                // Let GtkDropDown finish activating and dismiss its popup first.
+                glib::idle_add_local_once(move || ui.change_language());
+            }
             SettingsAction::Toast(text) => self.toast(&text),
         }
     }
@@ -453,32 +421,32 @@ impl Ui {
     }
 
     fn apply_snapshot(&self, snap: &crate::backend::Snapshot) {
-        self.center.reconcile(&snap.entries);
-        self.settings.set_kept_size(snap.storage.1);
+        self.pages().settings.set_kept_size(snap.storage.1);
         widgets::set_icons(snap.icons.clone());
-        self.library.set_snapshot(snap);
-        self.updates.set_entries(&snap.entries);
-        self.refresh_details(snap);
+        self.pages().library.set_snapshot(snap);
+        self.pages().updates.set_entries(&snap.entries);
         let backend = self.backend.clone();
-        self.sidebar.set_snapshot(snap, move |p| backend.display(p));
-        self.sidebar
+        self.pages()
+            .sidebar
+            .set_snapshot(snap, move |p| backend.display(p));
+        self.pages()
+            .sidebar
             .set_storage(snap.storage.0, snap.storage.1, snap.disk);
-        self.refresh_update_summary();
     }
 
     /// Keeps an open details page in step with the library; leaves it if
     /// the app is gone.
     fn refresh_details(&self, snap: &crate::backend::Snapshot) {
-        let Some(id) = self.details.app_id() else {
+        let Some(id) = self.pages().details.app_id() else {
             return;
         };
         match snap.entries.iter().find(|e| e.id() == Some(id.as_str())) {
             Some(entry) => {
                 let mut entry = entry.clone();
                 entry.update = self.center.state().versions().remove(&id);
-                self.details.show(entry);
+                self.pages().details.show(entry);
             }
-            None if self.stack.visible_child_name().as_deref() == Some("details") => {
+            None if self.pages().stack.visible_child_name().as_deref() == Some("details") => {
                 self.navigate(self.details_origin.get());
             }
             None => {}
@@ -489,28 +457,33 @@ impl Ui {
     /// row stands in for it.
     fn select_page(&self, page: Page) {
         let location = (page == Page::Library)
-            .then(|| self.library.location())
+            .then(|| self.pages().library.location())
             .flatten();
-        self.sidebar.select(page, location.as_deref());
+        self.pages().sidebar.select(page, location.as_deref());
     }
 
     fn show_details(&self, entry: Entry, origin: Page) {
         if entry.record.is_none() {
             return;
         }
+        self.set_details_origin(origin);
+        self.pages().details.show(entry);
+        self.pages().stack.set_visible_child_name("details");
+        self.select_page(origin);
+        self.pages()
+            .sidebar
+            .set_import_step((origin == Page::Import).then(|| self.import.step()));
+        self.pages().details.focus();
+    }
+
+    fn set_details_origin(&self, origin: Page) {
         self.details_origin.set(origin);
         let (section, action) = if origin == Page::Import {
             (gettext("Import"), gettext("Back to Import"))
         } else {
             (gettext("Library"), gettext("Back to Library"))
         };
-        self.details.set_back_target(&section, &action);
-        self.details.show(entry);
-        self.stack.set_visible_child_name("details");
-        self.select_page(origin);
-        self.sidebar
-            .set_import_step((origin == Page::Import).then(|| self.import.step()));
-        self.details.focus();
+        self.pages().details.set_back_target(&section, &action);
     }
 
     fn on_details(self: &Rc<Self>, action: DetailsAction) {
@@ -557,13 +530,13 @@ impl Ui {
         match action {
             SidebarAction::Navigate(page) => {
                 if page == Page::Library {
-                    self.library.set_location(None, String::new());
+                    self.pages().library.set_location(None, String::new());
                 }
                 self.navigate(page);
             }
             SidebarAction::Location(dir) => {
                 let name = self.backend.display(&dir);
-                self.library.set_location(Some(dir.clone()), name);
+                self.pages().library.set_location(Some(dir.clone()), name);
                 self.navigate(Page::Library);
             }
         }
@@ -577,9 +550,9 @@ impl Ui {
             Action::Adopt(paths) => self.import(paths),
             Action::Reload => self.reload(),
             Action::ClearLocation => {
-                self.library.set_location(None, String::new());
+                self.pages().library.set_location(None, String::new());
                 self.select_page(Page::Library);
-                self.library.focus_search();
+                self.pages().library.focus_search();
             }
             Action::ViewChanged(view) => {
                 self.backend.config.borrow_mut().appearance.view = view;
@@ -767,7 +740,7 @@ impl Ui {
             move || {
                 if !check_updates {
                     // The focused source card is about to be replaced.
-                    ui.details.focus();
+                    ui.pages().details.focus();
                 }
                 ui.reload();
                 if check_updates {
@@ -797,12 +770,16 @@ impl Ui {
     }
 
     fn on_update_change(self: &Rc<Self>, change: Change) {
-        self.updates.on_change(&change);
+        self.pages().updates.on_change(&change);
         match &change {
-            Change::Progress(_) => self.sidebar.set_queue(self.center.queue()),
+            Change::Progress(_) => self.pages().sidebar.set_queue(self.center.queue()),
             Change::List => self.refresh_update_summary(),
             Change::Installed(id) => {
-                let name = self.updates.name_of(id).unwrap_or_else(|| id.clone());
+                let name = self
+                    .pages()
+                    .updates
+                    .name_of(id)
+                    .unwrap_or_else(|| id.clone());
                 let wanted = self.backend.config.borrow().notifications.update_installed;
                 self.announce(&fill("{} updated", &[&name]), None, wanted);
                 self.refresh_update_summary();
@@ -813,14 +790,23 @@ impl Ui {
                 if wanted && !self.window.is_active() {
                     let names: Vec<String> = ids
                         .iter()
-                        .map(|id| self.updates.name_of(id).unwrap_or_else(|| id.clone()))
+                        .map(|id| {
+                            self.pages()
+                                .updates
+                                .name_of(id)
+                                .unwrap_or_else(|| id.clone())
+                        })
                         .collect();
                     let title = plural("{n} update available", "{n} updates available", ids.len());
                     self.notify_desktop(&title, Some(&names.join(", ")));
                 }
             }
             Change::Failed(id, why) => {
-                let name = self.updates.name_of(id).unwrap_or_else(|| id.clone());
+                let name = self
+                    .pages()
+                    .updates
+                    .name_of(id)
+                    .unwrap_or_else(|| id.clone());
                 // Errors are always announced (Settings → Notifications).
                 self.announce(&fill("Couldn’t update {}", &[&name]), Some(why), true);
             }
@@ -869,30 +855,32 @@ impl Ui {
     /// Relative times age while the window stays open; the minute tick
     /// redraws them.
     fn refresh_times(&self) {
-        self.library.set_checked(&self.checked_text());
-        self.updates.refresh_times();
+        self.pages().library.set_checked(&self.checked_text());
+        self.pages().updates.refresh_times();
     }
 
     /// Badge, library chips, footer and queue card from the update state.
     fn refresh_update_summary(&self) {
         let checked = self.checked_text();
         let versions = self.center.state().versions();
-        if let Some(id) = self.details.app_id() {
-            self.details.set_update(versions.get(&id).cloned());
+        if let Some(id) = self.pages().details.app_id() {
+            self.pages().details.set_update(versions.get(&id).cloned());
         }
-        self.sidebar
+        self.pages()
+            .sidebar
             .set_updates(self.center.state().actionable().count());
-        self.sidebar.set_queue(self.center.queue());
-        self.library.set_updates(versions);
-        self.library
+        self.pages().sidebar.set_queue(self.center.queue());
+        self.pages().library.set_updates(versions);
+        self.pages()
+            .library
             .set_footer(&checked, &self.backend.display(&self.backend.apps_dir()));
     }
 
     fn on_import(self: &Rc<Self>, action: ImportAction) {
         match action {
             ImportAction::Step(step) => {
-                if self.stack.visible_child_name().as_deref() == Some("import") {
-                    self.sidebar.set_import_step(Some(step));
+                if self.pages().stack.visible_child_name().as_deref() == Some("import") {
+                    self.pages().sidebar.set_import_step(Some(step));
                 }
             }
             ImportAction::ChooseFiles { replace } => self.choose_files(replace),
@@ -902,7 +890,7 @@ impl Ui {
             ImportAction::Details(entry) => self.show_details(entry, Page::Import),
             ImportAction::OpenSettings => {
                 self.navigate(Page::Settings);
-                self.settings.show_section("storage");
+                self.pages().settings.show_section("storage");
             }
             ImportAction::Review => self.navigate(Page::Import),
             ImportAction::Toast(text) => self.toast(&text),
@@ -921,12 +909,12 @@ impl Ui {
             self.window.add_action(&action);
         };
         add("search", |ui| {
-            if ui.shell.visible_child_name().as_deref() == Some("settings") {
-                ui.settings.focus_search();
+            if ui.pages().shell.visible_child_name().as_deref() == Some("settings") {
+                ui.pages().settings.focus_search();
                 return;
             }
             ui.navigate(Page::Library);
-            ui.library.focus_search();
+            ui.pages().library.focus_search();
         });
         add("import", |ui| ui.choose_files(false));
         add("check-updates", |ui| ui.check_updates());

@@ -156,6 +156,15 @@ impl UpdatesPage {
         page
     }
 
+    pub fn restore_from(&self, previous: &Self) {
+        self.manual
+            .toggle
+            .set_expanded(previous.manual.toggle.is_expanded());
+        self.history
+            .toggle
+            .set_expanded(previous.history.toggle.is_expanded());
+    }
+
     pub fn widget(&self) -> gtk::Widget {
         self.root.clone().upcast()
     }

@@ -44,7 +44,7 @@ fn main() -> gtk::glib::ExitCode {
     }
     // SAFETY: this runs on the only thread, before logging, GTK or Tokio starts.
     unsafe { gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "") };
-    i18n::init();
+    i18n::set_language(None);
     logging::init();
     // X11 window class, matched against the desktop entry's StartupWMClass.
     gtk::glib::set_prgname(Some(APP_ID));

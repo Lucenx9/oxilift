@@ -167,7 +167,9 @@ association. The development AppImage build runs on manual dispatch.
 
 ## Translations
 
-Strings are extracted with `build-aux/update-pot.sh` into `po/oxilift.pot`. To start a language, copy it to `po/<lang>.po` and add the code to `po/LINGUAS`; to refresh one, run `msgmerge -U po/<lang>.po po/oxilift.pot`. Italian is included. To try a translation from a build folder: `msgfmt -o target/locale/it/LC_MESSAGES/oxilift.mo po/it.po` and run with `LANGUAGE=it OXILIFT_LOCALEDIR=target/locale`.
+Choose **Settings → Appearance → Language** to switch immediately. **Auto** follows your system language. Each available language is listed under its own name.
+
+Run `build-aux/update-pot.sh` to extract strings into `po/oxilift.pot`. To add a language, copy the template to `po/<lang>.po` and add its code to `po/LINGUAS`. Use `msgmerge -U po/<lang>.po po/oxilift.pot` to refresh an existing translation. Cargo compiles and bundles the listed catalogs when you build Oxilift. To preview a compiled override, place it at `<directory>/<lang>/LC_MESSAGES/oxilift.mo` and set `OXILIFT_LOCALEDIR=<directory>`.
 
 Rust 1.92 or newer, GTK 4 + libadwaita ≥ 1.5. `crates/oxilift-core` holds the application logic and `crates/oxilift-gtk` provides the UI. Decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 

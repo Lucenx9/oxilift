@@ -175,6 +175,14 @@ impl Form {
         }
     }
 
+    pub fn restore_from(&self, old: &Self) {
+        self.menu.set_active(old.menu.is_active());
+        self.icon.set_active(old.icon.is_active());
+        self.handlers.set_active(old.handlers.is_active());
+        self.path.set_active(old.path.is_active());
+        self.name.set_text(&old.name.text());
+    }
+
     pub fn chosen(&self) -> (Integration, Option<String>) {
         let name = self.name.text().trim().to_owned();
         let integration = Integration {
@@ -216,6 +224,7 @@ pub(super) struct Location {
     note: gtk::Label,
     transfer: gtk::Box,
     move_button: gtk::CheckButton,
+    copy_button: gtk::CheckButton,
 }
 
 impl Location {
@@ -267,6 +276,7 @@ impl Location {
             note,
             transfer,
             move_button,
+            copy_button: copy,
         };
         location.set_folder(backend, &backend.apps_dir());
         location
@@ -279,6 +289,11 @@ impl Location {
         self.in_place.set(in_place);
         self.note.set_visible(in_place);
         self.transfer.set_visible(!in_place);
+    }
+
+    pub fn restore_from(&self, old: &Self) {
+        self.move_button.set_active(old.move_button.is_active());
+        self.copy_button.set_active(old.copy_button.is_active());
     }
 
     pub fn chosen(&self) -> InstallMode {

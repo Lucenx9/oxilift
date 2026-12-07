@@ -361,13 +361,31 @@ fn fill_chips(ctx: &C, chips: &gtk::FlowBox) {
     }
 }
 
-pub(super) fn appearance(ctx: &C) -> Section {
+pub(super) fn appearance(ctx: &C) -> (Section, gtk::DropDown) {
     let mut s = Section::new(
         "appearance",
         &gettext("Appearance"),
         "preferences-desktop-appearance-symbolic",
     );
     let cfg = ctx.cfg().appearance.clone();
+    let c = ctx.clone();
+    let options = crate::i18n::language_options();
+    let current = options
+        .iter()
+        .find(|(code, _)| *code == cfg.language.as_deref())
+        .and_then(|(code, _)| *code);
+    let language = choice(options, current, move |code| {
+        c.change(
+            |cfg| cfg.appearance.language = code.map(str::to_owned),
+            SettingsAction::Language,
+        );
+    });
+    let title = gettext("Language");
+    let description = gettext("Auto follows the system language");
+    s.push(
+        &title,
+        Row::described(&title, &description).build(&language).0,
+    );
     let c = ctx.clone();
     let theme = theme_cards(
         vec![
@@ -402,7 +420,7 @@ pub(super) fn appearance(ctx: &C) -> Section {
     );
     let title = gettext("Density");
     s.push(&title, Row::plain(&title).build(&density).0);
-    s
+    (s, language)
 }
 
 pub(super) fn notifications(ctx: &C) -> Section {

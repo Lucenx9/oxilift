@@ -10,6 +10,7 @@ crates/oxilift-gtk/src/details/parts.rs
 crates/oxilift-gtk/src/details/source_dialog.rs
 crates/oxilift-gtk/src/details/versions.rs
 crates/oxilift-gtk/src/i18n.rs
+crates/oxilift-gtk/src/i18n/catalogs.rs
 crates/oxilift-gtk/src/import_page/checks.rs
 crates/oxilift-gtk/src/import_page/mod.rs
 crates/oxilift-gtk/src/import_page/options.rs

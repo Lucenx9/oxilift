@@ -63,7 +63,7 @@ impl Locations {
         any
     }
 
-    fn rows(&self) -> impl Iterator<Item = gtk::ListBoxRow> + '_ {
+    pub(super) fn rows(&self) -> impl Iterator<Item = gtk::ListBoxRow> + '_ {
         (0..).map_while(|i| self.list.row_at_index(i))
     }
 }

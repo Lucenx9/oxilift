@@ -41,7 +41,7 @@ pub(super) fn attach(anchor: &gtk::Box, button: &gtk::Button, action: &gio::Acti
     popover.set_child(Some(&content));
     popover.set_parent(anchor);
 
-    action.connect_state_notify(glib::clone!(
+    let sync = glib::clone!(
         #[weak]
         heading,
         #[weak]
@@ -50,7 +50,7 @@ pub(super) fn attach(anchor: &gtk::Box, button: &gtk::Button, action: &gio::Acti
         scroll,
         #[weak]
         button,
-        move |action| {
+        move |action: &gio::Action| {
             let Some((version, body)) = action
                 .state()
                 .and_then(|state| state.get::<(String, String)>())
@@ -63,7 +63,15 @@ pub(super) fn attach(anchor: &gtk::Box, button: &gtk::Button, action: &gio::Acti
             scroll.set_visible(!body.is_empty());
             button.update_property(&[gtk::accessible::Property::Description(&title)]);
         }
-    ));
+    );
+    sync(action);
+    let handler = Cell::new(Some(action.connect_state_notify(sync)));
+    let action = action.downgrade();
+    anchor.connect_destroy(move |_| {
+        if let (Some(action), Some(handler)) = (action.upgrade(), handler.take()) {
+            action.disconnect(handler);
+        }
+    });
     connect_preview(anchor, button, &popover, &scroll);
 }
 

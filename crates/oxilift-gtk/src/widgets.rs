@@ -132,9 +132,15 @@ pub fn width_breakpoint_with_text_allowance(
     };
     let breakpoint = adw::Breakpoint::new(condition(settings));
     let weak = breakpoint.downgrade();
-    settings.connect_gtk_font_name_notify(move |settings| {
+    let handler = settings.connect_gtk_font_name_notify(move |settings| {
         if let Some(breakpoint) = weak.upgrade() {
             breakpoint.set_condition(Some(&condition(settings)));
+        }
+    });
+    let settings = settings.downgrade();
+    breakpoint.add_weak_ref_notify_local(move || {
+        if let Some(settings) = settings.upgrade() {
+            settings.disconnect(handler);
         }
     });
     breakpoint

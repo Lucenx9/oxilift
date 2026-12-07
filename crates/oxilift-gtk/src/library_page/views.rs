@@ -542,7 +542,7 @@ mod tests {
     #[ignore = "requires a GTK display"]
     fn library_column_labels_fit_with_large_text() {
         assert!(adw::init().is_ok());
-        crate::i18n::init();
+        crate::i18n::set_language(None);
         let Some(settings) = gtk::Settings::default() else {
             panic!("Expected GTK display settings");
         };
