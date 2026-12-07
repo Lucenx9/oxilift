@@ -49,6 +49,7 @@ pub struct Ui {
 struct FolderWatch {
     monitors: std::cell::RefCell<Vec<gio::FileMonitor>>,
     reload_pending: std::cell::Cell<Option<bool>>,
+    managed_files: RefCell<BTreeSet<PathBuf>>,
 }
 
 /// A move higher in the tree can leave a content monitor attached to the
@@ -69,7 +70,7 @@ fn folder_ancestors(paths: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, BTreeSet<Pat
 }
 
 /// A watched path may contain a symlink whose target is temporarily gone.
-fn folder_target(path: &Path) -> PathBuf {
+fn watch_target(path: &Path) -> PathBuf {
     let mut unresolved = path.to_path_buf();
     // Bound the walk like Linux pathname resolution when links cycle.
     for _ in 0..40 {
@@ -197,13 +198,33 @@ impl Ui {
         for monitor in monitors.drain(..) {
             monitor.cancel();
         }
-        let targets: BTreeSet<_> = paths.iter().map(|path| folder_target(path)).collect();
-        let watched_paths = paths.union(&targets).cloned().collect();
-        for (parent, children) in folder_ancestors(&watched_paths) {
-            monitors.extend(self.monitor_directory(&parent, children));
-        }
+        let targets: BTreeSet<_> = paths.iter().map(|path| watch_target(path)).collect();
+        let managed = self.folders.managed_files.borrow();
+        let watched_paths = paths
+            .union(&targets)
+            .cloned()
+            .chain(managed.iter().cloned())
+            .chain(managed.iter().map(|path| watch_target(path)))
+            .collect();
+        let mut directories = folder_ancestors(&watched_paths);
         for path in targets.iter().filter(|path| path.is_dir()) {
-            monitors.extend(self.monitor_directory(path, BTreeSet::new()));
+            directories.entry(path.clone()).or_default();
+        }
+        for (path, children) in directories {
+            monitors.extend(self.monitor_directory(&path, children, targets.contains(&path)));
+        }
+    }
+
+    fn watch_managed_files(self: &Rc<Self>, entries: &[Entry]) {
+        let paths = entries
+            .iter()
+            .filter_map(|entry| entry.record.as_ref())
+            .flat_map(|app| std::iter::once(&app.path).chain(app.versions.iter().map(|v| &v.path)))
+            .filter_map(|path| std::path::absolute(path).ok())
+            .collect();
+        if *self.folders.managed_files.borrow() != paths {
+            self.folders.managed_files.replace(paths);
+            self.watch_folders();
         }
     }
 
@@ -211,12 +232,12 @@ impl Ui {
         self: &Rc<Self>,
         path: &Path,
         children: BTreeSet<PathBuf>,
+        watch_contents: bool,
     ) -> Option<gio::FileMonitor> {
         let monitor = gio::File::for_path(path)
             .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
             .ok()?;
         let directory = path.to_owned();
-        let rewatch = !children.is_empty();
         let weak = Rc::downgrade(self);
         monitor.connect_changed(move |_, file, other, event| {
             if matches!(
@@ -225,15 +246,14 @@ impl Ui {
             ) {
                 return;
             }
-            if rewatch {
-                let touched = [Some(file), other]
+            let rewatch = !children.is_empty()
+                && [Some(file), other]
                     .into_iter()
                     .flatten()
                     .filter_map(gio::File::path)
                     .any(|changed| changed == directory || children.contains(&changed));
-                if !touched {
-                    return;
-                }
+            if !watch_contents && !rewatch {
+                return;
             }
             if let Some(ui) = weak.upgrade() {
                 ui.queue_folder_reload(rewatch);
@@ -359,6 +379,7 @@ impl Ui {
             match result {
                 Ok(snap) => {
                     ui.reload_error.borrow_mut().take();
+                    ui.watch_managed_files(&snap.entries);
                     ui.center.reconcile(&snap.entries);
                     ui.apply_snapshot(&snap);
                     ui.refresh_details(&snap);
