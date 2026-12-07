@@ -217,13 +217,12 @@ fn persist_image(
     dir: &Path,
     available: &Available,
 ) -> io::Result<PathBuf> {
-    let url = Url::parse(&available.url).ok();
-    let url_name = url.as_ref().and_then(|u| u.path_segments()?.next_back());
+    let url_name = download_name_from_url(&available.url);
     let names = available
         .filename
         .as_deref()
         .into_iter()
-        .chain(url_name)
+        .chain(url_name.as_deref())
         .filter(|name| super::valid_image_filename(Path::new(name)));
     let name_too_long = rustix::io::Errno::NAMETOOLONG.raw_os_error();
     for name in names {
@@ -242,6 +241,16 @@ fn persist_image(
     let path = dir.join("app.AppImage");
     file.persist(&path).map_err(|error| error.error)?;
     Ok(path)
+}
+
+fn download_name_from_url(url: &str) -> Option<String> {
+    let url = Url::parse(url).ok()?;
+    let segment = url.path_segments()?.next_back()?;
+    let bytes = glib::Uri::unescape_bytes(segment, Some("/")).ok()?;
+    std::str::from_utf8(&bytes)
+        .ok()
+        .filter(|name| !name.contains('\0'))
+        .map(str::to_owned)
 }
 
 pub(super) struct Verified {
