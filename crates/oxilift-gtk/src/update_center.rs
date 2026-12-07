@@ -18,6 +18,7 @@ use oxilift_core::updates::{
     Available, Client, FailureReason, HistoryEntry, InstalledIdentity, JobState, UpdateEvent,
     Updater, UpdaterConfig,
 };
+use tokio::sync::watch;
 
 use crate::backend::{blocking, lock, runtime, Entry, SourceKind};
 
@@ -378,6 +379,7 @@ pub struct UpdateCenter {
     retry: RefCell<HashSet<String>>,
     /// A check was asked for while one ran; it may predate the request.
     check_again: Cell<bool>,
+    pause_suggestions: watch::Sender<bool>,
     suggesting: Cell<bool>,
     suggest_again: Cell<bool>,
     listener: RefCell<Option<Listener>>,
@@ -414,6 +416,7 @@ impl UpdateCenter {
             require_checksum: Cell::new(config.updates.require_checksum),
             retry: RefCell::default(),
             check_again: Cell::default(),
+            pause_suggestions: watch::channel(false).0,
             suggesting: Cell::default(),
             suggest_again: Cell::default(),
             listener: RefCell::default(),
@@ -516,6 +519,7 @@ impl UpdateCenter {
             state.changed_during_check.clear();
             state.present_during_check.clear();
         }
+        self.pause_suggestions.send_replace(true);
         let retries = std::mem::take(&mut *self.retry.borrow_mut());
         self.notify(Change::List);
         let weak = self.me.clone();
@@ -529,16 +533,22 @@ impl UpdateCenter {
                 center.finish_check(found, retries);
             }
         });
-        self.suggest_sources();
     }
 
     fn suggest_sources(&self) {
+        if self.state.borrow().checking {
+            return;
+        }
         if self.suggesting.replace(true) {
             self.suggest_again.set(true);
             return;
         }
         let weak = self.me.clone();
-        let (client, library) = (self.client.clone(), self.library.clone());
+        let client = self
+            .client
+            .clone()
+            .with_suggestion_pause(self.pause_suggestions.subscribe());
+        let library = self.library.clone();
         let searched = self.state.borrow().searched.clone();
         glib::spawn_future_local(async move {
             let found = runtime()
@@ -600,6 +610,11 @@ impl UpdateCenter {
             self.check();
         } else {
             self.check_for_retries();
+        }
+        // Keep suggestions paused across queued checks using the same GitHub quota.
+        if !self.state.borrow().checking {
+            self.pause_suggestions.send_replace(false);
+            self.suggest_sources();
         }
     }
 
@@ -1494,5 +1509,38 @@ mod tests {
         pending.insert("failed".to_owned(), job(failed("x")));
         merge(&mut pending, BTreeMap::new(), |_| false);
         assert_eq!(pending.keys().collect::<Vec<_>>(), ["busy"]);
+    }
+
+    #[test]
+    fn suggestions_wait_until_configured_checks_finish() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path());
+        let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
+        glib::MainContext::new()
+            .with_thread_default(|| {
+                let center = UpdateCenter::new(&Config::default(), &paths, library).unwrap();
+                center.check();
+                center.check();
+
+                assert!(center.state().checking);
+                assert!(*center.pause_suggestions.borrow());
+                assert!(
+                    !center.suggesting.get(),
+                    "suggestions started during configured checks"
+                );
+                center.finish_check(Ok(Found::default()), HashSet::new());
+                assert!(center.state().checking);
+                assert!(*center.pause_suggestions.borrow());
+                assert!(
+                    !center.suggesting.get(),
+                    "suggestions skipped the queued check"
+                );
+
+                center.finish_check(Ok(Found::default()), HashSet::new());
+                assert!(!center.state().checking);
+                assert!(!*center.pause_suggestions.borrow());
+                assert!(center.suggesting.get());
+            })
+            .unwrap();
     }
 }

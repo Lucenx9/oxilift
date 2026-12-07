@@ -104,13 +104,14 @@ impl Library {
             current: &record,
             pruned: &pruned,
         };
-        let pending = old
+        let update_from = old
             .as_ref()
-            .filter(|_| previous == PreviousVersion::KeepVerified)
+            .filter(|_| previous == PreviousVersion::KeepVerified);
+        let pending = update_from
             .map(|old| PendingUpdate::begin(&self.paths, old, &info.path, cleanup))
             .transpose()?;
-        let placement = if pending.is_some() {
-            Placement::apply_update(info, &dest)
+        let placement = if let Some(old) = update_from {
+            Placement::apply_update(info, &dest, &old.path)
         } else {
             Placement::apply(info, &dest, opts.mode)
         }
@@ -422,9 +423,17 @@ struct Placement {
 }
 
 impl Placement {
-    fn apply_update(info: &AppImageInfo, dest: &Path) -> Result<Self> {
-        fsutil::set_executable(&info.path)
-            .map_err(LibraryError::io("making the AppImage executable"))?;
+    fn apply_update(info: &AppImageInfo, dest: &Path, previous: &Path) -> Result<Self> {
+        let access = previous
+            .metadata()
+            .map_err(LibraryError::io(
+                "reading the installed AppImage permissions",
+            ))?
+            .mode();
+        // Carry over group and other read/execute access without allowing changes to verified bytes.
+        let permissions = std::fs::Permissions::from_mode(0o700 | (access & 0o055));
+        std::fs::set_permissions(&info.path, permissions)
+            .map_err(LibraryError::io("setting the updated AppImage permissions"))?;
         let mode = if same_entry(&info.path, dest) {
             InstallMode::InPlace
         } else {

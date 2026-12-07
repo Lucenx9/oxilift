@@ -37,7 +37,7 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
 }
 
 pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
-    let status_label = |text: &str, classes: &[&str], lines| {
+    let status_label = |text: &str, classes: &[&str]| {
         if compact {
             let label = wrapped(text, classes);
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -47,7 +47,7 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
                 .bind_property("gtk-font-name", &label, "lines")
                 .transform_to(move |binding, _: Option<glib::GString>| {
                     let settings = binding.source()?.downcast::<gtk::Settings>().ok()?;
-                    Some(lines + i32::from(text_scale(&settings) >= 2.0))
+                    Some(1 + i32::from(text_scale(&settings) >= 2.0))
                 })
                 .sync_create()
                 .build();
@@ -71,14 +71,13 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
         Status::NotIntegrated => gettext("Outside app menu"),
         Status::Unmanaged => gettext("Ready to import"),
     };
-    let description = status_label(&description, &["ox-label", "ox-muted"], 1);
+    let description = status_label(&description, &["ox-label", "ox-muted"]);
     menu.append(&description);
     status.append(&menu);
     if entry.missing {
         let missing = status_label(
             &gettext("File missing"),
             &["ox-label", "ox-library-missing"],
-            2,
         );
         missing.set_tooltip_text(Some(&fill(
             "Not found at {}",

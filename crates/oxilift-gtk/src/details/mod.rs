@@ -199,7 +199,13 @@ impl DetailsPage {
             return;
         };
         let same = Sameness::of(self.shown.borrow().as_ref(), &entry, &record);
-        if same.everything {
+        if same.except_running {
+            if let Some(cards) = self.version_cards.borrow().as_ref() {
+                for card in cards {
+                    card.set_running(entry.running);
+                }
+            }
+            self.shown.replace(Some(entry));
             return;
         }
         let first = self.app_id().as_deref() != Some(record.id.as_str());
@@ -541,8 +547,8 @@ fn short_date(ts: u64) -> String {
 
 /// What a newly shown entry shares with the one on screen.
 struct Sameness {
-    /// Nothing on screen would change.
-    everything: bool,
+    /// Only the running indicator may need to change.
+    except_running: bool,
     settings: bool,
     launch: bool,
 }
@@ -551,15 +557,14 @@ impl Sameness {
     fn of(old: Option<&Entry>, new: &Entry, record: &oxilift_core::library::AppRecord) -> Self {
         let Some((old, old_record)) = old.and_then(|o| Some((o, o.record.as_ref()?))) else {
             return Self {
-                everything: false,
+                except_running: false,
                 settings: false,
                 launch: false,
             };
         };
         let same_app = old_record.id == record.id;
         Self {
-            everything: old_record == record
-                && old.running == new.running
+            except_running: old_record == record
                 && old.update == new.update
                 && old.icon == new.icon
                 && (&old.status, old.missing, old.size, &old.kept_sizes)

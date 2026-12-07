@@ -12,9 +12,14 @@ use crate::widgets::{self, hbox, label};
 pub(super) struct Card {
     pub widget: gtk::Widget,
     pub rollback: Vec<(String, gtk::Button)>,
+    in_use: gtk::Label,
 }
 
 impl Card {
+    pub(super) fn set_running(&self, running: bool) {
+        self.in_use.set_visible(running);
+    }
+
     pub(super) fn focused_rollback(&self) -> Option<&str> {
         self.rollback
             .iter()
@@ -48,15 +53,12 @@ pub(super) fn versions(ctx: &Ctx) -> Card {
     }
     let r = &ctx.record;
     let current_note = fill("Current · installed {}", &[&short_date(r.installed_at)]);
-    let in_use: gtk::Widget = if ctx.entry.running {
-        label(&gettext("In use"), &["ox-ok", "ox-label"]).upcast()
-    } else {
-        gtk::Box::new(gtk::Orientation::Horizontal, 0).upcast()
-    };
+    let in_use = label(&gettext("In use"), &["ox-ok", "ox-label"]);
+    in_use.set_visible(ctx.entry.running);
     body.append(&row(
         r.version.as_deref().unwrap_or("—"),
         &current_note,
-        &in_use,
+        in_use.upcast_ref(),
         "current",
     ));
     let mut kept: Vec<&KeptVersion> = r.versions.iter().collect();
@@ -70,6 +72,7 @@ pub(super) fn versions(ctx: &Ctx) -> Card {
     Card {
         widget: card.upcast(),
         rollback,
+        in_use,
     }
 }
 

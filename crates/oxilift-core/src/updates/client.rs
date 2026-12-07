@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use reqwest::{header, redirect, RequestBuilder, Response, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha1::{Digest, Sha1};
+use tokio::sync::watch;
 
 use super::{classify, source, zsync, Source, Support, Tag, UpdateError};
 use crate::appimage::Arch;
@@ -104,6 +105,7 @@ pub struct Client {
     pub(super) download_read_timeout: Duration,
     api_base: String,
     authorization: Option<header::HeaderValue>,
+    suggestion_pause: Option<watch::Receiver<bool>>,
 }
 
 const MAX_GITHUB_JSON: usize = 8 * 1024 * 1024;
@@ -168,11 +170,18 @@ impl Client {
             download_read_timeout: read_timeout,
             api_base: "https://api.github.com".into(),
             authorization,
+            suggestion_pause: None,
         })
     }
 
     pub fn with_api_base(mut self, base: impl Into<String>) -> Self {
         self.api_base = base.into();
+        self
+    }
+
+    /// Defers new GitHub suggestion requests while `paused` is true.
+    pub fn with_suggestion_pause(mut self, paused: watch::Receiver<bool>) -> Self {
+        self.suggestion_pause = Some(paused);
         self
     }
 
@@ -233,11 +242,13 @@ impl Client {
         url.query_pairs_mut()
             .append_pair("q", &format!("{app_name} in:name"))
             .append_pair("per_page", "10");
+        self.wait_for_suggestion_resume().await?;
         let matches: SearchResult = self.github_json(url).await?;
         for repo in matches.items {
             let Some((owner, name)) = repo.full_name.split_once('/') else {
                 continue;
             };
+            self.wait_for_suggestion_resume().await?;
             let release = match self.release(owner, name, &Tag::Latest).await {
                 Err(UpdateError::Http(error)) if error.status() == Some(StatusCode::NOT_FOUND) => {
                     continue;
@@ -253,6 +264,16 @@ impl Client {
             }
         }
         Ok(None)
+    }
+
+    async fn wait_for_suggestion_resume(&self) -> Result<(), UpdateError> {
+        if let Some(mut paused) = self.suggestion_pause.clone() {
+            paused
+                .wait_for(|paused| !paused)
+                .await
+                .map_err(|_| UpdateError::Cancelled)?;
+        }
+        Ok(())
     }
 
     fn api_url(&self, segments: &[&str]) -> Result<Url, UpdateError> {

@@ -94,9 +94,19 @@ def check_running_status(desktop, atspi):
         subprocess.run(["xdotool", "key", "F5"], check=True)
         wait_for(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
                  "the Library to show First as running")
+        activate_button(desktop, atspi, "Details for First")
+        wait_for(lambda: "In use" in accessible_names(desktop, atspi.Role.LABEL),
+                 "the Details version to show First as in use")
+        launch = named_button(desktop, atspi, "Launch")
+        tab_to(launch, desktop, atspi)
     finally:
         running.terminate()
         running.wait(timeout=5)
+    wait_for(lambda: "In use" not in accessible_names(desktop, atspi.Role.LABEL),
+             "the Details version to stop showing First as in use")
+    wait_for(lambda: has_focus(launch, atspi), "Launch to keep keyboard focus when First exits")
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    library_search(desktop, atspi)
     wait_for(lambda: "Running" not in accessible_names(desktop, atspi.Role.LABEL),
              "the Library to stop showing First as running after it exits")
     image.unlink()
@@ -224,8 +234,8 @@ def check_sidebar_label(desktop, atspi, name):
         )
 
 
-def activate_button(desktop, atspi, name):
-    button = wait_for(
+def named_button(desktop, atspi, name):
+    return wait_for(
         lambda: next(
             (item for item in accessibles(desktop)
              if item.get_name() == name and item.get_role() == atspi.Role.PUSH_BUTTON),
@@ -233,6 +243,10 @@ def activate_button(desktop, atspi, name):
         ),
         f"the {name} button",
     )
+
+
+def activate_button(desktop, atspi, name):
+    button = named_button(desktop, atspi, name)
     if not button.get_action_iface().do_action(0):
         raise RuntimeError(f"Could not activate the {name} button")
 

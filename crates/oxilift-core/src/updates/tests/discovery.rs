@@ -515,8 +515,19 @@ async fn suggests_first_repo_with_a_host_appimage() {
             &[server.asset(&format!("Demo-{host}.AppImage"), None)],
         ),
     );
+    let response = server.block_path("/repos/a/foreign/releases/latest");
+    let (paused, pause) = tokio::sync::watch::channel(false);
+    let client = server.client().with_suggestion_pause(pause);
+    let suggestion = tokio::spawn(async move { client.suggest_github("Demo Tool").await });
+    server.wait_requests(3).await;
+    paused.send_replace(true);
+    response.add_permits(1);
+    server.assert_no_more_requests(4).await;
+
+    paused.send_replace(false);
+    server.wait_requests(4).await;
     assert_eq!(
-        server.client().suggest_github("Demo Tool").await.unwrap(),
+        suggestion.await.unwrap().unwrap(),
         Some(("b".into(), "demo".into()))
     );
 }
