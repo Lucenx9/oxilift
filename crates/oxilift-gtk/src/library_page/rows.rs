@@ -37,15 +37,6 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
 }
 
 pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
-    let status_label = |text: &str, classes: &[&str]| {
-        if compact {
-            let label = wrapped(text, classes);
-            label.set_tooltip_text(Some(text));
-            label
-        } else {
-            label(text, classes)
-        }
-    };
     let status = vbox(0);
     status.set_valign(gtk::Align::Center);
     let menu = hbox(5);
@@ -60,14 +51,25 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
         Status::NotIntegrated => gettext("Outside app menu"),
         Status::Unmanaged => gettext("Ready to import"),
     };
-    let description = status_label(&description, &["ox-label", "ox-muted"]);
-    menu.append(&description);
+    let caption = label(&description, &["ox-label", "ox-muted"]);
+    if compact {
+        caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        caption.set_tooltip_text(Some(&description));
+    }
+    menu.append(&caption);
     status.append(&menu);
     if entry.missing {
-        let missing = status_label(
-            &gettext("File missing"),
-            &["ox-label", "ox-library-missing"],
-        );
+        let classes = &["ox-label", "ox-library-missing"];
+        let text = gettext("File missing");
+        let missing = if compact {
+            let missing = wrapped(&text, classes);
+            // GtkColumnView can measure the label at its minimum width.
+            missing.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            missing.set_lines(2);
+            missing
+        } else {
+            label(&text, classes)
+        };
         missing.set_tooltip_text(Some(&fill(
             "Not found at {}",
             &[&crate::paths_display(&entry.path)],
