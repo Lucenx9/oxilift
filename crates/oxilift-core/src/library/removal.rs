@@ -313,7 +313,7 @@ pub(super) fn verify_current_image(
         Ok(Some(true)) => Ok(true),
         Ok(Some(false)) => Err(LibraryError::Changed(app.name.clone())),
         Ok(None) => Ok(false),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) if crate::fsutil::path_is_missing(&error) => Ok(false),
         Err(error) => Err(LibraryError::io(format!("checking {}", app.path.display()))(error)),
     }
 }

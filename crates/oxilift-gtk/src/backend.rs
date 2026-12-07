@@ -108,6 +108,7 @@ pub struct Snapshot {
     pub entries: Vec<Entry>,
     /// (folder, number of AppImages in it)
     pub locations: Vec<(PathBuf, usize)>,
+    pub(crate) location_ids: LocationIds,
     /// Bytes of current AppImages and of kept versions.
     pub storage: (u64, u64),
     pub apps_volume: AppsVolume,
@@ -115,6 +116,17 @@ pub struct Snapshot {
     pub in_downloads: Vec<PathBuf>,
     /// App icons, decoded on the worker.
     pub icons: Vec<(PathBuf, gtk::gdk::Texture)>,
+}
+
+pub(crate) type LocationIds = HashMap<PathBuf, (u64, u64)>;
+
+pub(crate) fn path_in_location(path: &Path, location: &Path, ids: &LocationIds) -> bool {
+    path.parent().is_some_and(|parent| {
+        parent == location
+            || ids
+                .get(parent)
+                .is_some_and(|id| ids.get(location) == Some(id))
+    })
 }
 
 /// Managed AppImage bytes on the filesystem that holds the apps folder.
@@ -470,9 +482,11 @@ impl Backend {
                         launcher::launch_managed(&paths, current)?
                     };
                     launch.check_startup()?;
-                    let mut library = lock(&library);
-                    if library.get(&id).is_some() {
-                        library.mark_launched(&id)?;
+                    match lock(&library).mark_launched(&id) {
+                        Ok(()) | Err(LibraryError::NotFound(_)) => {}
+                        Err(error) => {
+                            tracing::warn!(app_id = %id, %error, "could not save last used time");
+                        }
                     }
                 }
                 None => {
@@ -597,10 +611,8 @@ pub fn in_apps_folder(source: &Path, destination: &Path) -> bool {
     if parent == destination {
         return true;
     }
-    let (Ok(parent), Ok(destination)) = (parent.metadata(), destination.metadata()) else {
-        return false;
-    };
-    parent.is_dir() && (parent.dev(), parent.ino()) == (destination.dev(), destination.ino())
+    oxilift_core::fsutil::directory_id(parent)
+        .is_some_and(|id| oxilift_core::fsutil::directory_id(destination) == Some(id))
 }
 
 fn unmanaged_entry(path: PathBuf, running: bool) -> Entry {
@@ -664,24 +676,21 @@ fn build_snapshot(
         progress(entries.len(), total);
     }
 
-    let mut seen = HashSet::new();
-    let locations = std::iter::once(&lib.paths().apps_dir)
-        .chain(watched)
-        .filter(|&dir| seen.insert(dir))
-        .map(|dir| {
-            let n = entries
-                .iter()
-                .filter(|e| e.path.parent() == Some(dir.as_path()))
-                .count();
-            (dir.clone(), n)
-        })
-        .collect();
+    let (locations, location_ids) = snapshot_locations(
+        &entries,
+        std::iter::once(&lib.paths().apps_dir).chain(watched),
+    );
     let kept = entries
         .iter()
         .flat_map(|entry| entry.kept_sizes.values())
         .sum();
     let in_downloads = downloads
-        .filter(|d| !watched.iter().any(|w| w == d))
+        .filter(|dir| {
+            let id = oxilift_core::fsutil::directory_id(dir);
+            !locations.iter().any(|(location, _)| {
+                location == dir || id.is_some_and(|id| location_ids.get(location) == Some(&id))
+            })
+        })
         .map(|d| {
             lib.find_unmanaged(&[d.to_path_buf()])
                 .into_iter()
@@ -692,11 +701,40 @@ fn build_snapshot(
     Snapshot {
         entries,
         locations,
+        location_ids,
         storage: (current, kept),
         apps_volume,
         in_downloads,
         icons: Vec::new(),
     }
+}
+
+fn snapshot_locations<'a>(
+    entries: &[Entry],
+    folders: impl Iterator<Item = &'a PathBuf>,
+) -> (Vec<(PathBuf, usize)>, LocationIds) {
+    let mut seen = HashSet::new();
+    let folders: Vec<_> = folders.filter(|&dir| seen.insert(dir)).collect();
+    let parents: HashSet<_> = folders
+        .iter()
+        .map(|dir| dir.as_path())
+        .chain(entries.iter().filter_map(|entry| entry.path.parent()))
+        .collect();
+    let ids = parents
+        .into_iter()
+        .filter_map(|dir| Some((dir.to_owned(), oxilift_core::fsutil::directory_id(dir)?)))
+        .collect();
+    let locations = folders
+        .into_iter()
+        .map(|dir| {
+            let count = entries
+                .iter()
+                .filter(|entry| path_in_location(&entry.path, dir, &ids))
+                .count();
+            (dir.clone(), count)
+        })
+        .collect();
+    (locations, ids)
 }
 
 #[cfg(test)]
@@ -889,5 +927,28 @@ mod tests {
         let snapshot = build_snapshot(&library, &[archive.clone(), apps.clone()], None, |_, _| {});
 
         assert_eq!(snapshot.locations, vec![(apps, 0), (archive, 0)]);
+    }
+
+    #[test]
+    fn downloads_discovered_through_an_alias_are_not_offered_for_adoption() {
+        let root = tempfile::tempdir().unwrap();
+        let downloads = root.path().join("Downloads");
+        let alias = root.path().join("Watched");
+        std::fs::create_dir(&downloads).unwrap();
+        std::os::unix::fs::symlink(&downloads, &alias).unwrap();
+        Fixture::app("org.example.Loose", "Loose", "1.0")
+            .write_to(&downloads.join("Loose.AppImage"))
+            .unwrap();
+        let library = Library::open(Paths::under(root.path())).unwrap();
+
+        let snapshot = build_snapshot(
+            &library,
+            std::slice::from_ref(&alias),
+            Some(&downloads),
+            |_, _| {},
+        );
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.locations.last(), Some(&(alias, 1)));
+        assert!(snapshot.in_downloads.is_empty());
     }
 }
