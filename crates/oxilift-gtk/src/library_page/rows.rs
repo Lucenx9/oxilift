@@ -5,7 +5,7 @@ use gtk::prelude::*;
 use super::{Action, Emit};
 use crate::backend::{Entry, Status};
 use crate::i18n::{fill, gettext};
-use crate::widgets::{ellipsized, hbox, label, vbox};
+use crate::widgets::{ellipsized, hbox, label, vbox, wrapped};
 
 pub(super) const LAUNCH: &str = "library-launch";
 pub(super) const DETAILS: &str = "library-details";
@@ -39,7 +39,7 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
 pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
     let status_label = |text: &str, classes: &[&str]| {
         if compact {
-            let label = ellipsized(text, classes);
+            let label = wrapped(text, classes);
             label.set_tooltip_text(Some(text));
             label
         } else {
@@ -68,8 +68,6 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
             &gettext("File missing"),
             &["ox-label", "ox-library-missing"],
         );
-        missing.set_wrap(compact);
-        missing.set_lines(2);
         missing.set_tooltip_text(Some(&fill(
             "Not found at {}",
             &[&crate::paths_display(&entry.path)],
