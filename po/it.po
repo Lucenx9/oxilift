@@ -432,7 +432,7 @@ msgstr "Stringa di aggiornamento"
 #: crates/oxilift-gtk/src/import_page/review.rs:454
 #: crates/oxilift-gtk/src/remove_dialog.rs:51
 #: crates/oxilift-gtk/src/remove_dialog.rs:99
-#: crates/oxilift-gtk/src/updates_page/history.rs:100
+#: crates/oxilift-gtk/src/updates_page/history.rs:105
 #: crates/oxilift-gtk/src/updates_page/rows.rs:271
 #: crates/oxilift-gtk/src/updates_page/rows.rs:292
 msgid "Cancel"
@@ -1192,45 +1192,45 @@ msgstr "Sposta nel cestino"
 msgid "Remove from library"
 msgstr "Rimuovi dalla libreria"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:83
-msgid "{} · free {}"
-msgstr "{} · libera {}"
+#: crates/oxilift-gtk/src/remove_dialog.rs:112
+msgid "Estimated space freed · {}"
+msgstr "Spazio liberabile · {}"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:94
+#: crates/oxilift-gtk/src/remove_dialog.rs:90
 msgid "Remove {}?"
 msgstr "Rimuovere {}?"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:132
+#: crates/oxilift-gtk/src/remove_dialog.rs:125
 msgid "Files you made with {} elsewhere are never touched."
 msgstr "I file che hai creato con {} altrove non vengono mai toccati."
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:159
+#: crates/oxilift-gtk/src/remove_dialog.rs:169
 msgid "Move AppImage to Trash"
 msgstr "Sposta l’AppImage nel cestino"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:162
+#: crates/oxilift-gtk/src/remove_dialog.rs:172
 msgid "Remove desktop integration"
 msgstr "Rimuovi l’integrazione con il desktop"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:167
+#: crates/oxilift-gtk/src/remove_dialog.rs:177
 msgid "Delete previous version ({n})"
 msgid_plural "Delete previous versions ({n})"
 msgstr[0] "Elimina la versione precedente ({n})"
 msgstr[1] "Elimina le versioni precedenti ({n})"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:174
+#: crates/oxilift-gtk/src/remove_dialog.rs:184
 msgid "Delete app data, settings and cache"
-msgstr "Elimina dati, impostazioni e cache dell’app"
+msgstr "Elimina dati, preferenze e cache"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:217
+#: crates/oxilift-gtk/src/remove_dialog.rs:221
 msgid "File paths"
 msgstr "Percorsi dei file"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:221
+#: crates/oxilift-gtk/src/remove_dialog.rs:225
 msgid "File paths for {}"
 msgstr "Percorsi dei file per {}"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:236
+#: crates/oxilift-gtk/src/remove_dialog.rs:240
 msgid "Included"
 msgstr "Incluso"
 
@@ -1806,38 +1806,35 @@ msgstr "Svuota cronologia…"
 
 #: crates/oxilift-gtk/src/updates_page/history.rs:95
 msgid "Clear history?"
-msgstr "Svuotare la cronologia?"
+msgstr "Svuota cronologia?"
 
 #: crates/oxilift-gtk/src/updates_page/history.rs:97
 msgid ""
-"This permanently deletes all recorded update events. Installed apps and "
-"updates in progress are kept."
-msgstr ""
-"Tutte le voci verranno eliminate definitivamente. Le app installate e gli "
-"aggiornamenti in corso restano intatti."
+"This permanently deletes history. Installed apps and active updates stay."
+msgstr "Cronologia persa per sempre. App installate e aggiornamenti attivi restano."
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:101
+#: crates/oxilift-gtk/src/updates_page/history.rs:106
 msgid "Clear history"
 msgstr "Svuota cronologia"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:113
+#: crates/oxilift-gtk/src/updates_page/history.rs:118
 msgid "Updated"
 msgstr "Aggiornata"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:115
+#: crates/oxilift-gtk/src/updates_page/history.rs:120
 msgid "Cancelled"
 msgstr "Annullato"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:117
+#: crates/oxilift-gtk/src/updates_page/history.rs:122
 #: crates/oxilift-gtk/src/updates_page/rows.rs:314
 msgid "Failed"
 msgstr "Non riuscito"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:132
+#: crates/oxilift-gtk/src/updates_page/history.rs:137
 msgid " · delta {}"
 msgstr " · delta {}"
 
-#: crates/oxilift-gtk/src/updates_page/history.rs:155
+#: crates/oxilift-gtk/src/updates_page/history.rs:160
 #: crates/oxilift-gtk/src/updates_page/rows.rs:346
 msgid "Not verified"
 msgstr "Non verificato"

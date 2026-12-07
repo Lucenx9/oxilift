@@ -1,6 +1,6 @@
 //! "Remove <app>?" confirmation.
 //!
-//! Lists paths going to Trash or being deleted. The button estimates bytes freed.
+//! Lists paths going to Trash or being deleted, with an estimate of bytes freed.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -73,14 +73,10 @@ fn removal_message(name: &str, trashed: bool, freed: u64) -> String {
 }
 
 fn action_label(plan: &RemovalPlan) -> String {
-    let action = if plan.includes_image() {
+    if plan.includes_image() {
         gettext("Move to Trash")
     } else {
         gettext("Remove from library")
-    };
-    match plan.total_selected() {
-        0 => action,
-        bytes => fill("{} · free {}", &[&action, &widgets::human_size(bytes)]),
     }
 }
 
@@ -94,46 +90,60 @@ async fn choose(
     let dialog = adw::AlertDialog::new(Some(&fill("Remove {}?", &[name])), None);
     dialog.add_css_class("ox-dialog");
     dialog.set_follows_content_size(false);
-    let width = 360.0 * widgets::text_scale(&parent.settings());
+    let scale = widgets::text_scale(&parent.settings());
+    if scale > 2.0 {
+        dialog.add_css_class("ox-compact-confirmation");
+    }
+    let width = 360.0 * scale;
     dialog.set_content_width(width.min(540.0) as i32);
     dialog.add_response("cancel", &gettext("Cancel"));
-    dialog.add_response(REMOVE, "");
+    dialog.add_response(REMOVE, &action_label(&plan));
     dialog.set_response_appearance(REMOVE, adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some("cancel"));
     dialog.set_close_response("cancel");
 
+    let estimate = wrapped("", &["ox-muted", "ox-label"]);
     let plan = Rc::new(RefCell::new(plan));
-    let update_label = {
-        let dialog = dialog.downgrade();
+    let update_estimate = {
         let plan = plan.clone();
+        let estimate = estimate.clone();
         move || {
-            if let Some(dialog) = dialog.upgrade() {
-                dialog.set_response_label(REMOVE, &action_label(&plan.borrow()));
-            }
+            estimate.set_text(&fill(
+                "Estimated space freed · {}",
+                &[&widgets::human_size(plan.borrow().total_selected())],
+            ));
         }
     };
-    update_label();
+    update_estimate();
 
-    let body = vbox(12);
+    let checklist = vbox(12);
     for group in groups(&plan.borrow()) {
-        body.append(&group_row(&group, &plan, update_label.clone()));
+        checklist.append(&group_row(&group, &plan, update_estimate.clone()));
     }
-    let scroll = gtk::ScrolledWindow::new();
-    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
-    scroll.set_overlay_scrolling(false);
-    scroll.set_max_content_height(300);
-    scroll.set_propagate_natural_height(true);
-    scroll.set_child(Some(&body));
-
-    let content = vbox(12);
-    content.append(&scroll);
-    content.append(&wrapped(
+    checklist.append(&wrapped(
         &fill(
             "Files you made with {} elsewhere are never touched.",
             &[name],
         ),
         &["ox-muted"],
     ));
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_overlay_scrolling(false);
+    // Leave room for the estimate, heading, and responses in short windows.
+    let extra_height = f64::from((parent.as_ref().height() - 480).max(0));
+    let checklist_height = (300.0 - 85.0 * (scale - 1.0) + extra_height).clamp(120.0, 300.0);
+    scroll.set_max_content_height(checklist_height as i32);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_child(Some(&checklist));
+    scroll.add_tick_callback(|scroll, _| {
+        let position = scroll.vadjustment();
+        position.set_value(position.lower());
+        gtk::glib::ControlFlow::Break
+    });
+    let content = vbox(8);
+    content.append(&estimate);
+    content.append(&scroll);
     dialog.set_extra_child(Some(&content));
 
     let response = dialog.choose_future(Some(parent)).await;
@@ -199,22 +209,16 @@ fn group_row(
     on_change: impl Fn() + 'static,
 ) -> gtk::Widget {
     let row = vbox(4);
-    let title = hbox(8);
-    let name = wrapped(&group.title, &[]);
+    let name = wrapped(&group.title, &["ox-removal-choice"]);
     name.set_hexpand(true);
-    title.append(&name);
-    let amount = label(
-        &widgets::human_size(group.size),
-        &["ox-mono-small", "ox-subtle"],
-    );
-    title.append(&amount);
     if group.required {
-        row.append(&title);
+        row.append(&name);
     } else {
-        row.append(&group_toggle(group, plan, on_change, &title));
+        row.append(&group_toggle(group, plan, on_change, &name));
     }
 
-    let disclosure = gtk::Expander::new(Some(&gettext("File paths")));
+    let disclosure = gtk::Expander::new(None);
+    disclosure.set_label_widget(Some(&wrapped(&gettext("File paths"), &[])));
     disclosure.add_css_class("ox-removal-paths");
     disclosure.set_hexpand(true);
     disclosure.update_property(&[gtk::accessible::Property::Label(&fill(
@@ -238,6 +242,13 @@ fn group_row(
         tag.set_margin_top(5);
         details.append(&tag);
     }
+    let amount = label(
+        &widgets::human_size(group.size),
+        &["ox-mono-small", "ox-subtle"],
+    );
+    amount.set_valign(gtk::Align::Start);
+    amount.set_margin_top(5);
+    details.append(&amount);
     row.append(&details);
     row.upcast()
 }
@@ -246,7 +257,7 @@ fn group_toggle(
     group: &Group,
     plan: &Rc<RefCell<RemovalPlan>>,
     on_change: impl Fn() + 'static,
-    title: &gtk::Box,
+    title: &gtk::Label,
 ) -> gtk::CheckButton {
     let check = gtk::CheckButton::new();
     check.set_child(Some(title));
