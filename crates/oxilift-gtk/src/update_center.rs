@@ -18,7 +18,7 @@ use oxilift_core::updates::{
     Updater, UpdaterConfig,
 };
 
-use crate::backend::{blocking, lock, runtime};
+use crate::backend::{blocking, lock, runtime, Entry, SourceKind};
 
 mod cache;
 mod check;
@@ -125,6 +125,7 @@ pub struct State {
     changed_during_check: HashSet<String>,
     installed: HashMap<String, InstalledIdentity>,
     examined: HashMap<String, InstalledIdentity>,
+    missing_images: HashSet<String>,
 }
 
 impl State {
@@ -139,6 +140,7 @@ impl State {
                 pending.job = None;
             }
         }
+        self.discard_inactive_updates_for_missing_images();
     }
 
     fn reconcile<'a>(&mut self, apps: impl Iterator<Item = &'a AppRecord>) {
@@ -172,6 +174,30 @@ impl State {
         }
     }
 
+    fn reconcile_missing_images(&mut self, missing_images: HashSet<String>) {
+        if self.missing_images != missing_images {
+            self.missing_images = missing_images;
+            self.checked = 0;
+        }
+        self.discard_inactive_updates_for_missing_images();
+    }
+
+    fn set_job_state(&mut self, app_id: String, state: JobState) {
+        let pending = self.pending.entry(app_id).or_default();
+        if state == JobState::Queued {
+            pending.verified = None; // a new download
+        }
+        pending.job = Some(state);
+        self.discard_inactive_updates_for_missing_images();
+    }
+
+    fn discard_inactive_updates_for_missing_images(&mut self) {
+        if !self.missing_images.is_empty() {
+            self.pending
+                .retain(|id, pending| in_flight(pending) || !self.missing_images.contains(id));
+        }
+    }
+
     /// New versions by app id, for the library's update chips; "new
     /// version" when the source doesn't name one.
     pub fn versions(&self) -> HashMap<String, String> {
@@ -198,9 +224,11 @@ impl State {
             .into_iter()
             .filter(|id| self.installed.get(id) != found.examined.get(id))
             .collect();
-        found
-            .available
-            .retain(|id, _| !stale.contains(id) && !waiting_retries.contains(id));
+        found.available.retain(|id, _| {
+            !stale.contains(id)
+                && !waiting_retries.contains(id)
+                && !self.missing_images.contains(id)
+        });
         found.failures.retain(|id, _| !stale.contains(id));
         self.last_checked = Some(now);
         self.checked = if stale.is_empty() { found.checked } else { 0 };
@@ -218,7 +246,10 @@ impl State {
     /// Whether the last check reached every app it could (some, and no
     /// failures).
     pub fn all_checked(&self) -> bool {
-        self.last_checked.is_some() && self.checked > 0 && self.failures.is_empty()
+        self.last_checked.is_some()
+            && self.checked > 0
+            && self.failures.is_empty()
+            && self.missing_images.is_empty()
     }
 
     /// Apps with an update that isn't downloading or installed yet.
@@ -384,10 +415,18 @@ impl UpdateCenter {
         Ok(())
     }
 
-    pub fn reconcile(&self, entries: &[crate::backend::Entry]) {
-        self.state
-            .borrow_mut()
-            .reconcile(entries.iter().filter_map(|entry| entry.record.as_ref()));
+    pub fn reconcile(&self, entries: &[Entry]) {
+        let missing_images = entries
+            .iter()
+            .filter(|entry| {
+                entry.missing && matches!(entry.source, SourceKind::GitHub | SourceKind::Zsync)
+            })
+            .filter_map(Entry::id)
+            .map(str::to_owned)
+            .collect();
+        let mut state = self.state.borrow_mut();
+        state.reconcile(entries.iter().filter_map(|entry| entry.record.as_ref()));
+        state.reconcile_missing_images(missing_images);
     }
 
     /// Settings changed (policy, delta, concurrency, …).
@@ -654,14 +693,7 @@ impl UpdateCenter {
             JobState::Failed(failure) => Some((app_id.clone(), failure.reason)),
             _ => None,
         };
-        {
-            let mut s = self.state.borrow_mut();
-            let p = s.pending.entry(app_id).or_default();
-            if state == JobState::Queued {
-                p.verified = None; // a new download
-            }
-            p.job = Some(state);
-        }
+        self.state.borrow_mut().set_job_state(app_id, state);
         self.notify(Change::List);
         if let Some((id, reason)) = failed {
             self.report_failure(id, reason);
@@ -836,6 +868,55 @@ mod tests {
         state.reconcile(std::iter::once(&app));
         assert!(state.idle().is_empty());
         assert!(state.failures.is_empty());
+    }
+
+    #[test]
+    fn a_missing_image_loses_its_cached_update_and_ignores_late_results() {
+        let mut app = example_app();
+        app.settings.update_source = Some("zsync|https://example.org/old.zsync".into());
+        let mut state = State::default();
+        state.reconcile(std::iter::once(&app));
+        let result = || Found {
+            checked: 1,
+            available: BTreeMap::from([(app.id.clone(), example_update())]),
+            examined: installed_apps(std::iter::once(&app)),
+            ..Found::default()
+        };
+
+        state.record(result(), 1, &HashSet::new());
+        assert_eq!(state.idle(), [app.id.clone()]);
+        state.reconcile_missing_images(HashSet::from([app.id.clone()]));
+        assert!(state.pending.is_empty());
+
+        assert!(state.record(result(), 2, &HashSet::new()).is_empty());
+        assert!(state.pending.is_empty());
+        assert!(!state.all_checked());
+
+        state.reconcile_missing_images(HashSet::new());
+        assert_eq!(state.record(result(), 3, &HashSet::new()), [app.id]);
+    }
+
+    #[test]
+    fn a_job_that_stops_while_its_image_is_missing_cannot_offer_an_update() {
+        let app = example_app();
+        let missing = HashSet::from([app.id.clone()]);
+        for terminal in [
+            JobState::Cancelled,
+            JobState::Failed(UpdateFailure {
+                reason: FailureReason::NoChecksum,
+                detail: String::new(),
+            }),
+        ] {
+            let mut state = State::default();
+            state.pending.entry(app.id.clone()).or_default().available = Some(example_update());
+            state.set_job_state(app.id.clone(), JobState::Paused);
+            state.reconcile_missing_images(missing.clone());
+            assert_eq!(state.pending[&app.id].job, Some(JobState::Paused));
+
+            state.set_job_state(app.id.clone(), terminal);
+            assert!(state.pending.is_empty());
+            assert!(state.actionable().next().is_none());
+        }
     }
 
     #[test]
