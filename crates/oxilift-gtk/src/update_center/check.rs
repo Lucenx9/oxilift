@@ -8,7 +8,7 @@ use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::updates::{self, Available, CheckOutcome, Client, InstalledIdentity, Support};
 use serde::{Deserialize, Serialize};
 
-use super::check_message::CheckMessage;
+use super::check_message::{CheckMessage, Reason};
 use crate::backend::lock;
 
 /// What one check found.
@@ -41,6 +41,10 @@ impl CheckFailure {
 
     pub(super) fn still_applies(&self, app: &AppRecord) -> bool {
         self.installed.validate(app).is_ok()
+    }
+
+    pub(super) fn is_missing_image(&self) -> bool {
+        matches!(self.message, CheckMessage::Reason(Reason::MissingImage))
     }
 
     pub(crate) fn text(&self) -> String {

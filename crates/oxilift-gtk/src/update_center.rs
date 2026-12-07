@@ -172,6 +172,19 @@ impl State {
         }
     }
 
+    fn clear_restored_image_failures<'a>(&mut self, present: impl Iterator<Item = &'a str>) {
+        for id in present {
+            if self
+                .failures
+                .get(id)
+                .is_some_and(CheckFailure::is_missing_image)
+            {
+                self.failures.remove(id);
+                self.checked = 0;
+            }
+        }
+    }
+
     /// New versions by app id, for the library's update chips; "new
     /// version" when the source doesn't name one.
     pub fn versions(&self) -> HashMap<String, String> {
@@ -385,9 +398,16 @@ impl UpdateCenter {
     }
 
     pub fn reconcile(&self, entries: &[crate::backend::Entry]) {
-        self.state
-            .borrow_mut()
-            .reconcile(entries.iter().filter_map(|entry| entry.record.as_ref()));
+        let mut state = self.state.borrow_mut();
+        state.reconcile(entries.iter().filter_map(|entry| entry.record.as_ref()));
+        if !state.failures.is_empty() {
+            state.clear_restored_image_failures(
+                entries
+                    .iter()
+                    .filter(|entry| !entry.missing)
+                    .filter_map(|entry| entry.id()),
+            );
+        }
     }
 
     /// Settings changed (policy, delta, concurrency, …).
@@ -836,6 +856,36 @@ mod tests {
         state.reconcile(std::iter::once(&app));
         assert!(state.idle().is_empty());
         assert!(state.failures.is_empty());
+    }
+
+    #[test]
+    fn restoring_a_file_clears_its_missing_check_failure() {
+        let app = example_app();
+        let missing: CheckFailure = serde_json::from_value(serde_json::json!({
+            "installed": InstalledIdentity::from_record(&app),
+            "message": { "kind": "missing_image" },
+        }))
+        .unwrap();
+        let mut state = State {
+            last_checked: Some(1),
+            checked: 1,
+            failures: BTreeMap::from([
+                ("restored".into(), missing.clone()),
+                ("still-missing".into(), missing),
+                (
+                    "network-error".into(),
+                    CheckFailure::fixture(&app, "network error"),
+                ),
+            ]),
+            ..State::default()
+        };
+
+        state.clear_restored_image_failures(["restored", "network-error"].into_iter());
+
+        assert!(!state.failures.contains_key("restored"));
+        assert!(state.failures.contains_key("still-missing"));
+        assert!(state.failures.contains_key("network-error"));
+        assert_eq!(state.checked, 0);
     }
 
     #[test]
