@@ -470,9 +470,11 @@ impl Backend {
                         launcher::launch_managed(&paths, current)?
                     };
                     launch.check_startup()?;
-                    let mut library = lock(&library);
-                    if library.get(&id).is_some() {
-                        library.mark_launched(&id)?;
+                    match lock(&library).mark_launched(&id) {
+                        Ok(()) | Err(LibraryError::NotFound(_)) => {}
+                        Err(error) => {
+                            tracing::warn!(app_id = %id, %error, "could not save last used time");
+                        }
                     }
                 }
                 None => {

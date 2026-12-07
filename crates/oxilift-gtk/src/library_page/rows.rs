@@ -36,7 +36,16 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
     line
 }
 
-pub(super) fn status(entry: &Entry) -> gtk::Widget {
+pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
+    let status_label = |text: &str, classes: &[&str]| {
+        if compact {
+            let label = ellipsized(text, classes);
+            label.set_tooltip_text(Some(text));
+            label
+        } else {
+            label(text, classes)
+        }
+    };
     let status = vbox(0);
     status.set_valign(gtk::Align::Center);
     let menu = hbox(5);
@@ -51,14 +60,16 @@ pub(super) fn status(entry: &Entry) -> gtk::Widget {
         Status::NotIntegrated => gettext("Outside app menu"),
         Status::Unmanaged => gettext("Ready to import"),
     };
-    let description = label(&description, &["ox-label", "ox-muted"]);
+    let description = status_label(&description, &["ox-label", "ox-muted"]);
     menu.append(&description);
     status.append(&menu);
     if entry.missing {
-        let missing = label(
+        let missing = status_label(
             &gettext("File missing"),
             &["ox-label", "ox-library-missing"],
         );
+        missing.set_wrap(compact);
+        missing.set_lines(2);
         missing.set_tooltip_text(Some(&fill(
             "Not found at {}",
             &[&crate::paths_display(&entry.path)],

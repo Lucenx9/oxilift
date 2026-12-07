@@ -13,17 +13,14 @@ use crate::backend::{Entry, Snapshot, Status};
 use crate::i18n::{fill, gettext, n_, normalize_search, plural};
 use crate::widgets::vbox;
 
+mod adaptive;
 mod chrome;
 mod rows;
 mod views;
 
-type Emit = Rc<dyn Fn(Action)>;
+pub use adaptive::secondary_columns_breakpoint;
 
-pub fn secondary_columns_breakpoint(settings: &gtk::Settings) -> adw::Breakpoint {
-    // The full table needs extra room for several labels whose widths grow
-    // with the desktop font, alongside the sidebar and the primary actions.
-    crate::widgets::width_breakpoint_with_text_allowance(980.0, 560.0, settings)
-}
+type Emit = Rc<dyn Fn(Action)>;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Filter {
@@ -391,31 +388,6 @@ impl LibraryPage {
         };
         self.states.empty_body.set_text(&body);
         self.refresh_collection();
-    }
-
-    /// Keep the primary data and actions visible beside the sidebar rail.
-    pub fn add_compact_setters(&self, bp: &adw::Breakpoint) {
-        for column in &self.states.compact_columns {
-            bp.add_setter(column, "visible", Some(&false.to_value()));
-        }
-    }
-
-    pub fn add_narrow_setters(&self, bp: &adw::Breakpoint) {
-        bp.add_setter(&self.states.grid, "max-columns", Some(&2u32.to_value()));
-        bp.add_setter(
-            &self.states.version_column,
-            "visible",
-            Some(&false.to_value()),
-        );
-    }
-
-    pub fn add_tight_setters(&self, bp: &adw::Breakpoint) {
-        bp.add_setter(&self.header.check_label, "visible", Some(&false.to_value()));
-    }
-
-    pub fn add_header_icon_setters(&self, bp: &adw::Breakpoint) {
-        self.add_tight_setters(bp);
-        bp.add_setter(&self.header.add_label, "visible", Some(&false.to_value()));
     }
 
     fn replace_entries(&self, mut entries: Vec<Entry>) {
