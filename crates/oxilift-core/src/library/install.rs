@@ -78,6 +78,8 @@ impl Library {
             return Err(LibraryError::Running(old.name.clone()));
         }
         let kept = replaced
+            // A reinstall of the recorded digest doesn't add a distinct rollback version.
+            .filter(|old| !keep_previous_path || old.sha256 != info.sha256)
             .map(|old| self.keep_version(old, keep_previous_path))
             .transpose()?
             .flatten();

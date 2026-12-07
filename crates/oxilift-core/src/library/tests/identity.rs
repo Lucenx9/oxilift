@@ -67,6 +67,29 @@ fn replacing_an_appimage_with_a_full_length_name_preserves_rollback() {
 }
 
 #[test]
+fn a_reviewed_reinstall_does_not_keep_damaged_bytes_as_a_rollback_version() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let info = fixture(&env, "Obsidian.AppImage", "1.0");
+    let original = lib
+        .install(&info, &InstallOptions::default())
+        .unwrap()
+        .path
+        .clone();
+    let recovery = env.downloads.join("Recovery.AppImage");
+    std::fs::copy(&original, &recovery).unwrap();
+    let replacement = appimage::inspect(&recovery).unwrap();
+    std::fs::write(&original, b"damaged bytes").unwrap();
+
+    let review = review_of(&replacement, lib.get(&info.app_id), InstallMode::Move);
+    let repaired = install_reviewed(&mut lib, &env, &recovery, review).unwrap();
+
+    assert_eq!(appimage::sha256_file(&repaired.path).unwrap(), info.sha256);
+    assert_eq!(std::fs::read(original).unwrap(), b"damaged bytes");
+    assert!(repaired.versions.is_empty());
+}
+
+#[test]
 fn legacy_conflict_can_be_kept_separate_across_reopen_rollback_and_removal() {
     let env = env();
     let (mut lib, notebook) = install_first(&env);
