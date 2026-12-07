@@ -159,6 +159,18 @@ def check_settings_search(window, desktop, atspi):
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     wait_for(lambda: "Export report…" in accessible_names(desktop), "the category after type-to-search")
 
+    subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
+    wait_for(lambda: has_focus(search, atspi), "Ctrl+K to focus Settings search again")
+    search.get_editable_text_iface().set_text_contents("watch folders")
+    add = wait_for(
+        lambda: next((item for item in accessibles(desktop)
+                      if item.get_name() == "Add…" and item.get_role() == atspi.Role.PUSH_BUTTON), None),
+        "the Add button for the empty watch folder list",
+    )
+    tab_to(add, desktop, atspi)
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(lambda: "Export report…" in accessible_names(desktop), "the category after watch folder search")
+
 
 def resize_window(window, width, height):
     subprocess.run(["xdotool", "windowsize", "--sync", window, str(width), str(height)], check=True)

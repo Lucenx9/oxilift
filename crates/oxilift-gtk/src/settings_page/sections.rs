@@ -368,6 +368,8 @@ fn watch_folders(ctx: &C) -> (String, gtk::Box) {
 fn fill_chips(ctx: &C, chips: &gtk::FlowBox) {
     chips.remove_all();
     let folders: Vec<PathBuf> = ctx.cfg().integration.watch_folders.clone();
+    // FlowBox can consume Tab when it contains only the read-only placeholder.
+    chips.set_can_focus(!folders.is_empty());
     if folders.is_empty() {
         chips.append(&label(&gettext("None"), &["ox-set-desc"]));
     }
