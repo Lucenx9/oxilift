@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -89,8 +89,8 @@ fn spawn(mut command: Command) -> io::Result<Launch> {
     Ok(Launch { pid, started, exit })
 }
 
-/// Starts a supported, unmanaged AppImage in place. A file without
-/// execute bits needs the owner's bit before it can be launched.
+/// Starts a supported, unmanaged AppImage in place, adding owner execute
+/// permission when needed.
 pub fn launch_unmanaged(path: &Path) -> io::Result<Option<Launch>> {
     let Some(file) = prepare_unmanaged(path)? else {
         return Ok(None);
@@ -110,8 +110,14 @@ fn prepare_unmanaged(path: &Path) -> io::Result<Option<std::fs::File>> {
     if !crate::appimage::has_appimage_magic(&file) {
         return Ok(None);
     }
-    let mut permissions = file.metadata()?.permissions();
-    if permissions.mode() & 0o111 == 0 {
+    let metadata = file.metadata()?;
+    let mut permissions = metadata.permissions();
+    let execute_mask = if metadata.uid() == rustix::process::geteuid().as_raw() {
+        0o100
+    } else {
+        0o111
+    };
+    if permissions.mode() & execute_mask == 0 {
         permissions.set_mode(permissions.mode() | 0o100);
         file.set_permissions(permissions)?;
     }
@@ -266,14 +272,18 @@ mod tests {
     }
 
     #[test]
-    fn prepares_an_unmanaged_image_without_execute_permission() {
+    fn prepares_an_owned_unmanaged_image_without_owner_execute_permission() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Unmanaged.AppImage");
         std::fs::write(&path, b"\x7fELF\0\0\0\0AI\x02").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-
-        assert!(prepare_unmanaged(&path).unwrap().is_some());
-        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o744);
+        for (mode, expected) in [(0o644, 0o744), (0o654, 0o754), (0o750, 0o750)] {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert!(prepare_unmanaged(&path).unwrap().is_some());
+            assert_eq!(
+                path.metadata().unwrap().permissions().mode() & 0o777,
+                expected
+            );
+        }
     }
 
     #[test]
