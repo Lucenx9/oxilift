@@ -402,7 +402,7 @@ impl UpdatesPage {
                 Support::Unavailable => rows::in_app(entry),
                 Support::Unknown => {
                     let (row, action, button) =
-                        rows::unknown(entry, state.suggestions.get(&record.id), self);
+                        rows::unknown(entry, state.github_suggestion(record), self);
                     buttons.insert((record.id.clone(), action), button);
                     row
                 }

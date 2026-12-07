@@ -16,8 +16,9 @@ use crate::backend::lock;
 pub(super) struct Found {
     pub(super) available: BTreeMap<String, Available>,
     pub(super) failures: BTreeMap<String, CheckFailure>,
+    /// Likely repositories keyed by the app name used in the GitHub search.
     pub(super) suggestions: HashMap<String, (String, String)>,
-    /// Apps looked up on GitHub this time (an answer, match or not).
+    /// App names GitHub answered for this time (match or not).
     pub(super) searched: Vec<String>,
     /// Apps with an update source that were checked.
     pub(super) checked: usize,
@@ -80,7 +81,7 @@ pub(super) async fn check_all(
 ) -> Found {
     let apps: Vec<AppRecord> = lock(&library).apps().to_vec();
     let expected_apps = installed_apps(apps.iter());
-    let (mut checks, unknown) = start_checks(&client, apps, &searched);
+    let (mut checks, unknown) = start_checks(&client, apps, searched);
     let mut found = Found {
         checked: checks.len(),
         examined: expected_apps,
@@ -125,7 +126,7 @@ type Checks = tokio::task::JoinSet<(AppRecord, Result<CheckOutcome, updates::Upd
 fn start_checks(
     client: &Client,
     apps: Vec<AppRecord>,
-    suggested: &HashSet<String>,
+    mut searched: HashSet<String>,
 ) -> (Checks, Vec<AppRecord>) {
     let mut checks = Checks::new();
     let mut unknown = Vec::new();
@@ -138,7 +139,7 @@ fn start_checks(
                     (app, outcome)
                 });
             }
-            Support::Unknown if !suggested.contains(&app.id) => unknown.push(app),
+            Support::Unknown if searched.insert(app.name.clone()) => unknown.push(app),
             _ => {}
         }
     }
@@ -157,9 +158,9 @@ async fn suggest(
         match client.suggest_github(&app.name).await {
             Ok(found) => {
                 if let Some(repo) = found {
-                    suggestions.insert(app.id.clone(), repo);
+                    suggestions.insert(app.name.clone(), repo);
                 }
-                answered.push(app.id);
+                answered.push(app.name);
             }
             Err(e) => tracing::debug!("GitHub lookup for {} failed: {e}", app.name),
         }
