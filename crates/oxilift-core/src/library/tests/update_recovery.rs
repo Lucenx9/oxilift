@@ -4,6 +4,7 @@ use std::process::Command;
 use super::*;
 
 const WORKER_HOME: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_HOME";
+const WORKER_SOURCE: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_SOURCE";
 const CHECKPOINT: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_CHECKPOINT";
 const UPDATE: &str = "Obsidian-2.0.AppImage";
 const ID: &str = "md.obsidian.Obsidian";
@@ -40,6 +41,36 @@ fn interrupted_update_restores_the_installed_version_and_can_retry() {
     assert_eq!(current.path, paths.apps_dir.join(UPDATE));
     library.rollback(ID, &old.sha256, 2).unwrap();
     assert_eq!(library.get(ID).unwrap().sha256, old.sha256);
+}
+
+#[test]
+fn recovery_keeps_the_update_if_the_source_was_already_in_place() {
+    let env = env();
+    let paths = &env.paths;
+    let (old, update) = make_update(&env);
+    let source = paths.apps_dir.join(UPDATE);
+    std::fs::rename(&update.path, &source).unwrap();
+    interrupt_child_from(paths, "before-save", &source);
+
+    let library = Library::open_exclusive(paths.clone()).unwrap();
+
+    assert_current_installation(&library, &old);
+    assert_eq!(appimage::sha256_file(&source).unwrap(), update.sha256);
+}
+
+#[test]
+fn recovery_keeps_the_placed_image_when_the_staged_source_is_missing() {
+    let env = env();
+    let paths = &env.paths;
+    let (old, update) = make_update(&env);
+    interrupt_child(paths, "before-save");
+    std::fs::remove_file(&update.path).unwrap();
+
+    let library = Library::open_exclusive(paths.clone()).unwrap();
+
+    assert_current_installation(&library, &old);
+    let placed = paths.apps_dir.join(UPDATE);
+    assert_eq!(appimage::sha256_file(&placed).unwrap(), update.sha256);
 }
 
 #[test]
@@ -125,10 +156,47 @@ fn recovery_preserves_launch_history_when_the_installed_image_matches() {
 }
 
 #[test]
+fn recovery_waits_for_both_the_saved_path_and_digest_to_match() {
+    for different_path in [false, true] {
+        let env = env();
+        let paths = &env.paths;
+        let (old, update) = make_update(&env);
+        interrupt_child(paths, "before-save");
+        let interrupted_desktop = std::fs::read(paths.desktop_file(ID)).unwrap();
+        let original_image = std::fs::read(&old.path).unwrap();
+        let mut changed = old.clone();
+        if different_path {
+            changed.path = paths.apps_dir.join("Relocated.AppImage");
+            std::fs::copy(&old.path, &changed.path).unwrap();
+        } else {
+            std::fs::copy(&update.path, &old.path).unwrap();
+            changed.sha256 = update.sha256;
+        }
+        let record = paths.library_file();
+        fsutil::write_atomic(&record, &serde_json::to_vec(&[&changed]).unwrap()).unwrap();
+
+        let library = Library::open_exclusive(paths.clone()).unwrap();
+        assert_eq!(library.get(ID).unwrap(), &changed);
+        assert_eq!(
+            std::fs::read(paths.desktop_file(ID)).unwrap(),
+            interrupted_desktop
+        );
+        drop(library);
+
+        // The metadata backup must still allow recovery when the original install returns.
+        std::fs::write(&old.path, original_image).unwrap();
+        fsutil::write_atomic(&record, &serde_json::to_vec(&[&old]).unwrap()).unwrap();
+        let library = Library::open_exclusive(paths.clone()).unwrap();
+        assert_current_installation(&library, &old);
+    }
+}
+
+#[test]
 fn recovery_leaves_a_path_collision_retryable_without_blocking_startup() {
     let env = env();
     let paths = &env.paths;
     let (old, _) = make_update(&env);
+    let desktop = std::fs::read(paths.desktop_file(ID)).unwrap();
     interrupt_child(paths, "before-save");
     let command = paths.bin_dir.join("obsidian");
     std::fs::remove_file(&command).unwrap();
@@ -145,6 +213,7 @@ fn recovery_leaves_a_path_collision_retryable_without_blocking_startup() {
 
     let library = Library::open_exclusive(paths.clone()).unwrap();
     assert_eq!(command.read_link().unwrap(), paths.launcher(ID));
+    assert_eq!(std::fs::read(paths.desktop_file(ID)).unwrap(), desktop);
     assert!(!paths.bin_dir.join("obsidian-editor").is_symlink());
     assert!(library.get(ID).unwrap().last_used.is_some());
 }
@@ -155,7 +224,9 @@ fn updater_process() {
         return;
     };
     let paths = Paths::under(&PathBuf::from(home));
-    let image = appimage::inspect(&paths.staging_dir().join(UPDATE)).unwrap();
+    let source = std::env::var_os(WORKER_SOURCE)
+        .map_or_else(|| paths.staging_dir().join(UPDATE), PathBuf::from);
+    let image = appimage::inspect(&source).unwrap();
     let mut library = Library::open_exclusive(paths).unwrap();
     library.install_update(ID, &image, 1).unwrap();
     panic!("expected the updater process to be interrupted");
@@ -188,12 +259,17 @@ fn make_update(env: &Env) -> (AppRecord, AppImageInfo) {
 }
 
 fn interrupt_child(paths: &Paths, checkpoint: &str) {
+    interrupt_child_from(paths, checkpoint, &paths.staging_dir().join(UPDATE));
+}
+
+fn interrupt_child_from(paths: &Paths, checkpoint: &str, source: &std::path::Path) {
     let status = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "library::tests::update_recovery::updater_process",
         ])
         .env(WORKER_HOME, &paths.home)
+        .env(WORKER_SOURCE, source)
         .env(CHECKPOINT, checkpoint)
         .status()
         .unwrap();
