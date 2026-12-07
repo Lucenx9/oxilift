@@ -149,6 +149,69 @@ fn a_reviewed_reinstall_does_not_keep_damaged_bytes_as_a_rollback_version() {
 }
 
 #[test]
+fn a_reviewed_upgrade_keeps_the_last_usable_rollback_version() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let older = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let current = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    let newest = fixture(&env, "Obsidian-3.0.AppImage", "3.0");
+    let opts = InstallOptions {
+        keep_versions: 1,
+        ..InstallOptions::default()
+    };
+    lib.install(&older, &opts).unwrap();
+    let installed = lib.install(&current, &opts).unwrap().clone();
+    let review = review_of(&newest, Some(&installed), InstallMode::Copy);
+    let staged = stage(&env.paths, &newest.path, review).unwrap();
+
+    let mut changed = std::fs::read(&installed.path).unwrap();
+    *changed.last_mut().unwrap() ^= 1;
+    std::fs::write(&installed.path, &changed).unwrap();
+    let (updated, _) = lib.install_reviewed(staged, 1).unwrap();
+
+    assert_eq!(updated.sha256, newest.sha256);
+    assert_eq!(std::fs::read(&installed.path).unwrap(), changed);
+    assert_eq!(updated.versions.len(), 1);
+    assert_eq!(updated.versions[0].sha256, older.sha256);
+    lib.rollback(&updated.id, &older.sha256, 1).unwrap();
+    assert_eq!(lib.get(&updated.id).unwrap().sha256, older.sha256);
+}
+
+#[test]
+fn a_reviewed_upgrade_leaves_an_unreadable_previous_image_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let original = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let replacement = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    let installed = lib
+        .install(&original, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let permissions = installed.path.metadata().unwrap().permissions();
+    std::fs::set_permissions(&installed.path, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let review = review_of(&replacement, Some(&installed), InstallMode::Copy);
+    let updated = install_reviewed(&mut lib, &env, &replacement.path, review).unwrap();
+    assert_eq!(updated.sha256, replacement.sha256);
+    assert!(updated.versions.is_empty());
+    assert_eq!(
+        installed.path.metadata().unwrap().permissions().mode() & 0o777,
+        0
+    );
+
+    std::fs::set_permissions(&installed.path, permissions).unwrap();
+    assert_eq!(
+        appimage::sha256_file(&installed.path).unwrap(),
+        original.sha256
+    );
+}
+
+#[test]
 fn legacy_conflict_can_be_kept_separate_across_reopen_rollback_and_removal() {
     let env = env();
     let (mut lib, notebook) = install_first(&env);

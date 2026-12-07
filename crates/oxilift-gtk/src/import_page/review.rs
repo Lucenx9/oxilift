@@ -433,10 +433,10 @@ fn existing_banner(info: &AppImageInfo, record: &AppRecord, same_file: bool) -> 
     } else if info.sha256 == record.sha256 {
         gettext("This will reinstall the recorded version.")
     } else if info.version.as_deref() == record.version.as_deref() {
-        gettext("This will replace it and keep the current file for rollback.")
+        gettext("This will replace it. The current version stays available for rollback if its file is unchanged.")
     } else {
         fill(
-            "This will install as an update and keep {} for rollback.",
+            "This will install as an update. {} stays available for rollback if its file is unchanged.",
             &[current],
         )
     };
