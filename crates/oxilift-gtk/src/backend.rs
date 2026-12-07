@@ -496,11 +496,12 @@ pub fn source_kind(record: &AppRecord) -> SourceKind {
 impl Entry {
     /// Library row for an installed app.
     fn managed(paths: &Paths, r: &AppRecord, running: bool) -> Self {
+        let file_size = image_file_size(&r.path);
         Self {
             name: r.name.clone(),
             version: r.version.clone(),
             path: r.path.clone(),
-            size: r.size,
+            size: file_size.unwrap_or(r.size),
             status: if r.settings.integration.is_integrated()
                 && integration::menu_entry_allows_display(paths, &r.id)
             {
@@ -514,10 +515,17 @@ impl Entry {
             last_used: r.last_used,
             installed_at: r.installed_at,
             update: None,
-            missing: !r.path.exists(),
+            missing: file_size.is_none(),
             record: Some(r.clone()),
         }
     }
+}
+
+fn image_file_size(path: &Path) -> Option<u64> {
+    path.metadata()
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|file| file.len())
 }
 
 fn unmanaged_entry(path: PathBuf, running: bool) -> Entry {
@@ -566,6 +574,11 @@ fn build_snapshot(
         entries.push(Entry::managed(lib.paths(), record, running));
         progress(entries.len(), total);
     }
+    let current = entries
+        .iter()
+        .filter(|entry| !entry.missing)
+        .map(|entry| entry.size)
+        .sum();
     for path in unmanaged {
         let running = running.contains(&path);
         entries.push(unmanaged_entry(path, running));
@@ -584,12 +597,10 @@ fn build_snapshot(
             (dir.clone(), n)
         })
         .collect();
-    let current: u64 = lib.apps().iter().map(|a| a.size).sum();
-    let kept: u64 = lib
-        .apps()
+    let kept = managed
         .iter()
         .flat_map(|a| &a.versions)
-        .map(|v| v.size)
+        .filter_map(|v| image_file_size(&v.path))
         .sum();
     let in_downloads = downloads
         .filter(|d| !watched.iter().any(|w| w == d))
@@ -615,6 +626,43 @@ mod tests {
     use super::*;
     use oxilift_core::library::InstallOptions;
     use oxilift_core::testing::Fixture;
+
+    #[test]
+    fn storage_counts_the_files_still_on_disk() {
+        let root = tempfile::tempdir().unwrap();
+        let mut library = Library::open(Paths::under(root.path())).unwrap();
+        for version in ["1.0", "2.0"] {
+            let image = root.path().join(format!("Demo-{version}.AppImage"));
+            Fixture::app("org.example.Demo", "Demo", version)
+                .write_to(&image)
+                .unwrap();
+            let info = appimage::inspect(&image).unwrap();
+            library.install(&info, &InstallOptions::default()).unwrap();
+        }
+        let app = library.get("org.example.Demo").unwrap();
+        let kept = &app.versions[0];
+
+        assert_eq!(
+            build_snapshot(&library, &[], None, |_, _| {}).storage,
+            (app.size, kept.size)
+        );
+        std::fs::remove_file(&app.path).unwrap();
+        let kept_size = kept.size + 4096;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&kept.path)
+            .unwrap()
+            .set_len(kept_size)
+            .unwrap();
+        assert_eq!(
+            build_snapshot(&library, &[], None, |_, _| {}).storage,
+            (0, kept_size)
+        );
+        std::fs::remove_file(&kept.path).unwrap();
+        let snapshot = build_snapshot(&library, &[], None, |_, _| {});
+        assert_eq!(snapshot.storage, (0, 0));
+        assert!(snapshot.entries[0].missing);
+    }
 
     #[test]
     fn snapshot_keeps_hidden_and_removed_desktop_entries_out_of_the_app_menu() {
