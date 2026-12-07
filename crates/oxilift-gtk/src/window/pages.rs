@@ -71,23 +71,23 @@ impl Pages {
         let compact = widgets::width_breakpoint(900.0, &settings);
         let narrow = widgets::width_breakpoint(820.0, &settings);
         let tight = widgets::width_breakpoint(575.0, &settings);
-        let icon_header = widgets::width_breakpoint(400.0, &settings);
-        for bp in [&compact, &narrow, &tight, &icon_header] {
+        let smallest = widgets::width_breakpoint(400.0, &settings);
+        for bp in [&compact, &narrow, &tight, &smallest] {
             bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
             self.settings.add_compact_setters(bp);
             bp.add_setter(&self.sidebar.rail, "visible", Some(&true.to_value()));
             self.library.add_compact_setters(bp);
         }
-        for bp in [&narrow, &tight, &icon_header] {
+        for bp in [&narrow, &tight, &smallest] {
             self.details.add_narrow_setters(bp);
             self.library.add_narrow_setters(bp);
         }
         self.library.add_tight_setters(&tight);
-        self.library.add_header_icon_setters(&icon_header);
+        self.library.add_smallest_width_setters(&smallest);
         self.root.add_breakpoint(compact);
         self.root.add_breakpoint(narrow);
         self.root.add_breakpoint(tight);
-        self.root.add_breakpoint(icon_header);
+        self.root.add_breakpoint(smallest);
     }
 }
 

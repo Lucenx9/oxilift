@@ -65,7 +65,7 @@ fn header_action(icon: &str, title: &str, tooltip: &str) -> (gtk::Button, gtk::L
     (button, label)
 }
 
-fn search_field() -> (gtk::SearchEntry, gtk::Box) {
+fn search_field() -> (gtk::SearchEntry, gtk::Box, gtk::Box) {
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some(&gettext("Search apps")));
     search.update_property(&[
@@ -99,8 +99,10 @@ fn search_field() -> (gtk::SearchEntry, gtk::Box) {
     search_box.add_css_class("ox-search-box");
     search_box.set_hexpand(true);
     search_box.append(&search);
-    search_box.append(&shortcut);
-    (search, search_box)
+    let shortcut_slot = hbox(0);
+    shortcut_slot.append(&shortcut);
+    search_box.append(&shortcut_slot);
+    (search, search_box, shortcut_slot)
 }
 
 fn keep_focus<W: IsA<gtk::Widget>>(widget: &W, restore: fn(&W)) {
@@ -146,6 +148,7 @@ pub(super) struct Toolbar {
     pub chips: Vec<(Filter, gtk::ToggleButton, gtk::Label)>,
     pub sort_label: gtk::Label,
     sort: gtk::MenuButton,
+    search_shortcut: gtk::Box,
     views: gtk::Box,
     pub list_toggle: gtk::ToggleButton,
     pub grid_toggle: gtk::ToggleButton,
@@ -153,6 +156,11 @@ pub(super) struct Toolbar {
 }
 
 impl Toolbar {
+    pub fn add_compact_control_setters(&self, breakpoint: &adw::Breakpoint) {
+        breakpoint.add_setter(&self.sort_label, "visible", Some(&false.to_value()));
+        breakpoint.add_setter(&self.search_shortcut, "visible", Some(&false.to_value()));
+    }
+
     pub fn set_has_apps(&self, has_apps: bool) {
         self.chip_strip.set_visible(has_apps);
         self.summary.bar.set_visible(has_apps);
@@ -187,7 +195,7 @@ pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
     let bar = vbox(5);
     bar.add_css_class("ox-library-toolbar");
 
-    let (search, search_box) = search_field();
+    let (search, search_box, search_shortcut) = search_field();
     let (sort, sort_label) = sort_button();
     let list_toggle = view_toggle("view-list-symbolic", &gettext("List view"));
     let grid_toggle = view_toggle("view-grid-symbolic", &gettext("Grid view"));
@@ -219,6 +227,7 @@ pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
         chips,
         sort_label,
         sort,
+        search_shortcut,
         views,
         list_toggle,
         grid_toggle,
@@ -262,7 +271,17 @@ fn sort_button() -> (gtk::MenuButton, gtk::Label) {
     // Keep the title readable until the search field needs the space.
     let title = ellipsized("", &[]);
     title.set_max_width_chars(18);
-    button.set_child(Some(&title));
+    let icon = gtk::Image::from_icon_name("view-sort-ascending-symbolic");
+    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    title
+        .bind_property("visible", &icon, "visible")
+        .invert_boolean()
+        .sync_create()
+        .build();
+    let content = hbox(0);
+    content.append(&title);
+    content.append(&icon);
+    button.set_child(Some(&content));
     button.set_always_show_arrow(true);
     button.update_property(&[gtk::accessible::Property::Label(&gettext("Sort"))]);
     set_sort_title(&title, Sort::RecentlyUsed);

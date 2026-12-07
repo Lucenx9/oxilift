@@ -29,9 +29,10 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 
 ### 1. Library
 - Header: **Check for updates** starts a check in Updates. **Add AppImage** opens the file chooser.
-- Search (`Ctrl+K` or `Ctrl+F`), sorting, and the list/grid switch share a toolbar across window sizes. Filter counts respect the current search and location. The result count shows how many apps are visible within the selected location.
+- Search (`Ctrl+K` or `Ctrl+F`), sorting, and the list/grid switch share a toolbar across window sizes. At the tightest text-scaled breakpoint, the search shortcut badge is hidden and the sort button shows an icon. Its tooltip names the current order. Filter counts respect the current search and location. The result count shows how many apps are visible within the selected location.
 - **Files found in watched folders** applies **Ready to import** while preserving search and location. Empty results show the controls needed to clear each active constraint.
 - The list shows name, version, source and size, status, last use, and actions. The grid shares the same version, status and actions and uses two columns in the narrow layout. The full path is available on the name tooltip.
+- At the tightest text-scaled breakpoint, the list places status under the version to leave room for the name and action labels. The status has a tooltip and the missing-file warning can wrap. The grid uses one column whenever two cards would exceed the available width.
 - A release available to install appears alongside the current version. **In app menu**, **Outside app menu**, and **Ready to import** describe management and integration. **File missing** appears beside the relevant integration state.
 - Both views label **Launch** and **Details** explicitly. Files outside Oxilift’s management offer **Import** and can still be launched.
 - Drag & drop anywhere in the window → full-content drop zone overlay (dashed copper border) showing file name and size.
