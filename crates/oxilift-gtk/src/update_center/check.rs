@@ -17,10 +17,6 @@ use crate::backend::lock;
 pub(super) struct Found {
     pub(super) available: BTreeMap<String, Available>,
     pub(super) failures: BTreeMap<String, CheckFailure>,
-    /// Likely repositories keyed by the app name used in the GitHub search.
-    pub(super) suggestions: HashMap<String, (String, String)>,
-    /// App names GitHub answered for this time (match or not).
-    pub(super) searched: Vec<String>,
     /// Apps with an update source that were checked.
     pub(super) checked: usize,
     pub(super) examined: HashMap<String, InstalledIdentity>,
@@ -88,16 +84,11 @@ impl Found {
     }
 }
 
-/// Runs on the tokio runtime: checks every supported app concurrently and
-/// asks GitHub about apps with no update info (once per session each).
-pub(super) async fn check_all(
-    client: Client,
-    library: Arc<Mutex<Library>>,
-    searched: HashSet<String>,
-) -> Found {
+/// Runs on the tokio runtime: checks every app with an update source concurrently.
+pub(super) async fn check_all(client: Client, library: Arc<Mutex<Library>>) -> Found {
     let apps: Vec<AppRecord> = lock(&library).apps().to_vec();
     let expected_apps = installed_apps(apps.iter());
-    let (mut checks, unknown) = start_checks(&client, apps, searched);
+    let mut checks = start_checks(&client, apps);
     let mut found = Found {
         checked: checks.len(),
         examined: expected_apps,
@@ -109,7 +100,6 @@ pub(super) async fn check_all(
             Err(e) => tracing::warn!("update check task failed: {e}"),
         }
     }
-    (found.suggestions, found.searched) = suggest(&client, unknown).await;
     // After the last network wait: apps updated or re-imported while this
     // ran have stale finds.
     let library = lock(&library);
@@ -137,48 +127,46 @@ pub(super) fn installed_apps<'a>(
 
 type Checks = tokio::task::JoinSet<(AppRecord, Result<CheckOutcome, updates::UpdateError>)>;
 
-/// Starts a check for each app with an update source; returns those and
-/// the apps with none (not yet looked up on GitHub).
-fn start_checks(
-    client: &Client,
-    apps: Vec<AppRecord>,
-    mut searched: HashSet<String>,
-) -> (Checks, Vec<AppRecord>) {
+/// Starts a check for each app with an update source.
+fn start_checks(client: &Client, apps: Vec<AppRecord>) -> Checks {
     let mut checks = Checks::new();
-    let mut unknown = Vec::new();
     for app in apps {
-        match updates::classify(&app) {
-            Support::Supported(_) => {
-                let client = client.clone();
-                checks.spawn(async move {
-                    let outcome = client.check(&app).await;
-                    (app, outcome)
-                });
-            }
-            Support::Unknown if searched.insert(app.name.clone()) => unknown.push(app),
-            _ => {}
+        if matches!(updates::classify(&app), Support::Supported(_)) {
+            let client = client.clone();
+            checks.spawn(async move {
+                let outcome = client.check(&app).await;
+                (app, outcome)
+            });
         }
     }
-    (checks, unknown)
+    checks
 }
 
-/// Likely GitHub repos for apps with no update info, and the apps GitHub
-/// answered for (a failed lookup is tried again next check).
-async fn suggest(
-    client: &Client,
-    apps: Vec<AppRecord>,
+/// Looks up suggestions independently of checks against configured sources.
+/// A failed lookup is retried on a later check.
+pub(super) async fn suggest(
+    client: Client,
+    library: Arc<Mutex<Library>>,
+    mut searched: HashSet<String>,
 ) -> (HashMap<String, (String, String)>, Vec<String>) {
+    let names: Vec<_> = lock(&library)
+        .apps()
+        .iter()
+        .filter(|app| matches!(updates::classify(app), Support::Unknown))
+        .map(|app| app.name.clone())
+        .filter(|name| searched.insert(name.clone()))
+        .collect();
     let mut suggestions = HashMap::new();
     let mut answered = Vec::new();
-    for app in apps {
-        match client.suggest_github(&app.name).await {
+    for name in names {
+        match client.suggest_github(&name).await {
             Ok(found) => {
                 if let Some(repo) = found {
-                    suggestions.insert(app.name.clone(), repo);
+                    suggestions.insert(name.clone(), repo);
                 }
-                answered.push(app.name);
+                answered.push(name);
             }
-            Err(e) => tracing::debug!("GitHub lookup for {} failed: {e}", app.name),
+            Err(e) => tracing::debug!(app = %name, "GitHub lookup failed: {e}"),
         }
     }
     (suggestions, answered)
