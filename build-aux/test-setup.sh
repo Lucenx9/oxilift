@@ -180,8 +180,8 @@ echo "update is throttled after a recent check"
 release 0.2.0
 expect_skip "$root/current/libexec/oxilift/setup.sh" --update "$prefix" || fail "not throttled"
 
-echo "update"
-[ "$(update)" = 0.2.0 ] || fail "update did not report 0.2.0"
+echo "manual update bypasses the recent check"
+[ "$("$root/current/libexec/oxilift/setup.sh" --update-now "$prefix")" = 0.2.0 ] || fail "update did not report 0.2.0"
 [ "$(active)" = releases/0.2.0 ] && [ -d "$root/releases/0.1.0" ] || fail "switch or previous release"
 [ "$(cat "$prefix/share/metainfo/io.github.lucenx9.Oxilift.metainfo.xml")" = 0.2.0 ] || fail "metainfo"
 
@@ -242,6 +242,7 @@ release 0.5.0
 flock "$root/.lock" sleep 2 &
 sleep 0.5
 expect_skip update && [ "$(active)" = releases/0.2.0 ] || fail "ran while locked"
+expect_skip "$root/current/libexec/oxilift/setup.sh" --update-now "$prefix" || fail "manual check ignored lock"
 wait
 
 echo "update prunes old releases"

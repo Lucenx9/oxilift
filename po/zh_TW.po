@@ -2172,3 +2172,35 @@ msgstr "放開以執行一次"
 msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] "{n} 個檔案"
+
+#: crates/oxilift-gtk/src/self_update.rs:259
+msgid "Check your connection or metered network setting."
+msgstr "請檢查網路連線或計量付費網路的設定。"
+
+#: crates/oxilift-gtk/src/self_update.rs:272
+msgid "Oxilift is up to date."
+msgstr "Oxilift 已是最新版本。"
+
+#: crates/oxilift-gtk/src/self_update.rs:273
+msgid "Another check is in progress. Try again shortly."
+msgstr "正在檢查更新，請稍後再試。"
+
+#: crates/oxilift-gtk/src/self_update.rs:274
+msgid "Couldn’t check for Oxilift updates. Try again."
+msgstr "無法檢查 Oxilift 更新，請再試一次。"
+
+#: crates/oxilift-gtk/src/self_update/manual.rs:9
+msgid "Restart Oxilift to use the update."
+msgstr "重新啟動 Oxilift 以使用更新後的版本。"
+
+#: crates/oxilift-gtk/src/self_update/manual.rs:10
+msgid "Downloads any available update for the next launch."
+msgstr "下載可用的更新，下次啟動時生效。"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:186
+msgid "Oxilift updates"
+msgstr "Oxilift 更新"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:199
+msgid "Restart"
+msgstr "重新啟動"

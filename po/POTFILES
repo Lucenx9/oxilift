@@ -20,6 +20,8 @@ crates/oxilift-gtk/src/library_page/mod.rs
 crates/oxilift-gtk/src/library_page/rows.rs
 crates/oxilift-gtk/src/library_page/views.rs
 crates/oxilift-gtk/src/remove_dialog.rs
+crates/oxilift-gtk/src/self_update.rs
+crates/oxilift-gtk/src/self_update/manual.rs
 crates/oxilift-gtk/src/settings_page/controls.rs
 crates/oxilift-gtk/src/settings_page/mod.rs
 crates/oxilift-gtk/src/settings_page/sections.rs
