@@ -117,9 +117,9 @@ pub struct State {
     pub checking: bool,
     /// Check errors by app id.
     pub failures: BTreeMap<String, CheckFailure>,
-    /// Likely GitHub repos (owner, repo) for apps with no update info.
-    pub suggestions: HashMap<String, (String, String)>,
-    /// Apps already looked up on GitHub this session, matched or not.
+    /// Likely GitHub repos (owner, repo) by searched app name.
+    suggestions: HashMap<String, (String, String)>,
+    /// Names already looked up on GitHub this session, matched or not.
     searched: HashSet<String>,
     /// Apps that changed while a check ran.
     changed_during_check: HashSet<String>,
@@ -128,6 +128,10 @@ pub struct State {
 }
 
 impl State {
+    pub fn github_suggestion(&self, app: &AppRecord) -> Option<&(String, String)> {
+        self.suggestions.get(&app.name)
+    }
+
     fn allow_unverified(&mut self) {
         for pending in self.pending.values_mut() {
             if matches!(&pending.job, Some(JobState::Failed(failure)) if failure.reason == FailureReason::NoChecksum)
@@ -832,6 +836,32 @@ mod tests {
         state.reconcile(std::iter::once(&app));
         assert!(state.idle().is_empty());
         assert!(state.failures.is_empty());
+    }
+
+    #[test]
+    fn a_replacement_does_not_inherit_the_previous_apps_github_suggestion() {
+        let mut original = example_app();
+        original.name = original.id.clone();
+        let mut state = State::default();
+        state.reconcile(std::iter::once(&original));
+        let repo = ("owner".into(), "example".into());
+        state.record(
+            Found {
+                suggestions: HashMap::from([(original.name.clone(), repo.clone())]),
+                searched: vec![original.name.clone()],
+                examined: installed_apps(std::iter::once(&original)),
+                ..Found::default()
+            },
+            1,
+            &HashSet::new(),
+        );
+        assert_eq!(state.github_suggestion(&original), Some(&repo));
+
+        let mut replacement = original;
+        replacement.name = "Player".into();
+        replacement.sha256 = "new".into();
+        state.reconcile(std::iter::once(&replacement));
+        assert_eq!(state.github_suggestion(&replacement), None);
     }
 
     fn example_app() -> AppRecord {
