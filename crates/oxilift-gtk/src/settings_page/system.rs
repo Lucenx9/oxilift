@@ -158,12 +158,10 @@ fn make_default(ours: &DesktopAppInfo) -> Result<(), String> {
 /// for AppImages, then has GIO mark it as not handling them (its desktop
 /// entry still declares the types). Other choices are left as they are.
 fn stop_handling(handlers: &[DesktopAppInfo]) -> Result<(), String> {
-    let legacy = glib::user_data_dir().join("applications");
     mimeapps_lists(&glib::user_config_dir())
         .iter()
-        .chain(&mimeapps_lists(&legacy))
-        .chain(std::iter::once(&legacy.join("defaults.list")))
         .try_for_each(|file| strip_list(file))
+        .and_then(|()| strip_legacy_lists())
         .map_err(|e| e.to_string())?;
     for ours in handlers {
         APPIMAGE_TYPES
@@ -201,7 +199,26 @@ fn strip_list(file: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let kept = without_default(&text);
+    strip_associations(file, &text)
+}
+
+fn strip_legacy_lists() -> std::io::Result<()> {
+    let legacy = glib::user_data_dir().join("applications");
+    mimeapps_lists(&legacy)
+        .into_iter()
+        .chain(std::iter::once(legacy.join("defaults.list")))
+        .try_for_each(|file| {
+            // GIO ignores unreadable legacy lists. Leave them in place
+            // and let the final default check verify the opt-out.
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                return Ok(());
+            };
+            strip_associations(&file, &text)
+        })
+}
+
+fn strip_associations(file: &Path, text: &str) -> std::io::Result<()> {
+    let kept = without_default(text);
     if kept != text {
         oxilift_core::fsutil::write_atomic(file, kept.as_bytes())?;
     }
