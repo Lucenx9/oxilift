@@ -81,6 +81,27 @@ fn replacing_an_appimage_with_a_full_length_name_preserves_rollback() {
 }
 
 #[test]
+fn refuses_replacement_when_the_previous_version_cannot_be_archived() {
+    let env = env();
+    let mut library = Library::open(env.paths.clone()).unwrap();
+    let opts = InstallOptions::default();
+    let old = library
+        .install(&fixture(&env, "Obsidian-1.0.AppImage", "1.0"), &opts)
+        .unwrap()
+        .clone();
+    let archive = env.paths.versions_dir(&old.id);
+    std::fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    std::fs::write(&archive, b"unrelated file").unwrap();
+    let update = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+
+    assert!(library.install(&update, &opts).is_err());
+
+    assert_current_installation(&library, &old);
+    assert_eq!(appimage::sha256_file(&update.path).unwrap(), update.sha256);
+    assert_eq!(std::fs::read(&archive).unwrap(), b"unrelated file");
+}
+
+#[test]
 fn replaces_an_appimage_when_its_old_parent_becomes_a_file() {
     for reviewed in [false, true] {
         let env = env();
