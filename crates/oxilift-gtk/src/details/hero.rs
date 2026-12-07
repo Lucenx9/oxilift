@@ -5,6 +5,7 @@ use gtk::{gio, glib};
 
 use super::parts::Ctx;
 use super::{copy, reveal, DetailsAction};
+use crate::backend::Status;
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, hbox, vbox};
 
@@ -79,7 +80,7 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
     chips
 }
 
-/// Integrated or not; File missing outranks both.
+/// Shows the menu status unless the AppImage is missing.
 fn state_chip(ctx: &Ctx) -> gtk::Widget {
     if ctx.entry.missing {
         let chip = widgets::ellipsized(&gettext("File missing"), &["ox-meta", "missing"]);
@@ -89,21 +90,21 @@ fn state_chip(ctx: &Ctx) -> gtk::Widget {
         )));
         return chip.upcast();
     }
-    let integrated = ctx.record.settings.integration.is_integrated();
+    let in_menu = ctx.entry.status == Status::Integrated;
     let state = hbox(5);
     state.add_css_class("ox-meta");
-    state.add_css_class(if integrated { "integrated" } else { "plain" });
-    if integrated {
+    state.add_css_class(if in_menu { "integrated" } else { "plain" });
+    if in_menu {
         let dot = hbox(0);
         dot.add_css_class("ox-dot");
         dot.add_css_class("ok");
         dot.set_valign(gtk::Align::Center);
         state.append(&dot);
     }
-    state.append(&gtk::Label::new(Some(&if integrated {
-        gettext("Integrated")
+    state.append(&gtk::Label::new(Some(&if in_menu {
+        gettext("In app menu")
     } else {
-        gettext("Not integrated")
+        gettext("Outside app menu")
     })));
     state.upcast()
 }

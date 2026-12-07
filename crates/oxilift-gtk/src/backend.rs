@@ -502,7 +502,7 @@ impl Entry {
             path: r.path.clone(),
             size: r.size,
             status: if r.settings.integration.is_integrated()
-                && !integration::menu_entry_has_no_display(paths, &r.id)
+                && integration::menu_entry_allows_display(paths, &r.id)
             {
                 Status::Integrated
             } else {
@@ -617,14 +617,20 @@ mod tests {
     use oxilift_core::testing::Fixture;
 
     #[test]
-    fn snapshot_keeps_a_hidden_desktop_entry_out_of_the_app_menu() {
+    fn snapshot_keeps_hidden_and_removed_desktop_entries_out_of_the_app_menu() {
         let root = tempfile::tempdir().unwrap();
         let paths = Paths::under(root.path());
         let mut library = Library::open(paths.clone()).unwrap();
 
-        for (name, no_display) in [("Hidden", true), ("Visible", false)] {
+        for (name, no_display) in [
+            ("Hidden", true),
+            ("Visible", false),
+            ("Removed", false),
+            ("Masked", false),
+        ] {
+            let hidden = name == "Masked";
             let desktop = format!(
-                "[Desktop Entry]\nType=Application\nName={name}\nExec=AppRun %f\nNoDisplay={no_display}\nMimeType=text/plain;\n"
+                "[Desktop Entry]\nType=Application\nName={name}\nExec=AppRun %f\nNoDisplay={no_display}\nHidden={hidden}\nMimeType=text/plain;\n"
             );
             let image = root.path().join(format!("{name}.AppImage"));
             Fixture::default()
@@ -633,8 +639,12 @@ mod tests {
                 .unwrap();
             let info = appimage::inspect(&image).unwrap();
             let installed = library.install(&info, &InstallOptions::default()).unwrap();
-            let entry = std::fs::read_to_string(paths.desktop_file(&installed.id)).unwrap();
+            let desktop_path = paths.desktop_file(&installed.id);
+            let entry = std::fs::read_to_string(&desktop_path).unwrap();
             assert!(entry.contains("MimeType=text/plain;"));
+            if name == "Removed" {
+                std::fs::remove_file(desktop_path).unwrap();
+            }
         }
 
         let snapshot = build_snapshot(&library, &[], None, |_, _| {});
@@ -648,6 +658,8 @@ mod tests {
         };
         assert_eq!(*status("Hidden"), Status::NotIntegrated);
         assert_eq!(*status("Visible"), Status::Integrated);
+        assert_eq!(*status("Removed"), Status::NotIntegrated);
+        assert_eq!(*status("Masked"), Status::NotIntegrated);
     }
 
     #[test]

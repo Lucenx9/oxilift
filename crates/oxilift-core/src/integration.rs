@@ -53,13 +53,16 @@ pub fn icon_path(paths: &Paths, id: &str) -> Option<PathBuf> {
         .find(|p| p.exists())
 }
 
-/// Whether the installed desktop entry requests to stay out of app menus.
-pub fn menu_entry_has_no_display(paths: &Paths, id: &str) -> bool {
+/// Whether Oxilift's desktop entry exists and permits menu display.
+pub fn menu_entry_allows_display(paths: &Paths, id: &str) -> bool {
     let entry = glib::KeyFile::new();
     entry
         .load_from_file(paths.desktop_file(id), glib::KeyFileFlags::NONE)
         .is_ok()
-        && entry.boolean(MAIN_GROUP, "NoDisplay").unwrap_or(false)
+        && entry.has_group(MAIN_GROUP)
+        && !["Hidden", "NoDisplay"]
+            .into_iter()
+            .any(|key| entry.boolean(MAIN_GROUP, key).unwrap_or(false))
 }
 
 /// Makes the desktop match `app.settings.integration`. Always (re)points the

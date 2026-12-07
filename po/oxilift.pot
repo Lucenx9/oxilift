@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-07 01:00+0100\n"
+"POT-Creation-Date: 2026-12-07 00:26+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -28,12 +28,12 @@ msgid "Close"
 msgstr ""
 
 #: crates/oxilift-gtk/src/cards.rs:104
-#: crates/oxilift-gtk/src/details/hero.rs:135
+#: crates/oxilift-gtk/src/details/hero.rs:136
 msgid "Copy path"
 msgstr ""
 
 #: crates/oxilift-gtk/src/cards.rs:105
-#: crates/oxilift-gtk/src/details/hero.rs:162
+#: crates/oxilift-gtk/src/details/hero.rs:163
 msgid "Path copied"
 msgstr ""
 
@@ -71,7 +71,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: crates/oxilift-gtk/src/details/files.rs:16
-#: crates/oxilift-gtk/src/details/hero.rs:132
+#: crates/oxilift-gtk/src/details/hero.rs:133
 msgid "Show in file manager"
 msgstr ""
 
@@ -137,29 +137,33 @@ msgstr ""
 msgid "Oxilift data"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:35
+#: crates/oxilift-gtk/src/details/hero.rs:36
 msgid "Update to {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:85
+#: crates/oxilift-gtk/src/details/hero.rs:86
 #: crates/oxilift-gtk/src/library_page/rows.rs:59
+#: crates/oxilift-gtk/src/update_center/check_message.rs:78
 msgid "File missing"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:87
+#: crates/oxilift-gtk/src/details/hero.rs:88
 #: crates/oxilift-gtk/src/library_page/rows.rs:63
 msgid "Not found at {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:104
-msgid "Integrated"
+#: crates/oxilift-gtk/src/details/hero.rs:105
+#: crates/oxilift-gtk/src/library_page/chrome.rs:228
+#: crates/oxilift-gtk/src/library_page/rows.rs:49
+msgid "In app menu"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:106
-msgid "Not integrated"
+#: crates/oxilift-gtk/src/details/hero.rs:107
+#: crates/oxilift-gtk/src/library_page/rows.rs:51
+msgid "Outside app menu"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:114
+#: crates/oxilift-gtk/src/details/hero.rs:115
 #: crates/oxilift-gtk/src/import_page/mod.rs:600
 #: crates/oxilift-gtk/src/library_page/rows.rs:72
 #: crates/oxilift-gtk/src/library_page/rows.rs:75
@@ -167,18 +171,18 @@ msgstr ""
 msgid "Launch"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:122
+#: crates/oxilift-gtk/src/details/hero.rs:123
 #: crates/oxilift-gtk/src/library_page/rows.rs:72
 msgid "Launch {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:137
+#: crates/oxilift-gtk/src/details/hero.rs:138
 #: crates/oxilift-gtk/src/details/overview.rs:313
 msgid "Remove…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/hero.rs:144
 #: crates/oxilift-gtk/src/details/hero.rs:145
+#: crates/oxilift-gtk/src/details/hero.rs:146
 msgid "More actions"
 msgstr ""
 
@@ -923,11 +927,6 @@ msgstr ""
 msgid "All"
 msgstr ""
 
-#: crates/oxilift-gtk/src/library_page/chrome.rs:228
-#: crates/oxilift-gtk/src/library_page/rows.rs:49
-msgid "In app menu"
-msgstr ""
-
 #: crates/oxilift-gtk/src/library_page/chrome.rs:229
 msgid "With updates"
 msgstr ""
@@ -1023,10 +1022,6 @@ msgstr ""
 #: crates/oxilift-gtk/src/library_page/rows.rs:28
 #: crates/oxilift-gtk/src/library_page/views.rs:680
 msgid "Available {}"
-msgstr ""
-
-#: crates/oxilift-gtk/src/library_page/rows.rs:51
-msgid "Outside app menu"
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/rows.rs:85
@@ -1696,48 +1691,48 @@ msgstr ""
 msgid "Oxilift {} is ready"
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center.rs:180
+#: crates/oxilift-gtk/src/update_center.rs:184
 msgid "new version"
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:74
+#: crates/oxilift-gtk/src/update_center/check_message.rs:76
 msgid "This app updates itself."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:75
+#: crates/oxilift-gtk/src/update_center/check_message.rs:77
 msgid "No supported update source."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:77
+#: crates/oxilift-gtk/src/update_center/check_message.rs:80
 msgid "The latest release has no file matching {}."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:81
+#: crates/oxilift-gtk/src/update_center/check_message.rs:84
 msgid "{} didn’t answer in time. Try checking again."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:84
+#: crates/oxilift-gtk/src/update_center/check_message.rs:87
 msgid "Cancelled."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:100
+#: crates/oxilift-gtk/src/update_center/check_message.rs:103
 msgid "GitHub’s hourly request limit was reached. Try again later."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:103
+#: crates/oxilift-gtk/src/update_center/check_message.rs:106
 msgid ""
 "{} doesn’t have the update file. The app’s update source may be out of date."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:106
+#: crates/oxilift-gtk/src/update_center/check_message.rs:109
 msgid "{} had a server error. Try again later."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:107
+#: crates/oxilift-gtk/src/update_center/check_message.rs:110
 msgid "{} answered {}."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:108
+#: crates/oxilift-gtk/src/update_center/check_message.rs:111
 msgid "Couldn’t reach {}. Try checking again."
 msgstr ""
 
