@@ -190,10 +190,9 @@ impl Backend {
         let (config, writable) = match Config::load(&file) {
             Ok(config) => (config, true),
             Err(e) => {
-                let aside = file.with_extension(format!("toml.broken-{}", crate::widgets::now()));
-                let moved = std::fs::rename(&file, &aside);
+                let moved = Config::back_up_unreadable(&file, crate::widgets::now());
                 match &moved {
-                    Ok(()) => tracing::warn!("{e}; kept it as {}", aside.display()),
+                    Ok(aside) => tracing::warn!("{e}; kept it as {}", aside.display()),
                     Err(r) => tracing::warn!("{e}; couldn't set it aside ({r}): not saving"),
                 }
                 (Config::default(), moved.is_ok())
