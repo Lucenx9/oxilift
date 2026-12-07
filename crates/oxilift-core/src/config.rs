@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{renameat_with, RenameFlags, CWD};
+use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 use crate::fsutil;
@@ -262,6 +264,23 @@ impl Config {
             source,
         })
     }
+
+    /// Moves an unreadable config aside without replacing a previous backup.
+    pub fn back_up_unreadable(path: &Path, now: u64) -> std::io::Result<PathBuf> {
+        let name = format!("toml.broken-{now}");
+        let mut backup = path.with_extension(&name);
+        let mut suffix = 1u64;
+        loop {
+            match renameat_with(CWD, path, CWD, &backup, RenameFlags::NOREPLACE) {
+                Ok(()) => return Ok(backup),
+                Err(Errno::EXIST) => {
+                    backup = path.with_extension(format!("{name}-{suffix}"));
+                    suffix += 1;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -304,5 +323,19 @@ mod tests {
             Config::load(&path),
             Err(ConfigError::Parse { .. })
         ));
+    }
+
+    #[test]
+    fn backing_up_invalid_config_twice_preserves_both_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[first").unwrap();
+        let first = Config::back_up_unreadable(&path, 4).unwrap();
+        std::fs::write(&path, "[second").unwrap();
+        let second = Config::back_up_unreadable(&path, 4).unwrap();
+
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "[first");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "[second");
+        assert!(!path.exists());
     }
 }
