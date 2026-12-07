@@ -56,6 +56,16 @@
     <mediatype>application/x-iso9660-appimage</mediatype>
   </provides>
   <releases>
+    <release version="0.1.1" date="2026-12-07">
+      <description>
+        <ul>
+          <li>Switch the interface language in Settings without restarting Oxilift.</li>
+          <li>Recover interrupted AppImage updates and offer rollback only when the previous file is available.</li>
+          <li>Keep import and update actions within reach in narrow windows and with large text.</li>
+          <li>See an estimate of the disk space you can free before confirming removal.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-06">
       <description>
         <p>First release.</p>
