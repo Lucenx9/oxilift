@@ -62,7 +62,7 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
     let mut texts: Vec<String> = Vec::new();
     texts.extend(r.version.iter().cloned());
     texts.push(r.arch.to_string());
-    texts.push(widgets::human_size(r.size));
+    texts.push(widgets::human_size(ctx.entry.size));
     texts.push(match &r.compression {
         Some(c) => format!("{} · {c}", r.kind),
         None => r.kind.to_string(),
