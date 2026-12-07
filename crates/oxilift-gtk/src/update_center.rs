@@ -125,7 +125,7 @@ pub struct State {
     /// Apps that changed while a check ran.
     changed_during_check: HashSet<String>,
     /// File presence from the latest library snapshot applied during a check.
-    present_during_check: Option<(Instant, HashSet<String>)>,
+    present_during_check: HashMap<String, Instant>,
     installed: HashMap<String, InstalledIdentity>,
     examined: HashMap<String, InstalledIdentity>,
     missing_images: HashSet<String>,
@@ -177,27 +177,20 @@ impl State {
         }
     }
 
-    fn observe_present_images<'a>(
-        &mut self,
-        present: impl Iterator<Item = &'a str>,
-        snapshot_started: Instant,
-    ) {
-        let mut present_during_check = HashSet::new();
-        for id in present {
+    fn observe_present_images<'a>(&mut self, present: impl Iterator<Item = (&'a str, Instant)>) {
+        self.present_during_check.clear();
+        for (id, probed_at) in present {
             if self.checking {
-                present_during_check.insert(id.to_owned());
+                self.present_during_check.insert(id.to_owned(), probed_at);
             }
             if self
                 .failures
                 .get(id)
-                .is_some_and(|failure| failure.was_missing_before(snapshot_started))
+                .is_some_and(|failure| failure.was_missing_before(probed_at))
             {
                 self.failures.remove(id);
                 self.checked = 0;
             }
-        }
-        if self.checking {
-            self.present_during_check = Some((snapshot_started, present_during_check));
         }
     }
 
@@ -275,13 +268,13 @@ impl State {
     }
 
     fn discard_stale_failures(&mut self, found: &mut Found, stale: &HashSet<String>) -> bool {
-        let present = self.present_during_check.take();
+        let present = std::mem::take(&mut self.present_during_check);
         let failures_before = found.failures.len();
         found.failures.retain(|id, failure| {
             !stale.contains(id)
-                && !present.as_ref().is_some_and(|(started, ids)| {
-                    ids.contains(id) && failure.was_missing_before(*started)
-                })
+                && !present
+                    .get(id)
+                    .is_some_and(|probed_at| failure.was_missing_before(*probed_at))
         });
         found.failures.len() != failures_before
     }
@@ -458,7 +451,7 @@ impl UpdateCenter {
         Ok(())
     }
 
-    pub fn reconcile(&self, entries: &[Entry], snapshot_started: Instant) {
+    pub fn reconcile(&self, entries: &[Entry]) {
         let missing_images = entries
             .iter()
             .filter(|entry| {
@@ -474,9 +467,7 @@ impl UpdateCenter {
             state.observe_present_images(
                 entries
                     .iter()
-                    .filter(|entry| !entry.missing)
-                    .filter_map(|entry| entry.id()),
-                snapshot_started,
+                    .filter_map(|entry| Some((entry.id()?, entry.present_at?))),
             );
         }
     }
@@ -521,7 +512,7 @@ impl UpdateCenter {
             let mut state = self.state.borrow_mut();
             state.checking = true;
             state.changed_during_check.clear();
-            state.present_during_check = None;
+            state.present_during_check.clear();
             state.searched.clone()
         };
         let retries = std::mem::take(&mut *self.retry.borrow_mut());
@@ -945,7 +936,10 @@ mod tests {
             ..State::default()
         };
 
-        state.observe_present_images(["restored", "network-error"].into_iter(), Instant::now());
+        let probed_at = Instant::now();
+        state.observe_present_images(
+            [("restored", probed_at), ("network-error", probed_at)].into_iter(),
+        );
 
         assert!(!state.failures.contains_key("restored"));
         assert!(state.failures.contains_key("still-missing"));
@@ -954,20 +948,18 @@ mod tests {
     }
 
     #[test]
-    fn a_late_missing_file_failure_yields_only_to_a_newer_snapshot() {
+    fn a_late_missing_file_failure_yields_only_to_a_later_file_probe() {
         let app = example_app();
-        let before_check_read = Instant::now();
-        let failure = CheckFailure::new(
-            &app,
-            check_message::CheckMessage::from(&updates::UpdateError::MissingImage),
-        );
-        let after_check_read = Instant::now() + std::time::Duration::from_secs(1);
-        for (started, still_missing) in [(before_check_read, true), (after_check_read, false)] {
+        let reload_started = Instant::now();
+        let observed_at = reload_started + std::time::Duration::from_secs(1);
+        let failure = CheckFailure::new(&app, &updates::UpdateError::MissingImage { observed_at });
+        let restored_at = observed_at + std::time::Duration::from_secs(1);
+        for (probed_at, still_missing) in [(reload_started, true), (restored_at, false)] {
             let mut state = State {
                 checking: true,
                 ..State::default()
             };
-            state.observe_present_images(std::iter::once(app.id.as_str()), started);
+            state.observe_present_images(std::iter::once((app.id.as_str(), probed_at)));
             state.record(
                 Found {
                     checked: 1,

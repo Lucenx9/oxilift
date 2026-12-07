@@ -62,7 +62,7 @@ pub enum UpdateError {
     #[error("no supported update source")]
     UnknownSource,
     #[error("installed AppImage file is missing")]
-    MissingImage,
+    MissingImage { observed_at: std::time::Instant },
     #[error("GitHub release has no matching AppImage for {0}")]
     NoAsset(String),
     #[error("invalid zsync control file: {0}")]

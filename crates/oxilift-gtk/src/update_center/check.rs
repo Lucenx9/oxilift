@@ -35,11 +35,14 @@ pub(crate) struct CheckFailure {
 }
 
 impl CheckFailure {
-    pub(super) fn new(app: &AppRecord, message: CheckMessage) -> Self {
+    pub(super) fn new(app: &AppRecord, error: &updates::UpdateError) -> Self {
         Self {
             installed: InstalledIdentity::from_record(app),
-            message,
-            observed_at: Some(Instant::now()),
+            message: CheckMessage::from(error),
+            observed_at: match error {
+                updates::UpdateError::MissingImage { observed_at } => Some(*observed_at),
+                _ => None,
+            },
         }
     }
 
@@ -62,18 +65,23 @@ impl CheckFailure {
 
     #[cfg(test)]
     pub(super) fn fixture(app: &AppRecord, message: &str) -> Self {
-        Self::new(app, CheckMessage::Text(message.into()))
+        Self {
+            installed: InstalledIdentity::from_record(app),
+            message: CheckMessage::Text(message.into()),
+            observed_at: None,
+        }
     }
 }
 
 impl Found {
-    fn record(&mut self, app: AppRecord, outcome: Result<CheckOutcome, CheckFailure>) {
+    fn record(&mut self, app: AppRecord, outcome: Result<CheckOutcome, updates::UpdateError>) {
         match outcome {
             Ok(CheckOutcome::Available(a)) => {
                 self.available.insert(app.id, *a);
             }
             Ok(CheckOutcome::UpToDate) => {}
-            Err(failure) => {
+            Err(error) => {
+                let failure = CheckFailure::new(&app, &error);
                 self.failures.insert(app.id, failure);
             }
         }
@@ -127,7 +135,7 @@ pub(super) fn installed_apps<'a>(
         .collect()
 }
 
-type Checks = tokio::task::JoinSet<(AppRecord, Result<CheckOutcome, CheckFailure>)>;
+type Checks = tokio::task::JoinSet<(AppRecord, Result<CheckOutcome, updates::UpdateError>)>;
 
 /// Starts a check for each app with an update source; returns those and
 /// the apps with none (not yet looked up on GitHub).
@@ -143,10 +151,7 @@ fn start_checks(
             Support::Supported(_) => {
                 let client = client.clone();
                 checks.spawn(async move {
-                    let outcome = client
-                        .check(&app)
-                        .await
-                        .map_err(|error| CheckFailure::new(&app, CheckMessage::from(&error)));
+                    let outcome = client.check(&app).await;
                     (app, outcome)
                 });
             }

@@ -336,7 +336,6 @@ impl Ui {
         let generation = self.reload_generation.get() + 1;
         self.reload_generation.set(generation);
         let ui = self.clone();
-        let started = std::time::Instant::now();
         glib::spawn_future_local(async move {
             let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
             let progress_ui = ui.clone();
@@ -360,7 +359,7 @@ impl Ui {
             match result {
                 Ok(snap) => {
                     ui.reload_error.borrow_mut().take();
-                    ui.center.reconcile(&snap.entries, started);
+                    ui.center.reconcile(&snap.entries);
                     ui.apply_snapshot(&snap);
                     ui.refresh_details(&snap);
                     ui.refresh_update_summary();

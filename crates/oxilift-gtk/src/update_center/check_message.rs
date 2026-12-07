@@ -32,7 +32,7 @@ impl From<&UpdateError> for CheckMessage {
         let reason = match error {
             E::SelfUpdating => Reason::SelfUpdating,
             E::InvalidSource(_) | E::UnknownSource => Reason::UnknownSource,
-            E::MissingImage => Reason::MissingImage,
+            E::MissingImage { .. } => Reason::MissingImage,
             E::NoAsset(pattern) => Reason::NoAsset(pattern.clone()),
             E::NoChecksum => Reason::Failure(FailureReason::NoChecksum),
             E::ChecksumMismatch { .. } => Reason::Failure(FailureReason::ChecksumMismatch),
