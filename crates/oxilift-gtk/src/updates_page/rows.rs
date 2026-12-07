@@ -120,7 +120,7 @@ fn row_box() -> gtk::Box {
 fn row_heading(
     lead: &gtk::Box,
     controls: Vec<gtk::Widget>,
-    adaptive: &adw::BreakpointBin,
+    stack_in_compact_layout: Option<&adw::BreakpointBin>,
 ) -> gtk::Box {
     let heading = hbox(10);
     heading.append(lead);
@@ -132,7 +132,7 @@ fn row_heading(
         actions.append(control);
     }
     heading.append(&actions);
-    if controls.len() > 1 {
+    if let Some(adaptive) = stack_in_compact_layout {
         adaptive
             .bind_property("current-breakpoint", &heading, "orientation")
             .transform_to(|_, narrow: Option<adw::Breakpoint>| {
@@ -188,11 +188,9 @@ pub(super) fn available(
     });
     let lead = lead(entry, &versions(pending, entry));
     let id = entry.id().unwrap_or_default();
-    row.append(&row_heading(
-        &lead,
-        controls(id, pending, checking, &page.center),
-        &page.adaptive,
-    ));
+    let controls = controls(id, pending, checking, &page.center);
+    let stack = (controls.len() > 1).then_some(&page.adaptive);
+    row.append(&row_heading(&lead, controls, stack));
 
     let bar = gtk::ProgressBar::new();
     bar.add_css_class("ox-progress");
@@ -402,7 +400,7 @@ pub(super) fn check_failed(
             row.append(&row_heading(
                 &text,
                 vec![action.clone().upcast()],
-                &page.adaptive,
+                Some(&page.adaptive),
             ));
             Some(action)
         }
@@ -464,7 +462,7 @@ pub(super) fn unknown(
     row.append(&row_heading(
         &lead,
         vec![button.clone().upcast()],
-        &page.adaptive,
+        Some(&page.adaptive),
     ));
     (row.upcast(), action, button)
 }

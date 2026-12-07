@@ -41,6 +41,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu. File metadata stays on one line. The narrow layout also keeps the name to one line. Tooltips show the full text when it abbreviates.
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview cards: Desktop integration (switches: menu entry, icon, URL scheme handler, add to PATH) · Launch arguments & environment · Update source (provider, channel, asset pattern, verification) · Versions & rollback (available, current, kept versions with **Roll back**) · File (location, SHA-256, App ID, data dir) · Remove.
+- The update source editor keeps its input and action buttons visible as instructions and validation messages scroll.
 
 ### 3. Updates
 - **Check now** sits in the header. Check status and time appear above the results at every window width.
@@ -48,6 +49,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - Update activity shows queued, downloading, paused, verifying, staged, and failed jobs with their available controls. Row metadata groups version change, size, and source. Downloads show progress, speed, and ETA when known.
 - Check failures show the affected apps and cause. Missing files and unsupported sources offer **Change source…**. Temporary failures explain when to check again.
 - **Not checked automatically** can be collapsed. Apps that update themselves have a short explanation. Apps without a source offer **Use GitHub** for a detected match or **Set source…**.
+- In the compact layout, source actions sit below their descriptions so the text has the full row width.
 - History occupies the bottom of the same scroll area. It starts collapsed and opens inline to show recorded events, newest first. Current failures remain visible in Update activity or in the check results.
 - **Clear history…** appears inside expanded history when there are recorded events. A confirmation explains that it permanently deletes those events and preserves installed apps and active updates.
 
@@ -103,4 +105,4 @@ Concept: a package (AppImage) whose lid is lifted (integration), in three copper
 | Preference row | `RowLayout` in `Pane` | `AdwSwitchRow`, `AdwComboRow`, `AdwActionRow` |
 | Toast | `Popup` (bottom) | `AdwToastOverlay` |
 | Drop zone | `DropArea` | `GtkDropTarget` |
-| Dialog | `Dialog` | `AdwAlertDialog` |
+| Dialog | `Dialog` | `AdwDialog` for forms, `AdwAlertDialog` for confirmations |
