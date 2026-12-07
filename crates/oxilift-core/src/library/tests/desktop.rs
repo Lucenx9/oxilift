@@ -2,6 +2,43 @@ use super::*;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
+fn menu_visibility_uses_the_current_desktop() {
+    const WORKER: &str = "OXILIFT_TEST_MENU_VISIBILITY";
+    if std::env::var_os(WORKER).is_none() {
+        // GIO reads the desktop once per process.
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "library::tests::desktop::menu_visibility_uses_the_current_desktop",
+            ])
+            .env(WORKER, "1")
+            .env("XDG_CURRENT_DESKTOP", "KDE")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+
+    let env = env();
+    let id = "org.example.Demo";
+    std::fs::create_dir_all(env.paths.applications_dir()).unwrap();
+    let shown = [
+        "OnlyShowIn=GNOME;",
+        "OnlyShowIn=KDE;",
+        "NotShowIn=KDE;",
+        "NotShowIn=GNOME;",
+    ]
+    .map(|rule| {
+        let desktop =
+            format!("[Desktop Entry]\nType=Application\nName=Demo\nExec=/bin/true\n{rule}\n");
+        std::fs::write(env.paths.desktop_file(id), desktop).unwrap();
+        integration::menu_entry_allows_display(&env.paths, id)
+    });
+
+    assert_eq!(shown, [false, true, false, true]);
+}
+
+#[test]
 fn desktop_names_survive_install_rename_and_reset() {
     let env = env();
     let image = env.downloads.join("Settings.AppImage");

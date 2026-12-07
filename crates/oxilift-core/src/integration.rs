@@ -9,6 +9,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use gio_unix::{prelude::AppInfoExt, DesktopAppInfo};
+
 use crate::appimage::{Icon, IconFormat};
 use crate::desktop_entry::{DesktopFile, MAIN_GROUP};
 use crate::fsutil;
@@ -53,13 +55,10 @@ pub fn icon_path(paths: &Paths, id: &str) -> Option<PathBuf> {
         .find(|p| p.exists())
 }
 
-/// Whether the installed desktop entry requests to stay out of app menus.
-pub fn menu_entry_has_no_display(paths: &Paths, id: &str) -> bool {
-    let entry = glib::KeyFile::new();
-    entry
-        .load_from_file(paths.desktop_file(id), glib::KeyFileFlags::NONE)
-        .is_ok()
-        && entry.boolean(MAIN_GROUP, "NoDisplay").unwrap_or(false)
+/// Whether Oxilift's desktop entry is shown for the current desktop.
+pub fn menu_entry_allows_display(paths: &Paths, id: &str) -> bool {
+    DesktopAppInfo::from_filename(paths.desktop_file(id))
+        .is_some_and(|entry| !entry.is_hidden() && entry.should_show())
 }
 
 /// Makes the desktop match `app.settings.integration`. Always (re)points the
