@@ -53,6 +53,14 @@ fn language_index(code: &str) -> Option<usize> {
     }
 }
 
+fn desktop_language_index(code: &str) -> Option<usize> {
+    language_index(code).or_else(|| match code {
+        "zh_HK" | "zh_MO" => language_index("zh_TW"),
+        "zh_SG" => language_index("zh_CN"),
+        _ => None,
+    })
+}
+
 /// Returns whether the displayed language actually changed.
 pub fn set_language(preference: Option<&str>) -> bool {
     let selected = preference
@@ -60,7 +68,7 @@ pub fn set_language(preference: Option<&str>) -> bool {
         .or_else(|| {
             glib::language_names()
                 .iter()
-                .find_map(|name| language_index(name))
+                .find_map(|name| desktop_language_index(name))
         })
         .unwrap_or(0);
     ACTIVE.swap(selected, Ordering::Relaxed) != selected
@@ -89,6 +97,14 @@ mod tests {
     fn source_locale_stops_the_desktop_fallback_list() {
         for locale in ["C", "POSIX", "en"] {
             assert_eq!([locale, "it"].into_iter().find_map(language_index), Some(0));
+        }
+    }
+
+    #[test]
+    fn chinese_desktop_regions_select_the_matching_script() {
+        for (locale, expected) in [("zh_HK", "zh_TW"), ("zh_MO", "zh_TW"), ("zh_SG", "zh_CN")] {
+            let index = desktop_language_index(locale).unwrap();
+            assert_eq!(catalogs()[index].0, expected);
         }
     }
 
