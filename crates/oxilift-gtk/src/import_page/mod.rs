@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, glib, pango::WrapMode};
 use oxilift_core::config::NewAppBehavior;
 use oxilift_core::library::{InstallMode, Integration, LibraryError, Review, Seen};
 
@@ -358,7 +358,7 @@ impl ImportPage {
         match self.screen.borrow().clone() {
             Screen::Choose => {
                 let hint = centered_label("", &["ox-muted"]);
-                self.set_content(&choose_panel(&hint, &self.emit));
+                self.set_content(&scroll_content(&choose_panel(&hint, &self.emit)));
                 self.drop_hint.replace(hint);
                 self.refresh_drop_hint();
             }
@@ -565,7 +565,6 @@ impl ImportPage {
         self.review.borrow_mut().take();
         let card = vbox(12);
         card.add_css_class("ox-import-done");
-        card.set_halign(gtk::Align::Center);
         card.set_valign(gtk::Align::Center);
         card.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 64));
         let title = wrapped(&fill("{} is installed", &[&entry.name]), &["ox-display"]);
@@ -581,7 +580,7 @@ impl ImportPage {
         card.append(&where_);
         let (buttons, next) = self.done_buttons(entry);
         card.append(&buttons);
-        self.set_content(&card);
+        self.set_content(&scroll_content(&card));
         self.track_next(&next, gettext("Next file"), gettext("Import another"));
 
         if next.is_mapped() {
@@ -589,27 +588,23 @@ impl ImportPage {
         }
     }
 
-    fn done_buttons(&self, entry: Entry) -> (gtk::Box, gtk::Button) {
-        let buttons = hbox(8);
-        buttons.set_halign(gtk::Align::Center);
-        buttons.set_margin_top(8);
-        let next = gtk::Button::new();
+    fn done_buttons(&self, entry: Entry) -> (gtk::FlowBox, gtk::Button) {
+        let next = wrapping_button("", WrapMode::WordChar);
         let weak = self.weak.clone();
         next.connect_clicked(move |_| {
             if let Some(page) = weak.upgrade() {
                 page.advance();
             }
         });
-        let details = gtk::Button::with_label(&gettext("Show details"));
+        let details = wrapping_button(&gettext("Show details"), WrapMode::WordChar);
         let (emit, e) = (self.emit.clone(), entry.clone());
         details.connect_clicked(move |_| emit(ImportAction::Details(e.clone())));
-        let launch = gtk::Button::with_label(&gettext("Launch"));
+        let launch = wrapping_button(&gettext("Launch"), WrapMode::WordChar);
         launch.add_css_class("suggested-action");
         let emit = self.emit.clone();
         launch.connect_clicked(move |_| emit(ImportAction::Launch(entry.clone())));
-        buttons.append(&next);
-        buttons.append(&details);
-        buttons.append(&launch);
+        let buttons = feedback_actions(&[&next, &details, &launch]);
+        buttons.set_margin_top(8);
         (buttons, next)
     }
 
@@ -620,9 +615,7 @@ impl ImportPage {
         page.set_description(Some(&glib::markup_escape_text(&widgets::error_text(error))));
         page.add_css_class("ox-import-status");
         page.add_css_class("compact");
-        let buttons = hbox(8);
-        buttons.set_halign(gtk::Align::Center);
-        let skip = gtk::Button::new();
+        let skip = wrapping_button("", WrapMode::WordChar);
         skip.add_css_class("pill");
         let weak = self.weak.clone();
         skip.connect_clicked(move |_| {
@@ -630,7 +623,7 @@ impl ImportPage {
                 page.cancel();
             }
         });
-        let choose = gtk::Button::with_label(&gettext("Choose another file…"));
+        let choose = wrapping_button(&gettext("Choose another file…"), WrapMode::WordChar);
         choose.add_css_class("pill");
         choose.add_css_class("suggested-action");
         let weak = self.weak.clone();
@@ -639,9 +632,7 @@ impl ImportPage {
                 page.change_file();
             }
         });
-        buttons.append(&skip);
-        buttons.append(&choose);
-        page.set_child(Some(&buttons));
+        page.set_child(Some(&feedback_actions(&[&skip, &choose])));
         self.set_content(&page);
         self.track_next(&skip, gettext("Skip to next file"), gettext("Close"));
         let next = if self.queue.borrow().is_empty() {
@@ -678,6 +669,41 @@ impl ImportPage {
     }
 }
 
+fn scroll_content(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_child(Some(child));
+    scroll
+}
+
+fn wrapping_button(title: &str, wrap_mode: WrapMode) -> gtk::Button {
+    let button = gtk::Button::with_label(title);
+    if let Some(caption) = button.child().and_downcast::<gtk::Label>() {
+        caption.set_wrap(true);
+        caption.set_wrap_mode(wrap_mode);
+        // Prefer a full line when there is room, even in a taller footer.
+        caption.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+        caption.set_justify(gtk::Justification::Center);
+    }
+    button
+}
+
+fn feedback_actions(buttons: &[&gtk::Button]) -> gtk::FlowBox {
+    let actions = gtk::FlowBox::new();
+    actions.set_selection_mode(gtk::SelectionMode::None);
+    actions.set_max_children_per_line(3);
+    actions.set_row_spacing(8);
+    actions.set_column_spacing(8);
+    actions.set_halign(gtk::Align::Center);
+    for &button in buttons {
+        let child = gtk::FlowBoxChild::new();
+        child.set_focusable(false);
+        child.set_child(Some(button));
+        actions.append(&child);
+    }
+    actions
+}
+
 fn choose_panel(drop_hint: &gtk::Label, emit: &Emit) -> adw::Clamp {
     let panel = vbox(10);
     panel.add_css_class("ox-import-chooser");
@@ -687,7 +713,7 @@ fn choose_panel(drop_hint: &gtk::Label, emit: &Emit) -> adw::Clamp {
     panel.append(&centered_label(&gettext("Add AppImages"), &["ox-display"]));
     panel.append(drop_hint);
 
-    let choose = gtk::Button::with_label(&gettext("Choose file…"));
+    let choose = wrapping_button(&gettext("Choose file…"), WrapMode::WordChar);
     choose.add_css_class("suggested-action");
     choose.set_halign(gtk::Align::Center);
     let emit = emit.clone();

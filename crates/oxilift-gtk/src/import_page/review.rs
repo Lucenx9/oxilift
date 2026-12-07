@@ -13,6 +13,7 @@ use oxilift_core::library::{AppRecord, InstallMode, Integration};
 
 use super::checks::{self, Check, Checks, Level};
 use super::options::{add_disclosure_body, Form, Location};
+use super::wrapping_button;
 use crate::backend::{Backend, Inspected};
 use crate::cards::{copy_value, CopyValue};
 use crate::cards::{kv_grid, mono};
@@ -130,7 +131,7 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
     details.add_css_class("ox-import-disclosures");
     details.set_selection_mode(gtk::SelectionMode::None);
     let (primary, location, form) = if blocked {
-        let change = review_button(&gettext("Choose another file…"), WrapMode::WordChar);
+        let change = wrapping_button(&gettext("Choose another file…"), WrapMode::WordChar);
         connect_change_file(&change, handlers);
         (change, None, None)
     } else {
@@ -190,7 +191,7 @@ fn install_button(
     form: Rc<Form>,
     location: Rc<Location>,
 ) -> gtk::Button {
-    let primary = review_button(label, WrapMode::WordChar);
+    let primary = wrapping_button(label, WrapMode::WordChar);
     let install = handlers.install.clone();
     primary.connect_clicked(move |button| {
         button.set_sensitive(false);
@@ -308,18 +309,6 @@ fn change_file_action(head: &gtk::Box, handlers: &Handlers) -> gtk::Label {
 fn connect_change_file(change: &gtk::Button, handlers: &Handlers) {
     let open = handlers.change_file.clone();
     change.connect_clicked(move |_| open());
-}
-
-fn review_button(title: &str, wrap_mode: WrapMode) -> gtk::Button {
-    let button = gtk::Button::with_label(title);
-    if let Some(caption) = button.child().and_downcast::<gtk::Label>() {
-        caption.set_wrap(true);
-        caption.set_wrap_mode(wrap_mode);
-        // Prefer a full line when there is room, even in a taller footer.
-        caption.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
-        caption.set_justify(gtk::Justification::Center);
-    }
-    button
 }
 
 fn file_details(info: &AppImageInfo, format_check: &Check) -> adw::ExpanderRow {
@@ -494,7 +483,7 @@ fn footer(usage: &gtk::Label, primary: gtk::Button, handlers: &Handlers) -> Foot
     usage.set_hexpand(true);
     usage.set_valign(gtk::Align::Center);
     bar.append(usage);
-    let cancel = review_button(&gettext("Cancel"), WrapMode::Word);
+    let cancel = wrapping_button(&gettext("Cancel"), WrapMode::Word);
     let h = handlers.cancel.clone();
     cancel.connect_clicked(move |_| h());
     let actions = hbox(8);
@@ -547,7 +536,7 @@ mod tests {
     #[gtk::test]
     #[ignore = "requires a GTK display"]
     fn review_button_prefers_a_full_line_even_when_tall_enough_to_wrap() {
-        let button = review_button("Installa aggiornamento", WrapMode::WordChar);
+        let button = wrapping_button("Installa aggiornamento", WrapMode::WordChar);
         let horizontal = gtk::Orientation::Horizontal;
         let vertical = gtk::Orientation::Vertical;
         let (_, full_width, ..) = button.measure(horizontal, -1);
