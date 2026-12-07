@@ -144,15 +144,14 @@ impl Client {
         token: Option<String>,
         read_timeout: Duration,
     ) -> Result<Self, UpdateError> {
-        let authorization = token
-            .filter(|token| !token.is_empty())
-            .map(|token| {
-                let mut value = header::HeaderValue::from_str(&format!("Bearer {token}"))
-                    .map_err(|_| UpdateError::InvalidSource("invalid GitHub token".into()))?;
-                value.set_sensitive(true);
-                Ok::<_, UpdateError>(value)
-            })
-            .transpose()?;
+        let authorization = token.filter(|token| !token.is_empty()).and_then(|token| {
+            let Ok(mut value) = header::HeaderValue::from_str(&format!("Bearer {token}")) else {
+                tracing::warn!("ignoring a GitHub token that cannot be used in an HTTP header");
+                return None;
+            };
+            value.set_sensitive(true);
+            Some(value)
+        });
         Ok(Self {
             http: reqwest::Client::builder()
                 .user_agent(concat!("Oxilift/", env!("CARGO_PKG_VERSION")))
@@ -662,6 +661,12 @@ fn sha1_file(path: &Path) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_optional_github_token_does_not_prevent_client_creation() {
+        let client = Client::new(Some("audit\nplaceholder".into())).unwrap();
+        assert!(client.authorization.is_none());
+    }
 
     #[test]
     fn https_redirect_cannot_downgrade_even_to_test_loopback() {
