@@ -30,6 +30,20 @@ fn install_first(env: &Env) -> (Library, AppRecord) {
 }
 
 #[test]
+fn finds_each_unmanaged_image_once_when_watched_folders_alias_one_another() {
+    let env = env();
+    let lib = Library::open(env.paths.clone()).unwrap();
+    let info = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let alias = env._dir.path().join("Downloads Alias");
+    std::os::unix::fs::symlink(&env.downloads, &alias).unwrap();
+
+    assert_eq!(
+        lib.find_unmanaged(&[env.downloads.clone(), alias]),
+        vec![info.path]
+    );
+}
+
+#[test]
 fn replacing_an_appimage_with_a_full_length_name_preserves_rollback() {
     let name = format!("{}.AppImage", "ë".repeat(123));
     assert_eq!(name.len(), 255);

@@ -12,6 +12,7 @@ mod removal;
 mod reviewed;
 mod trash;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 pub use record::{command_name, AppRecord, AppSettings, Integration, KeptVersion, LaunchOptions};
@@ -174,11 +175,10 @@ impl Library {
             .flat_map(|a| std::iter::once(&a.path).chain(a.versions.iter().map(|v| &v.path)))
             .filter_map(|p| p.canonicalize().ok())
             .collect();
-        let mut dirs = vec![self.paths.apps_dir.clone()];
-        dirs.extend(watched.iter().cloned());
-        dirs.dedup();
-        let mut found: Vec<PathBuf> = dirs
-            .iter()
+        let mut seen = HashSet::new();
+        let mut found: Vec<PathBuf> = std::iter::once(&self.paths.apps_dir)
+            .chain(watched)
+            .filter(|dir| fsutil::directory_id(dir).is_none_or(|id| seen.insert(id)))
             .filter_map(|d| std::fs::read_dir(d).ok())
             .flat_map(|entries| entries.flatten().map(|e| e.path()))
             .filter(|p| p.is_file() && appimage::is_appimage(p))

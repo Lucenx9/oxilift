@@ -2,6 +2,7 @@
 
 use std::io::{self, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
@@ -88,6 +89,12 @@ pub fn disk_usage(path: &Path) -> u64 {
     std::fs::read_dir(path)
         .map(|entries| entries.flatten().map(|e| disk_usage(&e.path())).sum())
         .unwrap_or(0)
+}
+
+/// Device and inode of the directory, following symlinks.
+pub fn directory_id(path: &Path) -> Option<(u64, u64)> {
+    let file = path.metadata().ok()?;
+    file.is_dir().then(|| (file.dev(), file.ino()))
 }
 
 /// Btrfs filesystem UUID, shared by all subvolumes on the filesystem.
