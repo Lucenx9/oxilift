@@ -98,7 +98,7 @@ impl Installation {
         let version = String::from_utf8(output.stdout)?;
         let version = version.trim();
         if version.is_empty() {
-            Ok(Check::UpToDate)
+            Ok(self.pending_version().map_or(Check::UpToDate, Check::Ready))
         } else {
             Ok(Check::Ready(version.to_owned()))
         }
@@ -304,6 +304,35 @@ mod tests {
     use std::time::SystemTime;
 
     use super::*;
+
+    #[test]
+    fn a_silent_check_detects_a_release_switched_by_another_installer() {
+        let directory = tempfile::tempdir().unwrap();
+        let prefix = directory.path();
+        let installation = Installation {
+            prefix: prefix.to_owned(),
+            store: prefix.join("lib/oxilift"),
+            helper: PathBuf::from("/bin/true"),
+        };
+        let current = installation.store.join("current");
+        let running = PathBuf::from("releases").join(env!("CARGO_PKG_VERSION"));
+        let updated = PathBuf::from("releases/1.2.3");
+        for release in [&running, &updated] {
+            let bin = installation.store.join(release).join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            File::create(bin.join("oxilift")).unwrap();
+        }
+        std::fs::create_dir(prefix.join("bin")).unwrap();
+        std::os::unix::fs::symlink(current.join("bin/oxilift"), prefix.join("bin/oxilift"))
+            .unwrap();
+        std::os::unix::fs::symlink(running, &current).unwrap();
+        assert!(matches!(installation.run(true).unwrap(), Check::UpToDate));
+
+        let staged = installation.store.join("next");
+        std::os::unix::fs::symlink(updated, &staged).unwrap();
+        std::fs::rename(staged, current).unwrap();
+        assert!(matches!(installation.run(true).unwrap(), Check::Ready(v) if v == "1.2.3"));
+    }
 
     #[test]
     fn check_history_survives_launches_and_respects_the_interval() {
