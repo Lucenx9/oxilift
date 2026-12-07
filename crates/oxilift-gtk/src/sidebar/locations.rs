@@ -29,8 +29,12 @@ impl Locations {
     }
 
     /// Rebuilds the rows, keeping keyboard focus and the mark on the same
-    /// folders.
-    pub(super) fn set(&self, locations: &[(PathBuf, usize)], display: &impl Fn(&Path) -> String) {
+    /// folders. Returns true if the marked folder was removed.
+    pub(super) fn set(
+        &self,
+        locations: &[(PathBuf, usize)],
+        display: &impl Fn(&Path) -> String,
+    ) -> bool {
         let focused = self.list.focus_child().map(|r| r.widget_name());
         let active = self.rows().find(|r| r.has_css_class("active"));
         let active = active.map(|r| r.widget_name());
@@ -44,7 +48,7 @@ impl Locations {
                 row.grab_focus();
             }
         }
-        self.mark(active.as_deref());
+        active.is_some() && !self.mark(active.as_deref())
     }
 
     /// Marks the row of `dir` (`None`: no folder filters the library).
