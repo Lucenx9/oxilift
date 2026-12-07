@@ -146,6 +146,7 @@ button.ox-library-found, button.ox-library-import, .ox-library-available {
 button.ox-library-action:focus-visible, button.ox-library-found:focus-visible { outline: 2px solid @ox_accent_text; outline-offset: -2px; }
 .ox-library-integrated { color: @ox_success; -gtk-icon-size: 13px; }
 .ox-library-missing { color: @ox_danger; font-weight: 600; }
+.ox-library-identity { padding: 4px 0; }
 
 columnview.ox-library { margin: 0 16px; background: transparent; }
 columnview.ox-library > listview { background: transparent; }
