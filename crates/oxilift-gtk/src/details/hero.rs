@@ -9,7 +9,7 @@ use crate::backend::Status;
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, hbox, vbox};
 
-pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
+pub(super) fn hero(ctx: &Ctx, layout: &gtk::Box) -> Vec<gtk::Widget> {
     let r = &ctx.record;
     let identity = hbox(16);
     identity.set_hexpand(true);
@@ -19,11 +19,18 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
     info.set_valign(gtk::Align::Center);
     let name = widgets::wrapped(&r.name, &["ox-display"]);
     name.set_lines(2);
+    layout
+        .bind_property("orientation", &name, "wrap")
+        .transform_to(|_, orientation: gtk::Orientation| {
+            Some(orientation == gtk::Orientation::Horizontal)
+        })
+        .sync_create()
+        .build();
     name.set_ellipsize(gtk::pango::EllipsizeMode::End);
     name.set_tooltip_text(Some(&r.name));
     name.set_accessible_role(gtk::AccessibleRole::Heading);
     info.append(&name);
-    info.append(&meta_chips(ctx));
+    info.append(&metadata(ctx));
     identity.append(&info);
 
     let actions = hbox(8);
@@ -38,6 +45,7 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
         text.set_max_width_chars(22);
         update.set_child(Some(&text));
         update.set_tooltip_text(Some(&title));
+        update.update_property(&[gtk::accessible::Property::Label(&title)]);
         update.add_css_class("suggested-action");
         update.add_css_class("text-button");
         let emit = ctx.emit.clone();
@@ -49,16 +57,9 @@ pub(super) fn hero(ctx: &Ctx) -> Vec<gtk::Widget> {
     vec![identity.upcast(), actions.upcast()]
 }
 
-fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
+fn metadata(ctx: &Ctx) -> gtk::Box {
     let r = &ctx.record;
-    let chips = gtk::FlowBox::new();
-    chips.add_css_class("ox-meta-flow");
-    chips.set_selection_mode(gtk::SelectionMode::None);
-    chips.set_column_spacing(6);
-    chips.set_row_spacing(5);
-    chips.set_min_children_per_line(1);
-    // Without this the FlowBox spreads spare width over the chips.
-    chips.set_halign(gtk::Align::Start);
+    let metadata = hbox(6);
     let mut texts: Vec<String> = Vec::new();
     texts.extend(r.version.iter().cloned());
     texts.push(r.arch.to_string());
@@ -67,17 +68,11 @@ fn meta_chips(ctx: &Ctx) -> gtk::FlowBox {
         Some(c) => format!("{} · {c}", r.kind),
         None => r.kind.to_string(),
     });
-    let facts = widgets::wrapped(&texts.join("  ·  "), &["ox-label", "ox-muted"]);
-    chips.append(&facts);
-    let status = state_chip(ctx);
-    status.set_halign(gtk::Align::Start);
-    chips.append(&status);
-    let mut child = chips.first_child();
-    while let Some(item) = child {
-        item.set_focusable(false);
-        child = item.next_sibling();
-    }
-    chips
+    let facts = widgets::ellipsized(&texts.join("  ·  "), &["ox-label", "ox-muted"]);
+    facts.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    metadata.append(&facts);
+    metadata.append(&state_chip(ctx));
+    metadata
 }
 
 /// Shows the menu status unless the AppImage is missing.

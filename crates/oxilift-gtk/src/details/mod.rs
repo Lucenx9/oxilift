@@ -89,6 +89,8 @@ impl DetailsPage {
             overview.append(&removal);
             let tabs = gtk::Stack::new();
             tabs.set_hhomogeneous(false);
+            // Give the selected panel room before the hero metadata takes its natural height.
+            tabs.set_size_request(-1, 72);
             tabs.set_vexpand(true);
             tabs.set_transition_type(gtk::StackTransitionType::None);
             for (child, name) in [
@@ -306,7 +308,7 @@ impl DetailsPage {
     /// integration card the user may be in alone, with its focused switch.
     /// Only `launch` rebuilds the launch editor, dropping any draft.
     fn render(&self, ctx: &parts::Ctx, full: bool, launch: bool) {
-        fill_box(&self.hero, hero::hero(ctx));
+        fill_box(&self.hero, hero::hero(ctx, &self.hero));
         if launch {
             let (widget, form) = launch_tab::editor(ctx);
             fill_box(&self.launch, [widget]);
