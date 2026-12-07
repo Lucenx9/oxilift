@@ -2,13 +2,14 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use oxilift_core::config::CheckInterval;
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::updates::{self, Available, CheckOutcome, Client, InstalledIdentity, Support};
 use serde::{Deserialize, Serialize};
 
-use super::check_message::CheckMessage;
+use super::check_message::{CheckMessage, Reason};
 use crate::backend::lock;
 
 /// What one check found.
@@ -29,18 +30,29 @@ pub(super) struct Found {
 pub(crate) struct CheckFailure {
     installed: InstalledIdentity,
     message: CheckMessage,
+    #[serde(skip)]
+    observed_at: Option<Instant>,
 }
 
 impl CheckFailure {
-    fn new(app: &AppRecord, message: CheckMessage) -> Self {
+    pub(super) fn new(app: &AppRecord, error: &updates::UpdateError) -> Self {
         Self {
             installed: InstalledIdentity::from_record(app),
-            message,
+            message: CheckMessage::from(error),
+            observed_at: match error {
+                updates::UpdateError::MissingImage { observed_at } => Some(*observed_at),
+                _ => None,
+            },
         }
     }
 
     pub(super) fn still_applies(&self, app: &AppRecord) -> bool {
         self.installed.validate(app).is_ok()
+    }
+
+    pub(super) fn was_missing_before(&self, before: Instant) -> bool {
+        matches!(self.message, CheckMessage::Reason(Reason::MissingImage))
+            && self.observed_at.is_none_or(|at| at < before)
     }
 
     pub(crate) fn text(&self) -> String {
@@ -53,7 +65,11 @@ impl CheckFailure {
 
     #[cfg(test)]
     pub(super) fn fixture(app: &AppRecord, message: &str) -> Self {
-        Self::new(app, CheckMessage::Text(message.into()))
+        Self {
+            installed: InstalledIdentity::from_record(app),
+            message: CheckMessage::Text(message.into()),
+            observed_at: None,
+        }
     }
 }
 
@@ -64,8 +80,8 @@ impl Found {
                 self.available.insert(app.id, *a);
             }
             Ok(CheckOutcome::UpToDate) => {}
-            Err(e) => {
-                let failure = CheckFailure::new(&app, CheckMessage::from(&e));
+            Err(error) => {
+                let failure = CheckFailure::new(&app, &error);
                 self.failures.insert(app.id, failure);
             }
         }

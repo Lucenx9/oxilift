@@ -654,6 +654,7 @@ mod tests {
             installed_at: 0,
             update: None,
             missing: false,
+            present_at: None,
             kept_sizes: Default::default(),
         };
         let query = Query::default();
