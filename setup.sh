@@ -7,6 +7,8 @@
 #                              date, 75 if checked recently or busy. Errors
 #                              go to stderr with a nonzero exit status.
 #
+#   setup.sh --update-now PREFIX   same update, even after a recent check.
+#
 # Layout under the prefix:
 #   lib/oxilift/releases/X.Y.Z/  one extracted release each
 #   lib/oxilift/current          -> releases/X.Y.Z, switched atomically
@@ -27,6 +29,7 @@ main() {
 
     mode=install
     quiet=
+    manual=
     prefix=
 
     die() {
@@ -39,10 +42,11 @@ main() {
 
     while [ $# -gt 0 ]; do
         case $1 in
-            --prefix | --update)
+            --prefix | --update | --update-now)
                 [ $# -ge 2 ] || die "$1 needs a directory"
                 [ -n "$2" ] || die "$1 needs a directory"
                 [ "$1" = --prefix ] || { mode=update; quiet=1; }
+                [ "$1" != --update-now ] || manual=1
                 prefix=$2
                 shift 2
                 ;;
@@ -91,7 +95,7 @@ main() {
     exec 9>>"$root/.lock"
     if [ "$mode" = update ]; then
         flock -n 9 || exit 75 # another update is already running
-        [ -z "$(find "$root/.last-check" -mmin "-$check_minutes" 2>/dev/null)" ] || exit 75
+        [ -n "$manual" ] || [ -z "$(find "$root/.last-check" -mmin "-$check_minutes" 2>/dev/null)" ] || exit 75
     else
         flock 9
     fi

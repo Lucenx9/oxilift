@@ -157,8 +157,11 @@ pub(super) fn updates(ctx: &C) -> Section {
     });
     let title = gettext("Skip on metered connections");
     s.push(&title, Row::plain(&title).build(&metered).0);
-    if crate::self_update::available() {
+    if let Some(action) = gio::Application::default()
+        .and_then(|app| app.lookup_action(crate::self_update::manual::ACTION))
+    {
         s.add(oxilift_updates(ctx));
+        s.add(manual_update(&action));
     }
     s
 }
@@ -174,6 +177,47 @@ fn oxilift_updates(ctx: &C) -> (String, gtk::Box) {
     let title = gettext("Update Oxilift automatically");
     let desc = gettext("Uses the check interval above. Updates take effect on the next launch.");
     let row = Row::described(&title, &desc).build(&automatic).0;
+    (title, row)
+}
+
+fn manual_update(action: &gio::Action) -> (String, gtk::Box) {
+    use crate::self_update::{manual, RESTART_ACTION};
+
+    let title = gettext("Oxilift updates");
+    let check = gtk::Button::new();
+    check.add_css_class("ox-select");
+    let content = adw::ButtonContent::builder()
+        .icon_name("view-refresh-symbolic")
+        .label(gettext("Check now"))
+        .build();
+    let (row, description) = Row::described(&title, "").build(&check);
+    let sync = glib::clone!(
+        #[weak]
+        check,
+        move |action: &gio::Action| {
+            let Some(state) = action.state() else { return };
+            let Some(message) = state.str() else { return };
+            if let Some(label) = &description {
+                label.set_text(&gettext(message));
+            }
+            let name = if message == manual::READY {
+                check.set_label(&gettext("Restart"));
+                RESTART_ACTION
+            } else {
+                check.set_child(Some(&content));
+                manual::ACTION
+            };
+            check.set_action_name(Some(&format!("app.{name}")));
+        }
+    );
+    sync(action);
+    let handler = std::cell::Cell::new(Some(action.connect_state_notify(sync)));
+    let action = action.downgrade();
+    row.connect_destroy(move |_| {
+        if let (Some(action), Some(handler)) = (action.upgrade(), handler.take()) {
+            action.disconnect(handler);
+        }
+    });
     (title, row)
 }
 

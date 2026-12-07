@@ -1,5 +1,7 @@
 //! Background updates for native installations created by setup.sh.
 
+pub mod manual;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::rc::{Rc, Weak};
@@ -11,6 +13,7 @@ use oxilift_core::config::Updates;
 use oxilift_core::updates::Client;
 
 use crate::backend::{blocking, runtime, Backend};
+use crate::i18n::n_;
 
 pub const RESTART_ACTION: &str = "restart-for-update";
 const TEMPORARY_FAILURE: i32 = 75;
@@ -19,6 +22,7 @@ const RETRY_SECONDS: u64 = 15 * 60;
 enum Check {
     UpToDate,
     Retry,
+    Failed,
     Ready(String),
 }
 
@@ -73,9 +77,13 @@ impl Installation {
             .is_some_and(|elapsed| elapsed.as_secs() < interval)
     }
 
-    fn run(&self) -> Result<Check> {
+    fn run(&self, requested: bool) -> Result<Check> {
         let output = Command::new(&self.helper)
-            .arg("--update")
+            .arg(if requested {
+                "--update-now"
+            } else {
+                "--update"
+            })
             .arg(&self.prefix)
             .output()?;
         if output.status.code() == Some(TEMPORARY_FAILURE) {
@@ -90,50 +98,44 @@ impl Installation {
         let version = String::from_utf8(output.stdout)?;
         let version = version.trim();
         if version.is_empty() {
-            Ok(Check::UpToDate)
+            Ok(self.pending_version().map_or(Check::UpToDate, Check::Ready))
         } else {
             Ok(Check::Ready(version.to_owned()))
         }
     }
 
-    async fn check(self) -> Check {
-        match blocking(move || self.run()).await.and_then(|result| result) {
+    async fn check(self, requested: bool) -> Check {
+        match blocking(move || self.run(requested))
+            .await
+            .and_then(|result| result)
+        {
             Ok(result) => result,
             Err(error) => {
                 tracing::warn!(%error, "Oxilift update check failed");
-                Check::Retry
+                Check::Failed
             }
         }
     }
-
-    async fn poll(&self, due: bool) -> Option<Check> {
-        if let Some(version) = self.pending_version() {
-            return Some(Check::Ready(version));
-        }
-        if due {
-            Some(self.clone().check().await)
-        } else {
-            None
-        }
-    }
 }
 
-pub fn available() -> bool {
-    Installation::detect().is_some()
-}
-
-pub fn schedule(backend: &Rc<Backend>, ready: impl FnOnce(PathBuf, String) + 'static) {
+pub fn schedule(
+    app: &adw::Application,
+    backend: &Rc<Backend>,
+    ready: impl FnOnce(PathBuf, String) + 'static,
+) {
     let Some(installation) = Installation::detect() else {
         return;
     };
     let launcher = installation.prefix.join("bin/oxilift");
+    let mut requests = manual::Requests::register(app);
     let weak = Rc::downgrade(backend);
     glib::spawn_future_local(async move {
-        let Some(version) = wait_for_update(installation, weak).await else {
+        let Some(version) = wait_for_update(installation, weak, &mut requests).await else {
             return;
         };
         tracing::info!(%version, "Oxilift update ready for next launch");
         ready(launcher, version);
+        requests.status(manual::READY, false);
     });
 }
 
@@ -237,26 +239,42 @@ fn compact_pr_reference(line: String) -> String {
     }
 }
 
-async fn wait_for_update(installation: Installation, backend: Weak<Backend>) -> Option<String> {
+async fn wait_for_update(
+    installation: Installation,
+    backend: Weak<Backend>,
+    requests: &mut manual::Requests,
+) -> Option<String> {
     let mut last_attempt = None;
     let network = gio::NetworkMonitor::default();
-    glib::timeout_future_seconds(5).await;
-    while let Some(backend) = backend.upgrade() {
-        let due = is_due(
-            &backend.config.borrow().updates,
-            &network,
-            last_attempt,
-            &installation,
-        );
-        drop(backend);
-        match installation.poll(due).await {
-            Some(Check::Ready(version)) => return Some(version),
-            Some(result) => last_attempt = Some((Instant::now(), matches!(result, Check::Retry))),
-            None => (),
+    let mut delay = 5;
+    loop {
+        let requested = requests.wait(delay).await;
+        delay = 60;
+        let settings = backend.upgrade()?.config.borrow().updates.clone();
+        if let Some(version) = installation.pending_version() {
+            return Some(version);
         }
-        glib::timeout_future_seconds(60).await;
+        if requested && !network_allowed(&network, settings.skip_metered) {
+            requests.status(
+                n_("Check your connection or metered network setting."),
+                true,
+            );
+            continue;
+        }
+        if !requested && !is_due(&settings, &network, last_attempt, &installation) {
+            continue;
+        }
+        requests.status(n_("Checking for updates…"), false);
+        let result = installation.clone().check(requested).await;
+        last_attempt = Some((Instant::now(), !matches!(result, Check::UpToDate)));
+        let message = match result {
+            Check::Ready(version) => return Some(version),
+            Check::UpToDate => n_("Oxilift is up to date."),
+            Check::Retry => n_("Another check is in progress. Try again shortly."),
+            Check::Failed => n_("Couldn’t check for Oxilift updates. Try again."),
+        };
+        requests.status(message, true);
     }
-    None
 }
 
 fn is_due(
@@ -286,6 +304,35 @@ mod tests {
     use std::time::SystemTime;
 
     use super::*;
+
+    #[test]
+    fn a_silent_check_detects_a_release_switched_by_another_installer() {
+        let directory = tempfile::tempdir().unwrap();
+        let prefix = directory.path();
+        let installation = Installation {
+            prefix: prefix.to_owned(),
+            store: prefix.join("lib/oxilift"),
+            helper: PathBuf::from("/bin/true"),
+        };
+        let current = installation.store.join("current");
+        let running = PathBuf::from("releases").join(env!("CARGO_PKG_VERSION"));
+        let updated = PathBuf::from("releases/1.2.3");
+        for release in [&running, &updated] {
+            let bin = installation.store.join(release).join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            File::create(bin.join("oxilift")).unwrap();
+        }
+        std::fs::create_dir(prefix.join("bin")).unwrap();
+        std::os::unix::fs::symlink(current.join("bin/oxilift"), prefix.join("bin/oxilift"))
+            .unwrap();
+        std::os::unix::fs::symlink(running, &current).unwrap();
+        assert!(matches!(installation.run(true).unwrap(), Check::UpToDate));
+
+        let staged = installation.store.join("next");
+        std::os::unix::fs::symlink(updated, &staged).unwrap();
+        std::fs::rename(staged, current).unwrap();
+        assert!(matches!(installation.run(true).unwrap(), Check::Ready(v) if v == "1.2.3"));
+    }
 
     #[test]
     fn check_history_survives_launches_and_respects_the_interval() {

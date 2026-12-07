@@ -154,7 +154,7 @@ fn install_restart_action(app: &adw::Application, backend: &Rc<Backend>, next: &
     );
     action.set_enabled(false);
     app.add_action(&action);
-    crate::self_update::schedule(backend, {
+    crate::self_update::schedule(app, backend, {
         let backend = Rc::downgrade(backend);
         let app = app.downgrade();
         let next = next.clone();
