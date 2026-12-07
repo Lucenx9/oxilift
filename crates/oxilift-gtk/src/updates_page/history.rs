@@ -94,9 +94,14 @@ async fn confirm_clear(parent: &gtk::Box) -> bool {
     let dialog = adw::AlertDialog::new(
         Some(&gettext("Clear history?")),
         Some(&gettext(
-            "This permanently deletes all recorded update events. Installed apps and updates in progress are kept.",
+            "This permanently deletes history. Installed apps and active updates stay.",
         )),
     );
+    let scale = widgets::text_scale(&parent.settings());
+    if scale > 2.0 {
+        dialog.add_css_class("ox-compact-confirmation");
+        dialog.add_css_class("ox-clear-history");
+    }
     dialog.add_response("cancel", &gettext("Cancel"));
     dialog.add_response("clear", &gettext("Clear history"));
     dialog.set_response_appearance("clear", adw::ResponseAppearance::Destructive);
