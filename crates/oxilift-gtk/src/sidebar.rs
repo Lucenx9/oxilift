@@ -196,7 +196,9 @@ impl Sidebar {
 
     pub fn set_snapshot(&self, snap: &Snapshot, display: impl Fn(&std::path::Path) -> String) {
         self.library_count.set_text(&snap.entries.len().to_string());
-        self.locations.set(&snap.locations, &display);
+        if self.locations.set(&snap.locations, &display) {
+            self.select(Page::Library, None);
+        }
         self.set_sources(snap);
     }
 
