@@ -64,6 +64,13 @@ impl<'a> Transfer<'a> {
             control_checksum: None,
         }
     }
+
+    async fn read<T>(
+        &mut self,
+        work: impl std::future::Future<Output = Result<T, reqwest::Error>>,
+    ) -> Result<T, UpdateError> {
+        self.job.read(work, self.client.download_read_timeout).await
+    }
 }
 
 pub(super) async fn fetch(
@@ -101,23 +108,16 @@ async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, Updat
     let temp = temporary_file(dir)?;
     let mut file = tokio::fs::File::from_std(temp.file.reopen()?);
     let response = transfer.client.get(&transfer.available.url)?.send();
-    let mut response = transfer
-        .job
-        .during(JobState::Downloading, response)
-        .await??
-        .error_for_status()?;
+    let mut response = transfer.read(response).await?.error_for_status()?;
     if let Some(size) = response.content_length() {
         check_image_size(size)?;
     }
     let mut meter = Meter::new(transfer.available.size.or(response.content_length()), 0);
     let mut digest = Hash::new(transfer.available.checksum.as_ref());
-    let mut control_digest = Hash::new(transfer.control_checksum.as_ref());
+    let control_checksum = transfer.control_checksum.take();
+    let mut control_digest = Hash::new(control_checksum.as_ref());
     let mut sha256 = Sha256::new();
-    while let Some(chunk) = transfer
-        .job
-        .during(JobState::Downloading, response.chunk())
-        .await??
-    {
+    while let Some(chunk) = transfer.read(response.chunk()).await? {
         *transfer.bytes_downloaded += chunk.len() as u64;
         meter.record(chunk.len() as u64, transfer.job);
         meter.check_length(false)?;
@@ -136,11 +136,7 @@ async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, Updat
     temp.persist(
         transfer.available,
         hex::encode(sha256.finalize()),
-        transfer
-            .available
-            .checksum
-            .clone()
-            .or_else(|| transfer.control_checksum.clone()),
+        transfer.available.checksum.clone().or(control_checksum),
     )
 }
 

@@ -101,6 +101,7 @@ pub enum CheckOutcome {
 #[derive(Debug, Clone)]
 pub struct Client {
     http: reqwest::Client,
+    pub(super) download_read_timeout: Duration,
     api_base: String,
     authorization: Option<header::HeaderValue>,
 }
@@ -157,7 +158,6 @@ impl Client {
             http: reqwest::Client::builder()
                 .user_agent(concat!("Oxilift/", env!("CARGO_PKG_VERSION")))
                 .connect_timeout(Duration::from_secs(15))
-                .read_timeout(read_timeout)
                 .redirect(redirect::Policy::custom(|attempt| {
                     if secure_redirect(attempt.url(), attempt.previous()) {
                         redirect::Policy::limited(10).redirect(attempt)
@@ -166,6 +166,7 @@ impl Client {
                     }
                 }))
                 .build()?,
+            download_read_timeout: read_timeout,
             api_base: "https://api.github.com".into(),
             authorization,
         })
