@@ -61,6 +61,7 @@ def isolate_desktop(root, prefix):
         ]),
         encoding="utf-8",
     )
+    (root / "First.AppImage").touch()
 
 
 def accessibles(node):
@@ -84,6 +85,21 @@ def wait_for_bounds(item, atspi):
             return bounds
 
     return wait_for(allocated_bounds, f"the layout of {item.get_name()!r}")
+
+
+def check_running_status(desktop, atspi):
+    image = Path(os.environ["XDG_DATA_HOME"]).parent / "First.AppImage"
+    running = subprocess.Popen(["sleep", "30"], env={**os.environ, "APPIMAGE": str(image)})
+    try:
+        subprocess.run(["xdotool", "key", "F5"], check=True)
+        wait_for(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
+                 "the Library to show First as running")
+    finally:
+        running.terminate()
+        running.wait(timeout=5)
+    wait_for(lambda: "Running" not in accessible_names(desktop, atspi.Role.LABEL),
+             "the Library to stop showing First as running after it exits")
+    image.unlink()
 
 
 def click_accessible(window, item, atspi):
@@ -389,8 +405,9 @@ def launch_native(handler):
         raise RuntimeError("GIO could not launch the native installation")
     window = oxilift_window()
     desktop = Atspi.get_desktop(0)
-    resize_window(window, 640, 480)
     subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+    check_running_status(desktop, Atspi)
+    resize_window(window, 640, 480)
     check_library_search(window, desktop, Atspi, "compact")
     subprocess.run(["xdotool", "key", "ctrl+f"], check=True)
     search = library_search(desktop, Atspi)
