@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-07 00:26+0000\n"
+"POT-Creation-Date: 2026-12-07 00:59+0000\n"
 "PO-Revision-Date: 2026-12-04 18:00+0100\n"
 "Last-Translator: Oxilift contributors\n"
 "Language-Team: Italian\n"
@@ -138,6 +138,7 @@ msgid "Update to {}"
 msgstr "Aggiorna a {}"
 
 #: crates/oxilift-gtk/src/details/hero.rs:86
+#: crates/oxilift-gtk/src/details/versions.rs:69
 #: crates/oxilift-gtk/src/library_page/rows.rs:59
 #: crates/oxilift-gtk/src/update_center/check_message.rs:78
 msgid "File missing"
@@ -163,7 +164,7 @@ msgstr "Fuori dal menu app"
 #: crates/oxilift-gtk/src/import_page/mod.rs:600
 #: crates/oxilift-gtk/src/library_page/rows.rs:72
 #: crates/oxilift-gtk/src/library_page/rows.rs:75
-#: crates/oxilift-gtk/src/library_page/views.rs:590
+#: crates/oxilift-gtk/src/library_page/views.rs:591
 msgid "Launch"
 msgstr "Avvia"
 
@@ -515,25 +516,25 @@ msgstr "Ripristina"
 msgid "Make {} current again"
 msgstr "Rendi di nuovo attuale la {}"
 
-#: crates/oxilift-gtk/src/details/versions.rs:68
+#: crates/oxilift-gtk/src/details/versions.rs:70
 msgid "Kept · {}"
 msgstr "Conservata · {}"
 
-#: crates/oxilift-gtk/src/details/versions.rs:96
+#: crates/oxilift-gtk/src/details/versions.rs:97
 msgid "{} is back on {}"
 msgstr "{} è tornata alla {}"
 
-#: crates/oxilift-gtk/src/details/versions.rs:101
+#: crates/oxilift-gtk/src/details/versions.rs:102
 msgid "Couldn’t roll back"
 msgstr "Impossibile ripristinare"
 
-#: crates/oxilift-gtk/src/details/versions.rs:109
+#: crates/oxilift-gtk/src/details/versions.rs:110
 msgid "the newest one"
 msgid_plural "the newest {n}"
 msgstr[0] "la più recente"
 msgstr[1] "le {n} più recenti"
 
-#: crates/oxilift-gtk/src/details/versions.rs:111
+#: crates/oxilift-gtk/src/details/versions.rs:112
 msgid ""
 "When {} updates, the version it replaces is kept so you can roll back. "
 "Oxilift keeps {} and deletes older ones; change this in Settings → Storage. "
@@ -602,7 +603,7 @@ msgstr "Rivedi e integra"
 #: crates/oxilift-gtk/src/import_page/mod.rs:116
 #: crates/oxilift-gtk/src/import_page/mod.rs:383
 #: crates/oxilift-gtk/src/library_page/rows.rs:90
-#: crates/oxilift-gtk/src/library_page/views.rs:591
+#: crates/oxilift-gtk/src/library_page/views.rs:592
 #: crates/oxilift-gtk/src/shortcuts.rs:31 crates/oxilift-gtk/src/sidebar.rs:53
 #: crates/oxilift-gtk/src/window.rs:482
 msgid "Import"
@@ -830,7 +831,7 @@ msgstr "ID app, aggiornamenti, SHA-256"
 
 #: crates/oxilift-gtk/src/import_page/review.rs:312
 #: crates/oxilift-gtk/src/library_page/views.rs:240
-#: crates/oxilift-gtk/src/library_page/views.rs:624
+#: crates/oxilift-gtk/src/library_page/views.rs:625
 msgid "Version"
 msgstr "Versione"
 
@@ -958,7 +959,7 @@ msgstr "Con aggiornamenti"
 
 #: crates/oxilift-gtk/src/library_page/chrome.rs:230
 #: crates/oxilift-gtk/src/library_page/rows.rs:52
-#: crates/oxilift-gtk/src/library_page/views.rs:588
+#: crates/oxilift-gtk/src/library_page/views.rs:589
 msgid "Ready to import"
 msgstr "Da importare"
 
@@ -1049,7 +1050,7 @@ msgid "{} in {}"
 msgstr "{} in {}"
 
 #: crates/oxilift-gtk/src/library_page/rows.rs:28
-#: crates/oxilift-gtk/src/library_page/views.rs:680
+#: crates/oxilift-gtk/src/library_page/views.rs:682
 msgid "Available {}"
 msgstr "Disponibile {}"
 
@@ -1092,7 +1093,7 @@ msgid "AppImages"
 msgstr "AppImage"
 
 #: crates/oxilift-gtk/src/library_page/views.rs:247
-#: crates/oxilift-gtk/src/library_page/views.rs:586
+#: crates/oxilift-gtk/src/library_page/views.rs:587
 msgid "Source and size"
 msgstr "Fonte e dimensione"
 
@@ -1105,7 +1106,7 @@ msgid "Last used"
 msgstr "Ultimo uso"
 
 #: crates/oxilift-gtk/src/library_page/views.rs:253
-#: crates/oxilift-gtk/src/library_page/views.rs:589
+#: crates/oxilift-gtk/src/library_page/views.rs:590
 msgid "Running"
 msgstr "In esecuzione"
 
