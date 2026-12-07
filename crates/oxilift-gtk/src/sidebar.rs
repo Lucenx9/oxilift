@@ -243,23 +243,11 @@ impl Sidebar {
     /// Current versions (copper) and kept versions (grey) as shares of
     /// the disk. Segments get at least 2 px so non-zero use stays visible.
     pub fn set_storage(&self, current: u64, kept: u64, disk: Option<u64>) {
-        const TROUGH: f64 = 184.0;
-        let used = current + kept;
         self.storage_label
-            .set_text(&crate::widgets::human_size(used));
-        let width = |bytes: u64| -> i32 {
-            let share = disk
-                .filter(|d| *d > 0)
-                .map_or(0.0, |d| bytes as f64 / d as f64);
-            let px = (share * TROUGH).round();
-            if bytes > 0 {
-                px.clamp(2.0, TROUGH) as i32
-            } else {
-                0
-            }
-        };
-        self.storage_bar.0.set_size_request(width(current), 4);
-        self.storage_bar.1.set_size_request(width(kept), 4);
+            .set_text(&crate::widgets::human_size(current.saturating_add(kept)));
+        let (current_width, kept_width) = storage_widths(current, kept, disk);
+        self.storage_bar.0.set_size_request(current_width, 4);
+        self.storage_bar.1.set_size_request(kept_width, 4);
         self.storage_label.set_tooltip_text(Some(&fill(
             "{} in current versions, {} kept for rollback",
             &[
@@ -267,6 +255,29 @@ impl Sidebar {
                 &crate::widgets::human_size(kept),
             ],
         )));
+    }
+}
+
+fn storage_widths(current: u64, kept: u64, disk: Option<u64>) -> (i32, i32) {
+    const TROUGH: i32 = 184;
+    // Files can also live outside the apps volume. Let the bar fill without
+    // losing the relative shares or making the sidebar wider in that case.
+    let capacity = disk
+        .filter(|bytes| *bytes > 0)
+        .map(|bytes| (bytes as f64).max(current as f64 + kept as f64));
+    let width = |bytes: u64| {
+        if bytes == 0 {
+            return 0;
+        }
+        let share = capacity.map_or(0.0, |total| bytes as f64 / total);
+        (share * f64::from(TROUGH)).round().max(2.0) as i32
+    };
+    let (current, kept) = (width(current), width(kept));
+    let excess = (current + kept - TROUGH).max(0);
+    if current >= kept {
+        (current - excess, kept)
+    } else {
+        (current, kept - excess)
     }
 }
 
@@ -559,4 +570,17 @@ fn source_row(kind: SourceKind) -> gtk::Box {
     let row = hbox(8);
     row.append(&icon);
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::storage_widths;
+
+    #[test]
+    fn storage_segments_fit_the_meter_and_keep_small_groups_visible() {
+        assert_eq!(storage_widths(1_000, 0, Some(2_000)), (92, 0));
+        assert_eq!(storage_widths(100, 50, Some(100)), (123, 61));
+        assert_eq!(storage_widths(1_000, 1, Some(1_000)), (182, 2));
+        assert_eq!(storage_widths(1, 1, None), (2, 2));
+    }
 }

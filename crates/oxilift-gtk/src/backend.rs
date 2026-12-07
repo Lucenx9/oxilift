@@ -436,14 +436,6 @@ impl Backend {
     }
 }
 
-fn disk_size(path: &Path) -> Option<u64> {
-    use gtk::gio::prelude::FileExt;
-    gtk::gio::File::for_path(path)
-        .query_filesystem_info("filesystem::size", gtk::gio::Cancellable::NONE)
-        .ok()
-        .map(|i| i.attribute_uint64("filesystem::size"))
-}
-
 /// An inspected file and the installed app with the same id, if any.
 #[derive(Debug, Clone)]
 pub struct Inspected {
@@ -473,12 +465,16 @@ impl Inspected {
 /// Free bytes on the filesystem holding `dir` (or its nearest existing
 /// parent, for an apps folder that isn't created yet).
 pub(crate) fn free_space(dir: &Path) -> Option<u64> {
+    filesystem_bytes(dir, "filesystem::free")
+}
+
+fn filesystem_bytes(dir: &Path, attribute: &str) -> Option<u64> {
     use gtk::gio::prelude::FileExt;
     let existing = dir.ancestors().find(|p| p.exists())?;
     gtk::gio::File::for_path(existing)
-        .query_filesystem_info("filesystem::free", gtk::gio::Cancellable::NONE)
+        .query_filesystem_info(attribute, gtk::gio::Cancellable::NONE)
         .ok()
-        .map(|i| i.attribute_uint64("filesystem::free"))
+        .map(|i| i.attribute_uint64(attribute))
 }
 
 /// Locks the library, recovering from a poisoned lock (a panic elsewhere
@@ -638,7 +634,7 @@ fn build_snapshot(
         entries,
         locations,
         storage: (current, kept),
-        disk: disk_size(&lib.paths().home),
+        disk: filesystem_bytes(&lib.paths().apps_dir, "filesystem::size"),
         in_downloads,
         icons: Vec::new(),
     }
