@@ -869,11 +869,15 @@ msgid "This will reinstall the recorded version."
 msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/review.rs:406
-msgid "This will replace it and keep the current file for rollback."
+msgid ""
+"This will replace it. The current version stays available for rollback if "
+"its file is unchanged."
 msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/review.rs:409
-msgid "This will install as an update and keep {} for rollback."
+msgid ""
+"This will install as an update. {} stays available for rollback if its file "
+"is unchanged."
 msgstr ""
 
 #: crates/oxilift-gtk/src/import_page/review.rs:438

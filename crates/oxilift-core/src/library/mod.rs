@@ -246,7 +246,7 @@ impl Library {
             &opts,
             install::InstallTarget {
                 id,
-                keep_previous_path: false,
+                previous: install::PreviousVersion::Archive,
             },
         )
         .map(|_| ())

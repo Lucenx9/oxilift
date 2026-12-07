@@ -893,13 +893,20 @@ msgid "This will reinstall the recorded version."
 msgstr "Verrà reinstallata la versione registrata."
 
 #: crates/oxilift-gtk/src/import_page/review.rs:406
-msgid "This will replace it and keep the current file for rollback."
-msgstr "La sostituirà, conservando il file attuale per il ripristino."
+msgid ""
+"This will replace it. The current version stays available for rollback if "
+"its file is unchanged."
+msgstr ""
+"L'app verrà sostituita. Se il file non è cambiato, la versione attuale resterà "
+"disponibile per il ripristino."
 
 #: crates/oxilift-gtk/src/import_page/review.rs:409
-msgid "This will install as an update and keep {} for rollback."
+msgid ""
+"This will install as an update. {} stays available for rollback if its file "
+"is unchanged."
 msgstr ""
-"Verrà installata come aggiornamento, conservando la {} per il ripristino."
+"Verrà installata come aggiornamento. Se il file non è cambiato, la versione {} "
+"resterà disponibile per il ripristino."
 
 #: crates/oxilift-gtk/src/import_page/review.rs:438
 msgid " · {} free"
