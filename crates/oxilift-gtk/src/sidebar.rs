@@ -332,9 +332,9 @@ fn nav_row(icon: &str, text: &str, trailing: Option<&gtk::Label>) -> gtk::ListBo
     let l = gtk::Label::new(Some(text));
     l.set_xalign(0.0);
     l.set_hexpand(true);
+    l.set_valign(gtk::Align::BaselineCenter);
     b.append(&l);
     if let Some(t) = trailing {
-        t.set_valign(gtk::Align::Center);
         b.append(t);
     }
     row.set_child(Some(&b));
@@ -414,6 +414,7 @@ fn build_nav(on_action: &OnAction) -> Nav {
     list.set_selection_mode(gtk::SelectionMode::None);
     list.set_margin_top(4);
     let library_count = label("", &["ox-mono-small", "ox-subtle"]);
+    library_count.set_valign(gtk::Align::BaselineCenter);
     let updates_badge = widgets::count_badge();
     updates_badge.add_css_class("ox-badge-accent");
     updates_badge.set_visible(false);

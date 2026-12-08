@@ -586,11 +586,67 @@ fn build_error(emit: Emit) -> (gtk::Box, gtk::Label) {
 mod tests {
     use std::rc::Rc;
 
-    use adw::prelude::AdwWindowExt;
+    use adw::prelude::{AdwApplicationWindowExt, AdwWindowExt};
     use gtk::{gio, glib};
 
     use super::*;
     use crate::backend::SourceKind;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn library_counts_share_their_labels_baseline() {
+        assert!(adw::init().is_ok());
+        crate::i18n::set_language(None);
+        let settings = gtk::Settings::default().expect("GTK display settings");
+        let _styler = crate::theme::Styler::install();
+        let window = adw::ApplicationWindow::builder()
+            .default_width(1300)
+            .default_height(500)
+            .build();
+        window.add_css_class("oxilift");
+
+        let sidebar = crate::sidebar::Sidebar::new(Rc::new(|_| {}), &window);
+        let snapshot = crate::backend::Snapshot {
+            locations: vec![("/apps".into(), 12)],
+            ..Default::default()
+        };
+        sidebar.set_snapshot(&snapshot, |_| "~/Applications".into());
+        sidebar.select(crate::sidebar::Page::Library, None);
+        let page = LibraryPage::new(Rc::new(|_| {}));
+        page.toolbar.set_has_apps(true);
+        let content = hbox(0);
+        content.append(&sidebar.root);
+        content.append(&page.widget());
+        window.set_content(Some(&content));
+
+        for font in ["Sans 10", "Sans 18"] {
+            settings.set_gtk_font_name(Some(font));
+            present_and_wait_for_layout(window.upcast_ref());
+            assert_count_baseline(sidebar.root.upcast_ref(), "~/Applications");
+            assert_count_baseline(sidebar.root.upcast_ref(), &gettext("Library"));
+            assert_count_baseline(&page.widget(), &gettext("All"));
+        }
+        window.close();
+    }
+
+    fn assert_count_baseline(root: &gtk::Widget, caption: &str) {
+        let name = find_label(root, caption).expect("The count caption is visible");
+        let count = name
+            .next_sibling()
+            .and_downcast::<gtk::Label>()
+            .expect("The count follows the caption");
+        let baseline = |label: &gtk::Label| {
+            let bounds = label.compute_bounds(root).expect("The label is laid out");
+            let (_, layout_y) = label.layout_offsets();
+            let baseline_y = label.layout().baseline() / gtk::pango::SCALE;
+            bounds.y() + (layout_y + baseline_y) as f32
+        };
+        let offset = baseline(&count) - baseline(&name);
+        assert!(
+            offset.abs() < 1.0,
+            "{caption} count is {offset} px off baseline"
+        );
+    }
 
     #[gtk::test]
     #[ignore = "requires a GTK display"]

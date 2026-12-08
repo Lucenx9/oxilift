@@ -83,10 +83,13 @@ fn row(shown: &str, dir: &Path, n: usize) -> gtk::ListBoxRow {
     b.append(&gtk::Image::from_icon_name("folder-symbolic"));
     let name = label(shown, &["ox-mono"]);
     name.set_hexpand(true);
+    name.set_valign(gtk::Align::BaselineCenter);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     name.set_max_width_chars(17);
     b.append(&name);
-    b.append(&label(&n.to_string(), &["ox-mono-small", "ox-subtle"]));
+    let count = label(&n.to_string(), &["ox-mono-small", "ox-subtle"]);
+    count.set_valign(gtk::Align::BaselineCenter);
+    b.append(&count);
     row.set_child(Some(&b));
     row.set_tooltip_text(Some(&fill("Show apps in {}", &[shown])));
     row
