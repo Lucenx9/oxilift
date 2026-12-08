@@ -67,7 +67,7 @@ menubutton.ox-icon > button:hover { color: @ox_text; }
 }
 button.ox-add-app { min-width: 16px; min-height: 32px; padding: 0 8px; }
 button.suggested-action { background-color: @ox_accent; color: @accent_fg_color; font-weight: 500; }
-/* Darken filled action buttons on hover so white text stays above 4.5:1. */
+/* Darken copper and destructive fills on hover so white text stays above 4.5:1. */
 button.suggested-action:hover:not(:active):not(:disabled):not(.keyboard-activating),
 button.destructive-action:hover:not(:active):not(:disabled):not(.keyboard-activating) {
   background-image: image(alpha(#000000, 0.08));
@@ -89,8 +89,7 @@ entry > text > placeholder { color: @ox_text_subtle; opacity: 1; }
 .ox-entry { background: @ox_surface; border: 1px solid @ox_border_strong; }
 .ox-entry.error { border-color: @ox_danger; }
 .ox-entry:focus-within,
-.ox-code-input:focus-within { outline: 2px solid @ox_accent_text; outline-offset: -1px; }
-.ox-entry.error:focus-within { outline-color: @ox_danger; }
+.ox-code-input:focus-within { outline: 2px solid @ox_accent_text; outline-offset: 2px; }
 .ox-kbd {
   font-family: monospace; font-size: 0.75rem; color: @ox_text_subtle;
   border: 1px solid @ox_border_strong; border-radius: 4px; padding: 0 5px;
