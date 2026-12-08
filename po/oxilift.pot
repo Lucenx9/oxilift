@@ -429,7 +429,7 @@ msgstr ""
 #: crates/oxilift-gtk/src/import_page/review.rs:94
 #: crates/oxilift-gtk/src/import_page/review.rs:497
 #: crates/oxilift-gtk/src/remove_dialog.rs:51
-#: crates/oxilift-gtk/src/remove_dialog.rs:96
+#: crates/oxilift-gtk/src/remove_dialog.rs:97
 #: crates/oxilift-gtk/src/updates_page/history.rs:104
 #: crates/oxilift-gtk/src/updates_page/rows.rs:269
 #: crates/oxilift-gtk/src/updates_page/rows.rs:290
@@ -1165,42 +1165,38 @@ msgstr ""
 msgid "Remove {}?"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:109
+#: crates/oxilift-gtk/src/remove_dialog.rs:111
 msgid "Estimated space freed · {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:122
+#: crates/oxilift-gtk/src/remove_dialog.rs:130
 msgid "Files you made with {} elsewhere are never touched."
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:166
+#: crates/oxilift-gtk/src/remove_dialog.rs:174
 msgid "Move AppImage to Trash"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:169
+#: crates/oxilift-gtk/src/remove_dialog.rs:177
 msgid "Remove desktop integration"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:174
+#: crates/oxilift-gtk/src/remove_dialog.rs:182
 msgid "Delete previous version ({n})"
 msgid_plural "Delete previous versions ({n})"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:181
+#: crates/oxilift-gtk/src/remove_dialog.rs:189
 msgid "Delete app data, settings and cache"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:218
-msgid "File paths"
-msgstr ""
-
-#: crates/oxilift-gtk/src/remove_dialog.rs:222
+#: crates/oxilift-gtk/src/remove_dialog.rs:229
 msgid "File paths for {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:237
-msgid "Included"
+#: crates/oxilift-gtk/src/remove_dialog.rs:218
+msgid "Included · {}"
 msgstr ""
 
 #: crates/oxilift-gtk/src/self_update.rs:259

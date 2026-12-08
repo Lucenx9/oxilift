@@ -11,7 +11,7 @@ use oxilift_core::library::{LibraryError, RemovalKind, RemovalPlan};
 use crate::backend::Backend;
 
 use crate::i18n::{fill, gettext, plural};
-use crate::widgets::{self, hbox, label, vbox, wrapped};
+use crate::widgets::{self, vbox, wrapped};
 
 const REMOVE: &str = "remove";
 
@@ -89,6 +89,7 @@ async fn choose(
 ) -> Option<RemovalPlan> {
     let dialog = adw::AlertDialog::new(Some(&fill("Remove {}?", &[name])), None);
     dialog.add_css_class("ox-dialog");
+    dialog.add_css_class("ox-removal-dialog");
     let scale = widgets::text_scale(&parent.settings());
     if scale > 2.0 {
         dialog.add_css_class("ox-compact-confirmation");
@@ -100,6 +101,7 @@ async fn choose(
     dialog.set_close_response("cancel");
 
     let estimate = wrapped("", &["ox-muted", "ox-label", "ox-removal-estimate"]);
+    estimate.set_xalign(0.5);
     let plan = Rc::new(RefCell::new(plan));
     let update_estimate = {
         let plan = plan.clone();
@@ -113,16 +115,22 @@ async fn choose(
     };
     update_estimate();
 
-    let checklist = vbox(12);
+    let rows = gtk::ListBox::new();
+    rows.set_selection_mode(gtk::SelectionMode::None);
+    rows.add_css_class("boxed-list");
+    rows.add_css_class("ox-removal-groups");
     for group in groups(&plan.borrow()) {
-        checklist.append(&group_row(&group, &plan, update_estimate.clone()));
+        rows.append(&group_row(&group, &plan, update_estimate.clone()));
     }
+
+    let checklist = vbox(12);
+    checklist.append(&rows);
     checklist.append(&wrapped(
         &fill(
             "Files you made with {} elsewhere are never touched.",
             &[name],
         ),
-        &["ox-muted"],
+        &["ox-muted", "ox-label"],
     ));
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -138,7 +146,7 @@ async fn choose(
         position.set_value(position.lower());
         gtk::glib::ControlFlow::Break
     });
-    let content = vbox(8);
+    let content = vbox(12);
     content.append(&estimate);
     content.append(&scroll);
     dialog.set_extra_child(Some(&content));
@@ -204,62 +212,60 @@ fn group_row(
     group: &Group,
     plan: &Rc<RefCell<RemovalPlan>>,
     on_change: impl Fn() + 'static,
-) -> gtk::Widget {
-    let row = vbox(4);
-    let name = wrapped(&group.title, &["ox-removal-choice"]);
-    name.set_hexpand(true);
-    if group.required {
-        row.append(&name);
+) -> adw::ExpanderRow {
+    let size = widgets::human_size(group.size);
+    let subtitle = if group.required {
+        fill("Included · {}", &[&size])
     } else {
-        row.append(&group_toggle(group, plan, on_change, &name));
-    }
+        size
+    };
+    let row = adw::ExpanderRow::builder()
+        .title(&group.title)
+        .subtitle(subtitle)
+        .use_markup(false)
+        .title_lines(0)
+        .subtitle_lines(0)
+        .build();
+    let paths_label = fill("File paths for {}", &[&group.title]);
+    row.set_tooltip_text(Some(&paths_label));
+    row.upcast_ref::<gtk::Widget>()
+        .update_property(&[gtk::accessible::Property::Description(&paths_label)]);
+    let check = group_toggle(group, plan, on_change);
+    row.add_prefix(&check);
 
-    let disclosure = gtk::Expander::new(None);
-    disclosure.set_label_widget(Some(&wrapped(&gettext("File paths"), &[])));
-    disclosure.add_css_class("ox-removal-paths");
-    disclosure.set_hexpand(true);
-    disclosure.update_property(&[gtk::accessible::Property::Label(&fill(
-        "File paths for {}",
-        &[&group.title],
-    ))]);
-    disclosure.set_margin_start(10);
-    let list = vbox(4);
-    list.set_margin_top(5);
+    let list = vbox(6);
+    list.set_margin_top(10);
+    list.set_margin_bottom(10);
+    list.set_margin_start(12);
+    list.set_margin_end(12);
     for path in &group.paths {
         let text = wrapped(path, &["ox-mono-small", "ox-subtle"]);
         text.set_selectable(true);
         list.append(&text);
     }
-    disclosure.set_child(Some(&list));
-    let details = hbox(8);
-    details.append(&disclosure);
-    if group.required {
-        let tag = label(&gettext("Included"), &["ox-label", "ox-subtle"]);
-        tag.set_valign(gtk::Align::Start);
-        tag.set_margin_top(5);
-        details.append(&tag);
-    }
-    let amount = label(
-        &widgets::human_size(group.size),
-        &["ox-mono-small", "ox-subtle"],
-    );
-    amount.set_valign(gtk::Align::Start);
-    amount.set_margin_top(5);
-    details.append(&amount);
-    row.append(&details);
-    row.upcast()
+    let paths = gtk::ListBoxRow::builder()
+        .activatable(false)
+        .selectable(false)
+        .focusable(false)
+        .child(&list)
+        .build();
+    row.add_row(&paths);
+    row
 }
 
 fn group_toggle(
     group: &Group,
     plan: &Rc<RefCell<RemovalPlan>>,
     on_change: impl Fn() + 'static,
-    title: &gtk::Label,
 ) -> gtk::CheckButton {
     let check = gtk::CheckButton::new();
-    check.set_child(Some(title));
+    check.set_valign(gtk::Align::Center);
     check.set_active(group.selected);
     check.update_property(&[gtk::accessible::Property::Label(&group.title)]);
+    if group.required {
+        check.set_sensitive(false);
+        return check;
+    }
     let kind = group.kind;
     let plan = plan.clone();
     check.connect_toggled(move |c| {

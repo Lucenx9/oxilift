@@ -433,7 +433,7 @@ msgstr "Aktualisierungszeichenkette"
 #: crates/oxilift-gtk/src/import_page/review.rs:92
 #: crates/oxilift-gtk/src/import_page/review.rs:454
 #: crates/oxilift-gtk/src/remove_dialog.rs:51
-#: crates/oxilift-gtk/src/remove_dialog.rs:99
+#: crates/oxilift-gtk/src/remove_dialog.rs:97
 #: crates/oxilift-gtk/src/updates_page/history.rs:105
 #: crates/oxilift-gtk/src/updates_page/rows.rs:271
 #: crates/oxilift-gtk/src/updates_page/rows.rs:292
@@ -1206,7 +1206,7 @@ msgstr "In den Papierkorb verschieben"
 msgid "Remove from library"
 msgstr "Aus der Bibliothek entfernen"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:112
+#: crates/oxilift-gtk/src/remove_dialog.rs:111
 msgid "Estimated space freed · {}"
 msgstr "Voraussichtlich freigegebener Speicherplatz · {}"
 
@@ -1214,41 +1214,37 @@ msgstr "Voraussichtlich freigegebener Speicherplatz · {}"
 msgid "Remove {}?"
 msgstr "{} entfernen?"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:125
+#: crates/oxilift-gtk/src/remove_dialog.rs:130
 msgid "Files you made with {} elsewhere are never touched."
 msgstr ""
 "Dateien, die Sie mit {} an anderer Stelle erstellt haben, werden nie "
 "angetastet."
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:169
+#: crates/oxilift-gtk/src/remove_dialog.rs:174
 msgid "Move AppImage to Trash"
 msgstr "AppImage in den Papierkorb verschieben"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:172
+#: crates/oxilift-gtk/src/remove_dialog.rs:177
 msgid "Remove desktop integration"
 msgstr "Desktop-Integration entfernen"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:177
+#: crates/oxilift-gtk/src/remove_dialog.rs:182
 msgid "Delete previous version ({n})"
 msgid_plural "Delete previous versions ({n})"
 msgstr[0] "Vorherige Version löschen ({n})"
 msgstr[1] "Vorherige Versionen löschen ({n})"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:184
+#: crates/oxilift-gtk/src/remove_dialog.rs:189
 msgid "Delete app data, settings and cache"
 msgstr "App-Daten, Einstellungen und Zwischenspeicher löschen"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:221
-msgid "File paths"
-msgstr "Dateipfade"
-
-#: crates/oxilift-gtk/src/remove_dialog.rs:225
+#: crates/oxilift-gtk/src/remove_dialog.rs:229
 msgid "File paths for {}"
 msgstr "Dateipfade für {}"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:240
-msgid "Included"
-msgstr "Enthalten"
+#: crates/oxilift-gtk/src/remove_dialog.rs:218
+msgid "Included · {}"
+msgstr "Enthalten · {}"
 
 #: crates/oxilift-gtk/src/settings_page/controls.rs:109
 msgid "Fewer"
