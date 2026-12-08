@@ -86,7 +86,7 @@ Search spans every category and groups matching rows by category. In a narrow wi
 ## Accessibility
 
 - Text contrast ≥ 4.5:1 in both themes (`text.subtle` included).
-- Use white button text on `accent` (#B35A24, 4.77:1) and `danger.fill`. Darken the copper fill on hover to keep white text above 4.5:1.
+- Use white button text on `accent` (#B35A24, 4.77:1) and `danger.fill`. Darken both fills on hover to keep white text above 4.5:1.
 - Status is never color-only: each chip has text or an icon.
 
 ## Icon

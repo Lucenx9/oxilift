@@ -13,6 +13,9 @@ use crate::i18n::{fill, gettext};
 use crate::update_center::{github_source, Pending, Progress, UpdateCenter};
 use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
+/// Horizontal offset to align secondary row content with the title beside the 32 px tile.
+const ROW_CONTENT_INDENT: i32 = 44;
+
 /// The parts of a downloading row that change with progress.
 pub(super) struct Live {
     row: gtk::Box,
@@ -204,7 +207,7 @@ pub(super) fn available(
             &[&entry.name],
         ))]);
         let progress = vbox(6);
-        progress.set_margin_start(44);
+        progress.set_margin_start(ROW_CONTENT_INDENT);
         progress.append(&bar);
         let line = hbox(8);
         line.append(&amount);
@@ -235,12 +238,13 @@ pub(super) fn available(
 fn checksum_note(detail: &str, emit: &Emit) -> gtk::Box {
     let panel = vbox(6);
     let note = widgets::wrapped(detail, &["ox-muted", "ox-label", "ox-update-note"]);
-    note.set_margin_start(44);
+    note.set_margin_start(ROW_CONTENT_INDENT);
     note.set_selectable(true);
     panel.append(&note);
     let log = gtk::Button::with_label(&gettext("View log"));
     log.add_css_class("ox-small");
     log.set_halign(gtk::Align::Start);
+    log.set_margin_start(ROW_CONTENT_INDENT);
     let emit = emit.clone();
     log.connect_clicked(move |_| emit(UpdatesAction::ViewLog));
     panel.append(&log);
@@ -366,7 +370,7 @@ fn note(entry: &Entry, pending: &Pending) -> Option<gtk::Widget> {
         _ => return None,
     };
     let l = widgets::wrapped(&text, &["ox-muted", "ox-label", "ox-update-note"]);
-    l.set_margin_start(44);
+    l.set_margin_start(ROW_CONTENT_INDENT);
     Some(l.upcast())
 }
 

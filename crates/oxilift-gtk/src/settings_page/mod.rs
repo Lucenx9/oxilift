@@ -147,6 +147,7 @@ impl SettingsPage {
         let sidebar = sidebar(&nav, &exit);
         let (scroller, results_title, no_match) = preferences(&sections);
         let split = adw::NavigationSplitView::new();
+        split.add_css_class("ox-settings-split");
         split.set_min_sidebar_width(240.0);
         split.set_max_sidebar_width(240.0);
         split.set_sidebar(Some(&adw::NavigationPage::new(
@@ -266,7 +267,10 @@ impl SettingsPage {
         self.split.connect_collapsed_notify({
             let sync_back = sync_back.clone();
             move |split| {
-                if !split.is_collapsed() {
+                if split.is_collapsed() {
+                    split.add_css_class("ox-collapsed");
+                } else {
+                    split.remove_css_class("ox-collapsed");
                     split.set_show_content(true);
                 }
                 sync_back(split);

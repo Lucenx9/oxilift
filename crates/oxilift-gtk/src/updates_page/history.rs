@@ -25,11 +25,12 @@ impl Pane {
         let empty = hbox(12);
         let heading = label(&title, &["ox-section-title"]);
         heading.set_accessible_role(gtk::AccessibleRole::Heading);
+        heading.set_valign(gtk::Align::BaselineCenter);
+        let empty_note =
+            widgets::wrapped(&gettext("No activity recorded."), &["ox-muted", "ox-label"]);
+        empty_note.set_valign(gtk::Align::BaselineCenter);
         empty.append(&heading);
-        empty.append(&widgets::wrapped(
-            &gettext("No activity recorded."),
-            &["ox-muted", "ox-label"],
-        ));
+        empty.append(&empty_note);
         root.append(&empty);
 
         let list = vbox(0);

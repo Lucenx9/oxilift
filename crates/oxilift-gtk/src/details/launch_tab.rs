@@ -21,6 +21,7 @@ pub(super) fn editor(ctx: &Ctx) -> (gtk::Widget, Form) {
 
     let args = gtk::Entry::new();
     args.add_css_class("ox-mono");
+    args.add_css_class("ox-entry");
     args.set_text(&join_args(&opts.args));
     args.set_placeholder_text(Some("--ozone-platform-hint=auto"));
     field(

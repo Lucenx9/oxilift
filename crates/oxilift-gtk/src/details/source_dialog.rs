@@ -39,6 +39,7 @@ impl SourceEditor {
 
         let entry = gtk::Entry::new();
         entry.add_css_class("ox-mono");
+        entry.add_css_class("ox-entry");
         entry.set_text(current.unwrap_or(""));
         entry.set_placeholder_text(embedded);
         entry.set_activates_default(true);
@@ -81,7 +82,7 @@ impl SourceEditor {
     }
 
     fn layout(&self, instructions: &str, width: i32) -> adw::ToolbarView {
-        let instructions = wrapped(instructions, &[]);
+        let instructions = wrapped(instructions, &["ox-muted"]);
         instructions.set_selectable(true);
         let messages = vbox(8);
         messages.set_margin_top(8);

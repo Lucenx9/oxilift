@@ -482,10 +482,10 @@ fn header(emit: &Emit) -> (adw::HeaderBar, gtk::Button, gtk::Label, gtk::Label) 
     back.connect_clicked(move |_| e(DetailsAction::Back));
     let crumbs = hbox(8);
     crumbs.append(&back);
-    let section = label("", &["ox-subtle"]);
+    let section = label("", &["ox-subtle", "ox-label"]);
     crumbs.append(&section);
-    crumbs.append(&label("/", &["ox-subtle"]));
-    let crumb = ellipsized("", &["ox-label"]);
+    crumbs.append(&label("/", &["ox-subtle", "ox-label"]));
+    let crumb = ellipsized("", &["ox-label", "ox-app-name"]);
     crumbs.append(&crumb);
     bar.pack_start(&crumbs);
     (bar, back, section, crumb)
