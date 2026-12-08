@@ -442,6 +442,7 @@ fn redact_source(source: &str) -> String {
     let kind = source.split('|').next().unwrap_or_default();
     match Source::parse(source) {
         Ok(Source::GithubReleases { owner, repo, .. })
+        | Ok(Source::GithubAsset { owner, repo, .. })
         | Ok(Source::GithubDirect { owner, repo, .. }) => {
             format!("{kind}|{owner}|{repo} (release fields hidden)")
         }

@@ -15,8 +15,8 @@ use oxilift_core::config::{CheckInterval, Config, UpdatePolicy};
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{
-    Available, Client, FailureReason, HistoryEntry, InstalledIdentity, JobState, UpdateEvent,
-    Updater, UpdaterConfig,
+    Available, Client, FailureReason, GithubSuggestion, GithubSuggestions, HistoryEntry,
+    InstalledIdentity, JobState, UpdateEvent, Updater, UpdaterConfig,
 };
 use tokio::sync::watch;
 
@@ -119,10 +119,8 @@ pub struct State {
     pub checking: bool,
     /// Check errors by app id.
     pub failures: BTreeMap<String, CheckFailure>,
-    /// Likely GitHub repos (owner, repo) by searched app name.
-    suggestions: HashMap<String, (String, String)>,
-    /// Names already looked up on GitHub this session, matched or not.
-    searched: HashSet<String>,
+    /// Completed suggestions (including misses), by installed app ID and digest.
+    suggestions: HashMap<(String, String), GithubSuggestions>,
     /// Apps that changed while a check ran.
     changed_during_check: HashSet<String>,
     /// File presence from the latest library snapshot applied during a check.
@@ -133,8 +131,14 @@ pub struct State {
 }
 
 impl State {
-    pub fn github_suggestion(&self, app: &AppRecord) -> Option<&(String, String)> {
-        self.suggestions.get(&app.name)
+    pub fn github_suggestions(&self, app: &AppRecord) -> &[GithubSuggestion] {
+        if !check::can_suggest_source(app) {
+            return &[];
+        }
+        self.suggestions
+            .get(&suggestion_key(app))
+            .map(|s| s.assets.as_slice())
+            .unwrap_or_default()
     }
 
     fn allow_unverified(&mut self) {
@@ -551,7 +555,14 @@ impl UpdateCenter {
             .clone()
             .with_suggestion_pause(self.pause_suggestions.subscribe());
         let library = self.library.clone();
-        let searched = self.state.borrow().searched.clone();
+        let searched = self
+            .state
+            .borrow()
+            .suggestions
+            .iter()
+            .filter(|(_, s)| !s.incomplete)
+            .map(|(key, _)| key.clone())
+            .collect();
         glib::spawn_future_local(async move {
             let found = runtime()
                 .spawn(check::suggest(client, library, searched))
@@ -559,13 +570,9 @@ impl UpdateCenter {
             let Some(center) = weak.upgrade() else { return };
             center.suggesting.set(false);
             match found {
-                Ok((suggestions, answered)) => {
+                Ok(suggestions) => {
                     let changed = !suggestions.is_empty();
-                    {
-                        let mut state = center.state.borrow_mut();
-                        state.searched.extend(answered);
-                        state.suggestions.extend(suggestions);
-                    }
+                    center.state.borrow_mut().suggestions.extend(suggestions);
                     if changed {
                         center.notify(Change::List);
                     }
@@ -873,9 +880,8 @@ fn downloads(config: &Config) -> bool {
     config.updates.policy != UpdatePolicy::Notify
 }
 
-/// Update source string for a GitHub suggestion.
-pub fn github_source(owner: &str, repo: &str) -> String {
-    format!("github|{owner}|{repo}|*.AppImage")
+fn suggestion_key(app: &AppRecord) -> (String, String) {
+    (app.id.clone(), app.sha256.clone())
 }
 
 #[cfg(test)]
@@ -1107,19 +1113,31 @@ mod tests {
     fn a_replacement_does_not_inherit_the_previous_apps_github_suggestion() {
         let mut original = example_app();
         original.name = original.id.clone();
+        original.settings.update_source = None;
+        original.update_info = Some("unsupported|publisher".into());
         let mut state = State::default();
         state.reconcile(std::iter::once(&original));
-        let repo = ("owner".into(), "example".into());
-        state
-            .suggestions
-            .insert(original.name.clone(), repo.clone());
-        assert_eq!(state.github_suggestion(&original), Some(&repo));
-
+        let asset = GithubSuggestion {
+            owner: "owner".into(),
+            repo: "example".into(),
+            filename: "Example.AppImage".into(),
+            template: "Example.AppImage".into(),
+        };
+        state.suggestions.insert(
+            suggestion_key(&original),
+            GithubSuggestions {
+                assets: vec![asset.clone()],
+                incomplete: false,
+            },
+        );
+        assert_eq!(state.github_suggestions(&original), [asset]);
+        original.settings.update_source = Some("manual|override".into());
+        assert!(state.github_suggestions(&original).is_empty());
+        original.settings.update_source = None;
         let mut replacement = original;
-        replacement.name = "Player".into();
         replacement.sha256 = "new".into();
         state.reconcile(std::iter::once(&replacement));
-        assert_eq!(state.github_suggestion(&replacement), None);
+        assert!(state.github_suggestions(&replacement).is_empty());
     }
 
     fn example_app() -> AppRecord {
@@ -1496,12 +1514,6 @@ mod tests {
 
         assert_eq!(state.pending[&app.id].available, Some(example_update()));
         assert_eq!(state.checked, 1);
-    }
-
-    #[test]
-    fn suggested_source_parses() {
-        let s = github_source("upscayl", "upscayl");
-        assert!(updates::Source::parse(&s).is_ok());
     }
 
     #[test]

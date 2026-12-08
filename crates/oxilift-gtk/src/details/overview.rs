@@ -267,6 +267,11 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
             tag,
             pattern,
         }) => github_rows(owner, repo, tag, pattern),
+        Support::Supported(Source::GithubAsset {
+            owner,
+            repo,
+            template,
+        }) => github_rows(owner, repo, &Tag::Latest, template),
         Support::Supported(Source::Zsync { url }) => vec![
             (gettext("Provider"), text("zsync")),
             (gettext("URL"), mono(url)),

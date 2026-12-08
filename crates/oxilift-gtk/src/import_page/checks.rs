@@ -112,6 +112,7 @@ mod tests {
             desktop_entry: None,
             icon: None,
             update_info: None,
+            github_repo_hint: None,
             signature: Signature {
                 signed,
                 has_key: false,

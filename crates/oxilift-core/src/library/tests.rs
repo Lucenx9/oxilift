@@ -9,6 +9,7 @@ mod identity;
 mod install;
 mod launch;
 mod removal;
+mod repo_hint;
 mod update_recovery;
 mod version_sequences;
 pub(super) use update_recovery::interrupt_update;

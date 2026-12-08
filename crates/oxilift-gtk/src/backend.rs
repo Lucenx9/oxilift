@@ -432,6 +432,18 @@ impl Backend {
             .await
     }
 
+    pub async fn accept_suggestion(
+        &self,
+        id: &str,
+        installed: oxilift_core::updates::InstalledIdentity,
+        source: String,
+    ) -> Result<AppRecord> {
+        self.with_app(id, move |lib, id| {
+            lib.accept_suggested_source(id, &installed, source)
+        })
+        .await
+    }
+
     /// Makes the kept version with `sha256` current again.
     pub async fn rollback(&self, id: &str, sha256: String) -> Result<AppRecord> {
         let keep = self.config.borrow().storage.keep_versions;
@@ -559,9 +571,11 @@ pub fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
 
 pub fn source_kind(record: &AppRecord) -> SourceKind {
     match updates::classify(record) {
-        Support::Supported(Source::GithubReleases { .. } | Source::GithubDirect { .. }) => {
-            SourceKind::GitHub
-        }
+        Support::Supported(
+            Source::GithubReleases { .. }
+            | Source::GithubDirect { .. }
+            | Source::GithubAsset { .. },
+        ) => SourceKind::GitHub,
         Support::Supported(Source::Zsync { .. }) => SourceKind::Zsync,
         Support::Unavailable => SourceKind::InApp,
         Support::Unknown => SourceKind::Unknown,

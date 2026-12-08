@@ -6,7 +6,9 @@ use std::time::Instant;
 
 use oxilift_core::config::CheckInterval;
 use oxilift_core::library::{AppRecord, Library};
-use oxilift_core::updates::{self, Available, CheckOutcome, Client, InstalledIdentity, Support};
+use oxilift_core::updates::{
+    self, Available, CheckOutcome, Client, GithubSuggestions, InstalledIdentity, Support,
+};
 use serde::{Deserialize, Serialize};
 
 use super::check_message::{CheckMessage, Reason};
@@ -142,34 +144,34 @@ fn start_checks(client: &Client, apps: Vec<AppRecord>) -> Checks {
     checks
 }
 
+pub(super) fn can_suggest_source(app: &AppRecord) -> bool {
+    app.settings.update_source.is_none() && matches!(updates::classify(app), Support::Unknown)
+}
+
 /// Looks up suggestions independently of checks against configured sources.
 /// A failed lookup is retried on a later check.
 pub(super) async fn suggest(
     client: Client,
     library: Arc<Mutex<Library>>,
-    mut searched: HashSet<String>,
-) -> (HashMap<String, (String, String)>, Vec<String>) {
-    let names: Vec<_> = lock(&library)
+    searched: HashSet<(String, String)>,
+) -> HashMap<(String, String), GithubSuggestions> {
+    let apps: Vec<_> = lock(&library)
         .apps()
         .iter()
-        .filter(|app| matches!(updates::classify(app), Support::Unknown))
-        .map(|app| app.name.clone())
-        .filter(|name| searched.insert(name.clone()))
+        .filter(|app| can_suggest_source(app))
+        .filter(|app| !searched.contains(&super::suggestion_key(app)))
+        .cloned()
         .collect();
     let mut suggestions = HashMap::new();
-    let mut answered = Vec::new();
-    for name in names {
-        match client.suggest_github(&name).await {
-            Ok(found) => {
-                if let Some(repo) = found {
-                    suggestions.insert(name.clone(), repo);
-                }
-                answered.push(name);
+    for app in apps {
+        match client.suggest_github(&app).await {
+            Ok(assets) => {
+                suggestions.insert(super::suggestion_key(&app), assets);
             }
-            Err(e) => tracing::debug!(app = %name, "GitHub lookup failed: {e}"),
+            Err(e) => tracing::debug!(app = %app.name, "GitHub lookup failed: {e}"),
         }
     }
-    (suggestions, answered)
+    suggestions
 }
 
 pub(super) fn is_due(interval: CheckInterval, last_checked: Option<u64>, now: u64) -> bool {

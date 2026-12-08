@@ -21,7 +21,8 @@ pub enum UpdatesAction {
     /// Use a found GitHub repo as an app's update source.
     UseSource {
         id: String,
-        source: Option<String>,
+        installed: updates::InstalledIdentity,
+        source: String,
     },
     EditSource(Box<Entry>),
     ViewLog,
@@ -30,10 +31,10 @@ pub enum UpdatesAction {
 
 type Emit = Rc<dyn Fn(UpdatesAction)>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum SourceAction {
     Edit,
-    UseGithub,
+    UseGithub(String),
 }
 
 type SourceButtons = HashMap<(String, SourceAction), gtk::Button>;
@@ -398,17 +399,25 @@ impl UpdatesPage {
             let Some(record) = &entry.record else {
                 continue;
             };
-            let row = match updates::classify(record) {
+            match updates::classify(record) {
                 Support::Supported(_) => continue,
-                Support::Unavailable => rows::in_app(entry),
+                Support::Unavailable => self.manual.list.append(&rows::in_app(entry)),
                 Support::Unknown => {
-                    let (row, action, button) =
-                        rows::unknown(entry, state.github_suggestion(record), self);
-                    buttons.insert((record.id.clone(), action), button);
-                    row
+                    let assets = state.github_suggestions(record);
+                    let mut append = |asset| {
+                        let (row, action, button) = rows::unknown(entry, record, asset, self);
+                        buttons.insert((record.id.clone(), action), button);
+                        self.manual.list.append(&row);
+                    };
+                    if assets.is_empty() {
+                        append(None);
+                    } else {
+                        for asset in assets {
+                            append(Some(asset));
+                        }
+                    }
                 }
-            };
-            self.manual.list.append(&row);
+            }
             n += 1;
         }
         let count = plural("{n} app", "{n} apps", n);

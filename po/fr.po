@@ -2023,6 +2023,12 @@ msgstr "Échec de la mise à jour : {}"
 msgid "Updates itself from inside the app"
 msgstr "Se met à jour depuis l’application elle-même"
 
+#: crates/oxilift-gtk/src/updates_page/rows.rs:438
+msgid ""
+"The embedded update source is unsupported. You can use this GitHub source "
+"instead."
+msgstr "La source de mise à jour intégrée n’est pas prise en charge. Vous pouvez utiliser cette source GitHub à la place."
+
 #: crates/oxilift-gtk/src/updates_page/rows.rs:434
 msgid "No update info embedded. Found a likely match:"
 msgstr ""

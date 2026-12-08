@@ -211,6 +211,21 @@ impl Library {
         result
     }
 
+    pub fn accept_suggested_source(
+        &mut self,
+        id: &str,
+        installed: &crate::updates::InstalledIdentity,
+        source: String,
+    ) -> Result<()> {
+        let app = self
+            .get(id)
+            .ok_or_else(|| LibraryError::NotFound(id.into()))?;
+        if installed.validate(app).is_err() || !removal::verify_current_image(app, None)? {
+            return Err(LibraryError::Changed(id.to_owned()));
+        }
+        self.update_settings(id, |settings| settings.update_source = Some(source))
+    }
+
     /// Makes a kept version current again; the current one is kept instead.
     pub fn rollback(&mut self, id: &str, sha256: &str, keep_versions: u32) -> Result<()> {
         let app = self

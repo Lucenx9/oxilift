@@ -431,6 +431,7 @@ fn describes_the_appimage_from_the_metadata_linked_to_its_desktop_entry() {
             "usr/share/metainfo/org.example.Addon.metainfo.xml",
             br#"<component type="addon">
                 <id>org.example.Addon</id><summary>Accessory for Sketch</summary>
+                <url type="vcs-browser">https://github.com/wrong/addon</url>
                 <releases><release version="99.0"/></releases>
             </component>"#,
         )
@@ -438,12 +439,14 @@ fn describes_the_appimage_from_the_metadata_linked_to_its_desktop_entry() {
             "usr/share/metainfo/org.example.Editor.metainfo.xml",
             br#"<component type="desktop-application">
                 <id>org.example.Editor</id><summary>Sketch editor</summary>
+                <url type="vcs-browser">https://github.com/right/sketch</url>
                 <launchable type="desktop-id">org.example.Sketch.desktop</launchable>
                 <releases><release version="2.0"/></releases>
             </component>"#,
         );
     let info = inspect(&write(&dir, "Sketch-2.0.AppImage", &fx)).unwrap();
 
+    assert_eq!(info.github_repo_hint.as_deref(), Some("right/sketch"));
     assert_eq!(
         (info.version.as_deref(), info.summary.as_deref()),
         (Some("2.0"), Some("Sketch editor"))

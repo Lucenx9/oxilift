@@ -2,10 +2,15 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use reqwest::{header, redirect, RequestBuilder, Response, StatusCode, Url};
+use reqwest::{header, redirect, RequestBuilder, Response, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use tokio::sync::watch;
+
+mod asset;
+mod suggestion;
+use asset::{asset_arch, AssetMatch, AssetPattern};
+pub use suggestion::{GithubSuggestion, GithubSuggestions};
 
 use super::{classify, source, zsync, Source, Support, Tag, UpdateError};
 use crate::appimage::Arch;
@@ -46,7 +51,11 @@ impl Available {
         // A saved GitHub result may predate architecture filtering.
         if matches!(
             classify(app),
-            Support::Supported(Source::GithubReleases { .. } | Source::GithubDirect { .. })
+            Support::Supported(
+                Source::GithubReleases { .. }
+                    | Source::GithubDirect { .. }
+                    | Source::GithubAsset { .. }
+            )
         ) {
             let arch = match &self.filename {
                 Some(name) => asset_arch(name),
@@ -128,16 +137,6 @@ struct Asset {
     digest: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct SearchResult {
-    items: Vec<Repository>,
-}
-
-#[derive(Deserialize)]
-struct Repository {
-    full_name: String,
-}
-
 impl Client {
     pub fn new(token: Option<String>) -> Result<Self, UpdateError> {
         Self::with_read_timeout(token, READ_TIMEOUT)
@@ -193,8 +192,37 @@ impl Client {
         };
         let path = app.path.clone();
         tokio::task::spawn_blocking(move || check_installed_image(&path)).await??;
-        let with_zsync = matches!(source, Source::GithubReleases { zsync: true, .. });
-        let available = match source {
+        let available = self.check_source(app, source).await?;
+        Ok(available.map_or(CheckOutcome::UpToDate, |update| {
+            CheckOutcome::Available(Box::new(update))
+        }))
+    }
+
+    async fn check_source(
+        &self,
+        app: &AppRecord,
+        source: Source,
+    ) -> Result<Option<Available>, UpdateError> {
+        let (owner, repo, tag, pattern, kind) = match source {
+            Source::Zsync { url } => return self.direct_update(app, url).await,
+            Source::GithubAsset {
+                owner,
+                repo,
+                template,
+            } => (
+                owner,
+                repo,
+                Tag::Latest,
+                template,
+                AssetMatch::ReleaseFilename,
+            ),
+            Source::GithubReleases {
+                owner,
+                repo,
+                tag,
+                pattern,
+                zsync: true,
+            } => (owner, repo, tag, pattern, AssetMatch::Zsync),
             Source::GithubReleases {
                 owner,
                 repo,
@@ -207,73 +235,24 @@ impl Client {
                 repo,
                 tag,
                 pattern,
-            } => {
-                let release = self.release(&owner, &repo, &tag).await?;
-                self.github_update(
-                    app,
-                    release,
-                    AssetPattern {
-                        pattern: &pattern,
-                        with_zsync,
-                    },
-                )
-                .await?
-                .map(|mut available| {
-                    available.source_label = format!("GitHub · {owner}/{repo}");
-                    available
-                })
-            }
-            Source::Zsync { url } => self.direct_update(app, url).await?,
+            } => (owner, repo, tag, pattern, AssetMatch::Image),
         };
-        Ok(available.map_or(CheckOutcome::UpToDate, |update| {
-            CheckOutcome::Available(Box::new(update))
-        }))
-    }
-
-    /// Find a GitHub search result whose latest release ships a host AppImage.
-    pub async fn suggest_github(
-        &self,
-        app_name: &str,
-    ) -> Result<Option<(String, String)>, UpdateError> {
-        if app_name.trim().is_empty() {
-            return Ok(None);
-        }
-        let mut url = self.api_url(&["search", "repositories"])?;
-        url.query_pairs_mut()
-            .append_pair("q", &format!("{app_name} in:name"))
-            .append_pair("per_page", "10");
-        self.wait_for_suggestion_resume().await?;
-        let matches: SearchResult = self.github_json(url).await?;
-        for repo in matches.items {
-            let Some((owner, name)) = repo.full_name.split_once('/') else {
-                continue;
-            };
-            self.wait_for_suggestion_resume().await?;
-            let release = match self.release(owner, name, &Tag::Latest).await {
-                Err(UpdateError::Http(error)) if error.status() == Some(StatusCode::NOT_FOUND) => {
-                    continue;
-                }
-                result => result?,
-            };
-            if release
-                .assets
-                .iter()
-                .any(|asset| asset_arch(&asset.name) == Some(Arch::host()))
-            {
-                return Ok(Some((owner.into(), name.into())));
-            }
-        }
-        Ok(None)
-    }
-
-    async fn wait_for_suggestion_resume(&self) -> Result<(), UpdateError> {
-        if let Some(mut paused) = self.suggestion_pause.clone() {
-            paused
-                .wait_for(|paused| !paused)
-                .await
-                .map_err(|_| UpdateError::Cancelled)?;
-        }
-        Ok(())
+        let release = self.release(&owner, &repo, &tag).await?;
+        let pattern = match kind {
+            AssetMatch::ReleaseFilename => pattern.replace("{version}", strip_v(&release.tag_name)),
+            _ => pattern,
+        };
+        let selection = AssetPattern {
+            pattern: &pattern,
+            kind,
+        };
+        Ok(self
+            .github_update(app, release, selection)
+            .await?
+            .map(|mut update| {
+                update.source_label = format!("GitHub · {owner}/{repo}");
+                update
+            }))
     }
 
     fn api_url(&self, segments: &[&str]) -> Result<Url, UpdateError> {
@@ -358,7 +337,9 @@ impl Client {
         let version = strip_v(release.tag_name.trim());
         let new_version = (!version.is_empty()).then(|| version.to_owned());
         let Some(asset) = selection.find(&release.assets, app.arch) else {
-            return if matching_versions(&app.version, &new_version) {
+            return if selection.kind != AssetMatch::ReleaseFilename
+                && matching_versions(&app.version, &new_version)
+            {
                 Ok(None)
             } else {
                 Err(UpdateError::NoAsset(selection.pattern.into()))
@@ -528,74 +509,6 @@ fn secure_request_url(url: &str) -> Result<Url, UpdateError> {
 fn secure_redirect(url: &Url, previous: &[Url]) -> bool {
     source::secure_url(url)
         && (url.scheme() == "https" || previous.iter().all(|url| url.scheme() == "http"))
-}
-
-fn appimage_asset(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("appimage"))
-}
-
-fn asset_arch(name: &str) -> Option<Arch> {
-    if !appimage_asset(name) {
-        return None;
-    }
-    const ALIASES: [(Arch, &[&str]); 4] = [
-        (Arch::X86_64, &["x86_64", "x86-64", "amd64", "x64"]),
-        (Arch::Aarch64, &["aarch64", "arm64"]),
-        (Arch::Armhf, &["armhf", "armv7", "armv7l"]),
-        (Arch::I686, &["i386", "i686", "x86"]),
-    ];
-    let name = name.to_ascii_lowercase();
-    ALIASES.into_iter().find_map(|(arch, aliases)| {
-        aliases
-            .iter()
-            .any(|alias| has_arch_alias(&name, alias))
-            .then_some(arch)
-    })
-}
-
-fn has_arch_alias(name: &str, alias: &str) -> bool {
-    name.match_indices(alias).any(|(start, _)| {
-        let tail = &name[start + alias.len()..];
-        let word = |c: char| c.is_ascii_alphanumeric();
-        !name[..start].ends_with(word)
-            && !tail.starts_with(word)
-            && (alias != "x86" || !(tail.starts_with("_64") || tail.starts_with("-64")))
-    })
-}
-
-struct AssetPattern<'a> {
-    pattern: &'a str,
-    with_zsync: bool,
-}
-
-impl AssetPattern<'_> {
-    fn find<'a>(&self, assets: &'a [Asset], arch: Arch) -> Option<&'a Asset> {
-        assets
-            .iter()
-            .filter_map(|asset| self.matching_image(assets, asset))
-            .filter_map(|asset| {
-                let named_arch = asset_arch(&asset.name);
-                named_arch
-                    .is_none_or(|named| named == arch)
-                    .then_some((named_arch.is_none(), asset))
-            })
-            // Prefer a named match to an unmarked asset, keeping release order on ties.
-            .min_by_key(|(unmarked, _)| *unmarked)
-            .map(|(_, asset)| asset)
-    }
-
-    fn matching_image<'a>(&self, assets: &'a [Asset], asset: &'a Asset) -> Option<&'a Asset> {
-        if !self.with_zsync {
-            return (appimage_asset(&asset.name) && source::glob(self.pattern, &asset.name))
-                .then_some(asset);
-        }
-        let name = asset.name.strip_suffix(".zsync")?;
-        if !appimage_asset(name) || !source::glob(self.pattern, &asset.name) {
-            return None;
-        }
-        assets.iter().find(|image| image.name == name)
-    }
 }
 
 pub(super) fn valid_hash(hash: &str, digits: usize) -> Option<String> {

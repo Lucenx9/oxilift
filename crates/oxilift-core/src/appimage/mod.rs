@@ -164,6 +164,8 @@ pub struct AppImageInfo {
     pub icon: Option<Icon>,
     /// Raw `.upd_info` string, e.g. `gh-releases-zsync|owner|repo|latest|*.zsync`.
     pub update_info: Option<String>,
+    /// Validated GitHub repository hint from desktop-matched AppStream `vcs-browser`.
+    pub github_repo_hint: Option<String>,
     pub signature: Signature,
     /// Highest `GLIBC_2.x` the main binary needs, when determinable.
     pub glibc_required: Option<(u32, u32)>,
@@ -277,6 +279,7 @@ fn assemble(
         mime_types: desktop.map(|d| d.main_list("MimeType")).unwrap_or_default(),
         name,
         version,
+        github_repo_hint: desktop.and(stream).and_then(|s| s.github_repo_hint.clone()),
         desktop_entry: p.desktop,
         icon: p.icon,
         update_info: rt.update_info,

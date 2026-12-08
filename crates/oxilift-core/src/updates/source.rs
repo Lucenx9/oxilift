@@ -3,7 +3,7 @@ use std::fmt;
 use reqwest::Url;
 
 use super::UpdateError;
-use crate::library::AppRecord;
+use crate::{github::valid_repo, library::AppRecord};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tag {
@@ -47,6 +47,11 @@ pub enum Source {
         tag: Tag,
         pattern: String,
     },
+    GithubAsset {
+        owner: String,
+        repo: String,
+        template: String,
+    },
     Zsync {
         url: String,
     },
@@ -60,6 +65,15 @@ impl Source {
                 .ok()
                 .filter(secure_url)
                 .map(|_| Self::Zsync { url: (*url).into() }),
+            ["github-asset", owner, repo, template]
+                if valid_repo(owner, repo) && valid_asset_template(template) =>
+            {
+                Some(Self::GithubAsset {
+                    owner: (*owner).into(),
+                    repo: (*repo).into(),
+                    template: (*template).into(),
+                })
+            }
             github => Self::parse_github(github),
         };
         source.ok_or_else(|| UpdateError::InvalidSource(s.into()))
@@ -96,13 +110,11 @@ impl Source {
     }
 }
 
-fn valid_repo(owner: &str, repo: &str) -> bool {
-    [owner, repo].into_iter().all(|part| {
-        !matches!(part, "" | "." | "..")
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    })
+pub(super) fn valid_asset_template(template: &str) -> bool {
+    let literal = template.replace("{version}", "");
+    super::valid_image_filename(std::path::Path::new(template))
+        && !literal.contains(['{', '}', '*', '?', '|', '/', '\\'])
+        && !literal.chars().any(char::is_control)
 }
 
 pub(super) fn secure_url(url: &Url) -> bool {
@@ -149,6 +161,11 @@ impl fmt::Display for Source {
             } => {
                 write!(f, "gh-releases-direct|{owner}|{repo}|{tag}|{pattern}")
             }
+            Self::GithubAsset {
+                owner,
+                repo,
+                template,
+            } => write!(f, "github-asset|{owner}|{repo}|{template}"),
             Self::Zsync { url } => write!(f, "zsync|{url}"),
         }
     }

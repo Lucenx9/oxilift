@@ -5,12 +5,13 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
-use oxilift_core::updates::{FailureReason, JobState};
+use oxilift_core::library::AppRecord;
+use oxilift_core::updates::{FailureReason, GithubSuggestion, InstalledIdentity, JobState};
 
 use super::{Emit, SourceAction, UpdatesAction, UpdatesPage};
 use crate::backend::Entry;
 use crate::i18n::{fill, gettext};
-use crate::update_center::{github_source, Pending, Progress, UpdateCenter};
+use crate::update_center::{Pending, Progress, UpdateCenter};
 use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
 
 /// Horizontal offset to align secondary row content with the title beside the 32 px tile.
@@ -425,41 +426,49 @@ pub(super) fn in_app(entry: &Entry) -> gtk::Widget {
 
 pub(super) fn unknown(
     entry: &Entry,
-    suggestion: Option<&(String, String)>,
+    record: &AppRecord,
+    suggestion: Option<&GithubSuggestion>,
     page: &UpdatesPage,
 ) -> (gtk::Widget, SourceAction, gtk::Button) {
     let row = row_box();
     let sub = vbox(1);
-    match suggestion {
-        Some((owner, repo)) => {
-            sub.append(&wrapped(&gettext(
-                "No update info embedded. Found a likely match:",
-            )));
-            sub.append(&widgets::wrapped(
-                &format!("{owner}/{repo}"),
-                &["ox-mono-small"],
-            ));
-        }
-        None => sub.append(&wrapped(&gettext("No update source"))),
-    }
     let (button, action) = match suggestion {
-        Some((owner, repo)) => {
+        Some(asset) => {
+            let message = if record.update_info.is_some() {
+                gettext("The embedded update source is unsupported. You can use this GitHub source instead.")
+            } else {
+                gettext("No update info embedded. Found a likely match:")
+            };
+            sub.append(&wrapped(&message));
+            let description = format!("{}/{}\n{}", asset.owner, asset.repo, asset.filename);
+            sub.append(&widgets::wrapped(&description, &["ox-mono-small"]));
             let b = gtk::Button::with_label(&gettext("Use GitHub"));
+            b.update_property(&[gtk::accessible::Property::Description(&description)]);
+            let source = asset.source().to_string();
             let action = UpdatesAction::UseSource {
-                id: entry.id().unwrap_or_default().to_owned(),
-                source: Some(github_source(owner, repo)),
+                id: record.id.clone(),
+                installed: InstalledIdentity::from_record(record),
+                source: source.clone(),
             };
             let emit = page.emit.clone();
             b.connect_clicked(move |b| {
                 b.set_sensitive(false);
                 emit(action.clone());
             });
-            (b, SourceAction::UseGithub)
+            (b, SourceAction::UseGithub(source))
         }
-        None => (
-            source_button(entry, &page.emit, &gettext("Set source…")),
-            SourceAction::Edit,
-        ),
+        None => {
+            let message = if record.update_source().is_some() {
+                gettext("No supported update source.")
+            } else {
+                gettext("No update source")
+            };
+            sub.append(&wrapped(&message));
+            (
+                source_button(entry, &page.emit, &gettext("Set source…")),
+                SourceAction::Edit,
+            )
+        }
     };
     button.add_css_class("ox-small");
     let lead = lead(entry, &sub.upcast());

@@ -91,6 +91,9 @@ pub struct AppRecord {
     pub categories: Vec<String>,
     pub mime_types: Vec<String>,
     pub update_info: Option<String>,
+    /// Validated GitHub repository hint from desktop-matched AppStream `vcs-browser`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_repo_hint: Option<String>,
     pub signature: Signature,
     pub glibc_required: Option<(u32, u32)>,
     pub self_updating: bool,
@@ -139,6 +142,7 @@ impl AppRecord {
             categories: info.categories.clone(),
             mime_types: info.mime_types.clone(),
             update_info: info.update_info.clone(),
+            github_repo_hint: info.github_repo_hint.clone(),
             signature: info.signature,
             glibc_required: info.glibc_required,
             self_updating: info.self_updating,

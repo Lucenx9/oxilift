@@ -35,6 +35,7 @@ pub(super) struct AppStream {
     pub name: Option<String>,
     pub summary: Option<String>,
     pub version: Option<String>,
+    pub github_repo_hint: Option<String>,
     matches_desktop: bool,
 }
 
@@ -428,8 +429,30 @@ fn parse_appstream(xml: &str, desktop: Option<&str>) -> Option<AppStream> {
         name: child_text("name"),
         summary: child_text("summary"),
         version,
+        github_repo_hint: if matches_desktop {
+            github_repository(root)
+        } else {
+            None
+        },
         matches_desktop,
     })
+}
+
+fn github_repository(root: roxmltree::Node<'_, '_>) -> Option<String> {
+    if !root.has_tag_name("component") {
+        return None;
+    }
+    root.children()
+        .filter(|node| {
+            node.has_tag_name("url")
+                && node.attribute("type") == Some("vcs-browser")
+                && node
+                    .attribute(("http://www.w3.org/XML/1998/namespace", "lang"))
+                    .is_none()
+                && node.children().all(|child| child.is_text())
+        })
+        .find_map(|node| crate::github::repository_url(node.text()?))
+        .map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -461,9 +484,45 @@ mod tests {
                 name: Some("Obsidian".into()),
                 summary: Some("Markdown knowledge base".into()),
                 version: Some("1.7.4".into()),
+                github_repo_hint: None,
                 matches_desktop: false,
             })
         );
+    }
+
+    #[test]
+    fn appstream_reads_only_top_level_vcs_browser_github_repo() {
+        let xml = r#"<?xml version="1.0"?>
+<component type="desktop-application">
+  <id>io.github.lucenx9.Oxilift</id>
+  <launchable type="desktop-id">io.github.lucenx9.Oxilift.desktop</launchable>
+  <url type="homepage">https://github.com/wrong/homepage</url>
+  <url type="bugtracker">https://github.com/wrong/bugtracker</url>
+  <url type="vcs-browser">https://github.com/Lucenx9/oxilift/</url>
+  <releases>
+    <release version="0.1.1">
+      <url type="vcs-browser">https://github.com/wrong/nested</url>
+    </release>
+  </releases>
+</component>"#;
+        let matched = parse_appstream(xml, Some("io.github.lucenx9.Oxilift.desktop")).unwrap();
+        assert_eq!(matched.github_repo_hint.as_deref(), Some("Lucenx9/oxilift"));
+        let unmatched = parse_appstream(xml, Some("org.example.Other.desktop")).unwrap();
+        assert_eq!(unmatched.github_repo_hint, None);
+
+        let homepage_only = r#"<component type="desktop-application">
+  <id>org.example.Tool</id>
+  <url type="homepage">https://github.com/example/tool</url>
+</component>"#;
+        let parsed = parse_appstream(homepage_only, Some("org.example.Tool.desktop")).unwrap();
+        assert_eq!(parsed.github_repo_hint, None);
+
+        let mixed_content = r#"<component type="desktop-application">
+  <id>org.example.Tool</id>
+  <url type="vcs-browser">https://github.com/example/tool<extra/></url>
+</component>"#;
+        let parsed = parse_appstream(mixed_content, Some("org.example.Tool.desktop")).unwrap();
+        assert_eq!(parsed.github_repo_hint, None);
     }
 
     #[test]

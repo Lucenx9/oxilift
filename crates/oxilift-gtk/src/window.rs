@@ -750,13 +750,14 @@ impl Ui {
             UpdatesAction::ViewLog => self.open_update_log(),
             UpdatesAction::Toast(message) => self.toast(&message),
             UpdatesAction::EditSource(entry) => self.edit_source(*entry, true),
-            UpdatesAction::UseSource { id, source } => {
+            UpdatesAction::UseSource {
+                id,
+                installed,
+                source,
+            } => {
                 let ui = self.clone();
                 glib::spawn_future_local(async move {
-                    let result = ui
-                        .backend
-                        .update_settings(&id, move |s| s.update_source = source)
-                        .await;
+                    let result = ui.backend.accept_suggestion(&id, installed, source).await;
                     match result {
                         Ok(_) => {
                             ui.reload();

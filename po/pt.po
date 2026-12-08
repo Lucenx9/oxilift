@@ -2015,6 +2015,12 @@ msgstr "A atualização falhou: {}"
 msgid "Updates itself from inside the app"
 msgstr "Atualiza-se a partir da própria aplicação"
 
+#: crates/oxilift-gtk/src/updates_page/rows.rs:438
+msgid ""
+"The embedded update source is unsupported. You can use this GitHub source "
+"instead."
+msgstr "A fonte de atualizações incorporada não é suportada. Pode utilizar esta fonte do GitHub em alternativa."
+
 #: crates/oxilift-gtk/src/updates_page/rows.rs:434
 msgid "No update info embedded. Found a likely match:"
 msgstr ""

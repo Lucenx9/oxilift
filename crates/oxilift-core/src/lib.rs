@@ -8,6 +8,7 @@ pub mod appimage;
 pub mod config;
 pub mod desktop_entry;
 pub mod fsutil;
+mod github;
 pub mod host;
 pub mod integration;
 pub mod launcher;
