@@ -168,6 +168,8 @@ columnview.ox-library > header > button {
   font-size: 0.9rem; font-weight: 600; color: @ox_text_muted; opacity: 1;
   min-height: 30px; padding: 0 6px; background: transparent; border: none; box-shadow: none; border-radius: 0;
 }
+/* Align the Actions title with the Launch icon inside the padded cell and button. */
+columnview.ox-library > header > button:nth-last-child(2) { padding: 0 11px; }
 columnview.ox-library > header label { font-size: 0.9rem; font-weight: 600; color: @ox_text_muted; opacity: 1; }
 columnview.ox-library > listview > row {
   min-height: 46px; border-radius: 0; padding: 0;
