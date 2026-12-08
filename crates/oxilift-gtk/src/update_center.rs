@@ -206,7 +206,9 @@ impl State {
     fn set_job_state(&mut self, app_id: String, state: JobState) {
         let pending = self.pending.entry(app_id).or_default();
         if state == JobState::Queued {
-            pending.verified = None; // a new download
+            // A new download: drop the previous attempt's results.
+            pending.verified = None;
+            pending.progress = None;
         }
         pending.job = Some(state);
         self.discard_inactive_updates_for_missing_images();
@@ -644,9 +646,9 @@ impl UpdateCenter {
         if started {
             // Before its event arrives, so a check finishing meanwhile
             // doesn't replace what it downloads.
-            if let Some(p) = self.state.borrow_mut().pending.get_mut(id) {
-                p.job = Some(JobState::Queued);
-            }
+            self.state
+                .borrow_mut()
+                .set_job_state(id.to_owned(), JobState::Queued);
         }
         started
     }
@@ -908,6 +910,30 @@ mod tests {
         pending.job = Some(failed("the source changed"));
         assert!(!pending.can_start_without_check());
         assert!(pending.available.is_none());
+    }
+
+    #[test]
+    fn a_new_download_does_not_show_the_previous_attempts_progress() {
+        let mut state = State::default();
+        state.pending.insert(
+            "example".into(),
+            Pending {
+                available: Some(example_update()),
+                job: Some(failed("connection reset")),
+                progress: Some(Progress {
+                    downloaded: 60,
+                    total: Some(100),
+                    bytes_per_sec: 8,
+                    delta_saved: 0,
+                }),
+                ..Pending::default()
+            },
+        );
+
+        state.set_job_state("example".into(), JobState::Queued);
+
+        assert_eq!(state.pending["example"].progress, None);
+        assert_eq!(state.queue().map(|queue| queue.downloaded), Some(0));
     }
 
     #[test]
