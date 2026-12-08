@@ -224,7 +224,7 @@ impl Library {
                 id: id.into(),
                 version: sha256.into(),
             })?;
-        if launcher::is_running(&app.path) {
+        if launcher::is_running(&app.path) || launcher::is_running(&kept.path) {
             return Err(LibraryError::Running(app.name.clone()));
         }
         let mut info = appimage::inspect(&kept.path)?;
