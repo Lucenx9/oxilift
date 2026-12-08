@@ -419,7 +419,7 @@ msgstr "更新字串"
 #: crates/oxilift-gtk/src/import_page/review.rs:92
 #: crates/oxilift-gtk/src/import_page/review.rs:454
 #: crates/oxilift-gtk/src/remove_dialog.rs:51
-#: crates/oxilift-gtk/src/remove_dialog.rs:99
+#: crates/oxilift-gtk/src/remove_dialog.rs:97
 #: crates/oxilift-gtk/src/updates_page/history.rs:105
 #: crates/oxilift-gtk/src/updates_page/rows.rs:271
 #: crates/oxilift-gtk/src/updates_page/rows.rs:292
@@ -1159,7 +1159,7 @@ msgstr "移至回收桶"
 msgid "Remove from library"
 msgstr "從應用程式庫移除"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:112
+#: crates/oxilift-gtk/src/remove_dialog.rs:111
 msgid "Estimated space freed · {}"
 msgstr "預估釋放的空間 · {}"
 
@@ -1167,38 +1167,34 @@ msgstr "預估釋放的空間 · {}"
 msgid "Remove {}?"
 msgstr "確定要移除 {} 嗎？"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:125
+#: crates/oxilift-gtk/src/remove_dialog.rs:130
 msgid "Files you made with {} elsewhere are never touched."
 msgstr "您在其他位置使用 {} 建立的檔案絕不會受到影響。"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:169
+#: crates/oxilift-gtk/src/remove_dialog.rs:174
 msgid "Move AppImage to Trash"
 msgstr "將 AppImage 移至回收桶"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:172
+#: crates/oxilift-gtk/src/remove_dialog.rs:177
 msgid "Remove desktop integration"
 msgstr "移除桌面整合"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:177
+#: crates/oxilift-gtk/src/remove_dialog.rs:182
 msgid "Delete previous version ({n})"
 msgid_plural "Delete previous versions ({n})"
 msgstr[0] "刪除舊版本（{n}）"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:184
+#: crates/oxilift-gtk/src/remove_dialog.rs:189
 msgid "Delete app data, settings and cache"
 msgstr "刪除應用程式資料、設定與快取"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:221
-msgid "File paths"
-msgstr "檔案路徑"
-
-#: crates/oxilift-gtk/src/remove_dialog.rs:225
+#: crates/oxilift-gtk/src/remove_dialog.rs:229
 msgid "File paths for {}"
 msgstr "{} 的檔案路徑"
 
-#: crates/oxilift-gtk/src/remove_dialog.rs:240
-msgid "Included"
-msgstr "已包含"
+#: crates/oxilift-gtk/src/remove_dialog.rs:218
+msgid "Included · {}"
+msgstr "已包含 · {}"
 
 #: crates/oxilift-gtk/src/settings_page/controls.rs:109
 msgid "Fewer"
