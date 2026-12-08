@@ -55,7 +55,7 @@ pub struct DetailsPage {
     summaries: overview::Summaries,
     versions: gtk::Box,
     launch: gtk::Box,
-    files: gtk::Box,
+    files: files::Tab,
     shown: RefCell<Option<Entry>>,
     editor: RefCell<Option<launch_tab::Form>>,
     backend: Rc<Backend>,
@@ -78,7 +78,8 @@ impl DetailsPage {
             right.set_hexpand(true);
             columns.attach(&left, 0, 0, 1, 1);
             columns.attach(&right, 1, 0, 1, 1);
-            let (versions, launch, files) = (vbox(14), vbox(14), vbox(14));
+            let (versions, launch) = (vbox(14), vbox(14));
+            let files = files::Tab::new();
 
             let overview = vbox(14);
             let summaries = overview::Summaries::new(weak);
@@ -94,7 +95,7 @@ impl DetailsPage {
                 (overview.upcast_ref::<gtk::Widget>(), "overview"),
                 (versions.upcast_ref(), "versions"),
                 (launch.upcast_ref(), "launch"),
-                (files.upcast_ref(), "files"),
+                (files.widget.upcast_ref(), "files"),
             ] {
                 tabs.add_named(&tab_scroller(child), Some(name));
             }
@@ -301,8 +302,8 @@ impl DetailsPage {
         }
     }
 
-    /// Builds the page for `ctx`. `full: false` (a quiet save) leaves the
-    /// integration card the user may be in alone, with its focused switch.
+    /// Builds the page for `ctx`. Quiet renders keep the integration and
+    /// removal cards in place so their controls retain focus.
     /// Only `launch` rebuilds the launch editor, dropping any draft.
     fn render(&self, ctx: &parts::Ctx, full: bool, launch: bool) {
         fill_box(&self.hero, hero::hero(ctx, &self.hero));
@@ -316,13 +317,8 @@ impl DetailsPage {
         }
         fill_box(&self.right, [overview::update_source(ctx)]);
         self.summaries.update(ctx);
-        let (files_file, files_data) = files::file(ctx);
-        files::fill_user_data(ctx, files_data);
+        self.files.render(ctx, full);
         self.render_version_card(ctx);
-        fill_box(
-            &self.files,
-            [files_file, files::installed_files(ctx), files::remove(ctx)],
-        );
         let count = (ctx.record.versions.len() + 1).to_string();
         self.version_count.set_text(&count);
         if let Some((_, b)) = self.tab_buttons.iter().find(|(n, _)| *n == "versions") {

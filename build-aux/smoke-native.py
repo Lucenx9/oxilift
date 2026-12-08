@@ -339,6 +339,17 @@ def check_launch_options_focus(desktop, atspi):
     wait_for(lambda: search_text(arguments, atspi) == "--example", "typing directly in launch arguments")
 
 
+def check_remove_focus(window, desktop, atspi):
+    click_named(window, desktop, atspi, "Files & data")
+    tab_to(named_button(desktop, atspi, "Remove…"), desktop, atspi)
+    subprocess.run(["xdotool", "key", "ctrl+comma"], check=True)
+    wait_for(lambda: "Search settings" in accessible_names(desktop), "Settings to open")
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait_for(lambda: has_focus(named_button(desktop, atspi, "Remove…"), atspi),
+             "Remove to regain focus after leaving Settings")
+    click_named(window, desktop, atspi, "Launch options")
+
+
 def update_source_button(desktop, atspi, app_name):
     row = next(
         (item for item in accessibles(desktop)
@@ -471,6 +482,7 @@ def launch_native(handler):
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     wait_for(lambda: not search_text(search, Atspi), "the Library search to clear before opening Details")
     check_launch_options_focus(desktop, Atspi)
+    check_remove_focus(window, desktop, Atspi)
     check_language_switch(window, desktop, Atspi)
     check_update_source_focus(window, desktop, Atspi)
     click_named(window, desktop, Atspi, "Import")
