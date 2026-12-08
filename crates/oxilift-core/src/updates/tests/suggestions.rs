@@ -633,13 +633,13 @@ async fn uses_an_explicit_github_link_without_searching_other_repositories() {
     assert!(clone_link.same_as(&repo));
     server.json(
         &format!("{RELEASES}/latest"),
-        release("v2.0", &[server.asset("Demo-2.0-x86_64.AppImage", None)]),
+        release(
+            "releases/linux/v2.0",
+            &[server.asset("Demo-2.0-x86_64.AppImage", None)],
+        ),
     );
-    let suggestion = server
-        .client()
-        .suggest_github_repository(&app, &repo)
-        .await
-        .unwrap();
+    let client = server.client();
+    let suggestion = client.suggest_github_repository(&app, &repo).await.unwrap();
     suggestion
         .accept(&mut harness.library.lock().unwrap())
         .unwrap();
@@ -648,6 +648,9 @@ async fn uses_an_explicit_github_link_without_searching_other_repositories() {
         Some("github-asset|someone|demo|Demo-{version}-x86_64.AppImage")
     );
     server.assert_no_more_requests(2).await;
+    let update = available(client.check(&harness.app()).await.unwrap());
+    assert_eq!(update.filename.as_deref(), Some("Demo-2.0-x86_64.AppImage"));
+    assert_eq!(update.new_version.as_deref(), Some("2.0"));
 
     for bad_link in [
         "http://github.com/someone/demo",

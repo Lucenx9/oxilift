@@ -164,6 +164,7 @@ impl fmt::Display for GithubRepository {
 }
 
 pub(super) fn release_version(tag: &str) -> Option<&str> {
+    let tag = tag.rsplit_once('/').map_or(tag, |(_, tail)| tail);
     let tail = match tag.rsplit_once('-') {
         Some((prefix, tail))
             if prefix.split('-').all(|word| {
