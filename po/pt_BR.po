@@ -2007,11 +2007,9 @@ msgstr "Falha na atualização: {}"
 msgid "Updates itself from inside the app"
 msgstr "Atualiza-se por conta própria dentro do aplicativo"
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:434
-msgid "No update info embedded. Found a likely match:"
-msgstr ""
-"Sem informações de atualização incorporadas. Correspondência provável "
-"encontrada:"
+#: crates/oxilift-gtk/src/updates_page/rows.rs:441
+msgid "Unsupported update source"
+msgstr "Fonte de atualização incompatível"
 
 #: crates/oxilift-gtk/src/updates_page/rows.rs:441
 msgid "No update source"

@@ -2025,11 +2025,9 @@ msgstr "Aktualisierung fehlgeschlagen: {}"
 msgid "Updates itself from inside the app"
 msgstr "Aktualisiert sich innerhalb der App"
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:434
-msgid "No update info embedded. Found a likely match:"
-msgstr ""
-"Keine Aktualisierungsinfo eingebettet. Wahrscheinliche Übereinstimmung "
-"gefunden:"
+#: crates/oxilift-gtk/src/updates_page/rows.rs:441
+msgid "Unsupported update source"
+msgstr "Nicht unterstützte Aktualisierungsquelle"
 
 #: crates/oxilift-gtk/src/updates_page/rows.rs:441
 msgid "No update source"

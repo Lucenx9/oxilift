@@ -1954,9 +1954,9 @@ msgstr "更新失败：{}"
 msgid "Updates itself from inside the app"
 msgstr "在应用内自行更新"
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:434
-msgid "No update info embedded. Found a likely match:"
-msgstr "未内嵌更新信息。找到一个可能匹配的来源："
+#: crates/oxilift-gtk/src/updates_page/rows.rs:441
+msgid "Unsupported update source"
+msgstr "不支持的更新来源"
 
 #: crates/oxilift-gtk/src/updates_page/rows.rs:441
 msgid "No update source"

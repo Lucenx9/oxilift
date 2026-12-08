@@ -45,6 +45,7 @@ fn source_round_trips() {
         "gh-releases-zsync|someone|demo|release/v1.2|*.AppImage.zsync",
         "gh-releases-direct|someone|demo|latest|*.AppImage",
         "gh-releases-direct|someone|demo|release/v1.2|*.AppImage",
+        "github-asset|someone|demo|Demo-{version}.AppImage",
         "zsync|https://example.test/download.zsync?edition=main",
     ] {
         let source = Source::parse(s).unwrap();
@@ -63,6 +64,8 @@ fn source_round_trips() {
         "github|a|../b|a",
         "github|a|b|",
         "gh-releases-zsync|a|b||*.zsync",
+        "github-asset|a|b|Demo-*.AppImage",
+        "github-asset|a|b|Demo-{version}-{version}.AppImage",
     ] {
         assert!(
             matches!(Source::parse(s), Err(UpdateError::InvalidSource(_))),
@@ -480,65 +483,13 @@ async fn assert_filename_based_zsync_update(name: &str, filename: &str, url_path
     assert_eq!(std::fs::read(current.path).unwrap(), image);
 }
 
-#[tokio::test]
-async fn suggests_first_repo_with_a_host_appimage() {
-    let server = Server::start().await;
-    let host = match appimage::Arch::host() {
-        appimage::Arch::X86_64 => "x86_64",
-        appimage::Arch::Aarch64 => "aarch64",
-        appimage::Arch::Armhf => "armhf",
-        appimage::Arch::I686 => "i686",
-        appimage::Arch::Other(_) => return,
-    };
-    let other = if host == "aarch64" {
-        "x86_64"
-    } else {
-        "aarch64"
-    };
-    server.json(
-        "/search/repositories?q=Demo+Tool+in%3Aname&per_page=10",
-        json!({
-            "items": [{"full_name": "a/empty"}, {"full_name":"a/foreign"}, {"full_name":"b/demo"}]
-        }),
-    );
-    server.json(
-        "/repos/a/foreign/releases/latest",
-        release(
-            "v1",
-            &[server.asset(&format!("Demo-{other}.AppImage"), None)],
-        ),
-    );
-    server.json(
-        "/repos/b/demo/releases/latest",
-        release(
-            "v1",
-            &[server.asset(&format!("Demo-{host}.AppImage"), None)],
-        ),
-    );
-    let response = server.block_path("/repos/a/foreign/releases/latest");
-    let (paused, pause) = tokio::sync::watch::channel(false);
-    let client = server.client().with_suggestion_pause(pause);
-    let suggestion = tokio::spawn(async move { client.suggest_github("Demo Tool").await });
-    server.wait_requests(3).await;
-    paused.send_replace(true);
-    response.add_permits(1);
-    server.assert_no_more_requests(4).await;
-
-    paused.send_replace(false);
-    server.wait_requests(4).await;
-    assert_eq!(
-        suggestion.await.unwrap().unwrap(),
-        Some(("b".into(), "demo".into()))
-    );
-}
-
-fn available(outcome: CheckOutcome) -> Available {
+pub(super) fn available(outcome: CheckOutcome) -> Available {
     match outcome {
         CheckOutcome::Available(update) => *update,
         other => panic!("expected an available update, got {other:?}"),
     }
 }
 
-fn release(tag: &str, assets: &[Value]) -> Value {
+pub(super) fn release(tag: &str, assets: &[Value]) -> Value {
     json!({ "tag_name": tag, "assets": assets })
 }

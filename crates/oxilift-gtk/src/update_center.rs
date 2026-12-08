@@ -15,8 +15,8 @@ use oxilift_core::config::{CheckInterval, Config, UpdatePolicy};
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{
-    Available, Client, FailureReason, HistoryEntry, InstalledIdentity, JobState, UpdateEvent,
-    Updater, UpdaterConfig,
+    Available, Client, FailureReason, GithubSuggestion, HistoryEntry, InstalledIdentity, JobState,
+    SuggestionIdentity, UpdateEvent, Updater, UpdaterConfig,
 };
 use tokio::sync::watch;
 
@@ -119,10 +119,9 @@ pub struct State {
     pub checking: bool,
     /// Check errors by app id.
     pub failures: BTreeMap<String, CheckFailure>,
-    /// Likely GitHub repos (owner, repo) by searched app name.
-    suggestions: HashMap<String, (String, String)>,
-    /// Names already looked up on GitHub this session, matched or not.
-    searched: HashSet<String>,
+    suggestions: HashMap<String, GithubSuggestion>,
+    /// App, filename, and source last looked up this session, matched or not.
+    searched: HashMap<String, SuggestionIdentity>,
     /// Apps that changed while a check ran.
     changed_during_check: HashSet<String>,
     /// File presence from the latest library snapshot applied during a check.
@@ -133,8 +132,10 @@ pub struct State {
 }
 
 impl State {
-    pub fn github_suggestion(&self, app: &AppRecord) -> Option<&(String, String)> {
-        self.suggestions.get(&app.name)
+    pub fn github_suggestion(&self, app: &AppRecord) -> Option<&GithubSuggestion> {
+        self.suggestions
+            .get(&app.id)
+            .filter(|suggestion| suggestion.applies_to(app))
     }
 
     fn allow_unverified(&mut self) {
@@ -873,11 +874,6 @@ fn downloads(config: &Config) -> bool {
     config.updates.policy != UpdatePolicy::Notify
 }
 
-/// Update source string for a GitHub suggestion.
-pub fn github_source(owner: &str, repo: &str) -> String {
-    format!("github|{owner}|{repo}|*.AppImage")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1101,25 +1097,6 @@ mod tests {
             assert!(state.pending.is_empty());
             assert!(state.actionable().next().is_none());
         }
-    }
-
-    #[test]
-    fn a_replacement_does_not_inherit_the_previous_apps_github_suggestion() {
-        let mut original = example_app();
-        original.name = original.id.clone();
-        let mut state = State::default();
-        state.reconcile(std::iter::once(&original));
-        let repo = ("owner".into(), "example".into());
-        state
-            .suggestions
-            .insert(original.name.clone(), repo.clone());
-        assert_eq!(state.github_suggestion(&original), Some(&repo));
-
-        let mut replacement = original;
-        replacement.name = "Player".into();
-        replacement.sha256 = "new".into();
-        state.reconcile(std::iter::once(&replacement));
-        assert_eq!(state.github_suggestion(&replacement), None);
     }
 
     fn example_app() -> AppRecord {
@@ -1496,12 +1473,6 @@ mod tests {
 
         assert_eq!(state.pending[&app.id].available, Some(example_update()));
         assert_eq!(state.checked, 1);
-    }
-
-    #[test]
-    fn suggested_source_parses() {
-        let s = github_source("upscayl", "upscayl");
-        assert!(updates::Source::parse(&s).is_ok());
     }
 
     #[test]

@@ -358,6 +358,14 @@ pub(crate) fn has_appimage_magic(mut input: impl Read) -> bool {
         && matches!(head[10], 1 | 2)
 }
 
+pub(crate) fn arch_from_header(bytes: &[u8]) -> Option<Arch> {
+    if !has_appimage_magic(bytes) {
+        return None;
+    }
+    let header = goblin::elf::Elf::parse_header(bytes).ok()?;
+    Some(Arch::from_elf_machine(header.e_machine))
+}
+
 /// Keeps `[A-Za-z0-9._-]`, maps everything else to `-`.
 pub fn sanitize_id(raw: &str) -> String {
     let id: String = raw

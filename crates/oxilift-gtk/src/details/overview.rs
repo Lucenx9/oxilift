@@ -245,6 +245,11 @@ pub(super) fn update_source(ctx: &Ctx) -> gtk::Widget {
 fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
     let text = |t: &str| -> gtk::Widget { wrapped(t, &[]).upcast() };
     match support {
+        Support::Supported(Source::GithubAsset {
+            owner,
+            repo,
+            template,
+        }) => github_rows(owner, repo, &oxilift_core::updates::Tag::Latest, template),
         Support::Supported(Source::GithubReleases {
             owner,
             repo,

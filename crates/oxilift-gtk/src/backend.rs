@@ -432,6 +432,11 @@ impl Backend {
             .await
     }
 
+    pub async fn use_github_source(&self, suggestion: updates::GithubSuggestion) -> Result<()> {
+        let library = self.library.clone();
+        blocking(move || anyhow::Ok(suggestion.accept(&mut lock(&library))?)).await?
+    }
+
     /// Makes the kept version with `sha256` current again.
     pub async fn rollback(&self, id: &str, sha256: String) -> Result<AppRecord> {
         let keep = self.config.borrow().storage.keep_versions;
@@ -559,9 +564,11 @@ pub fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
 
 pub fn source_kind(record: &AppRecord) -> SourceKind {
     match updates::classify(record) {
-        Support::Supported(Source::GithubReleases { .. } | Source::GithubDirect { .. }) => {
-            SourceKind::GitHub
-        }
+        Support::Supported(
+            Source::GithubReleases { .. }
+            | Source::GithubDirect { .. }
+            | Source::GithubAsset { .. },
+        ) => SourceKind::GitHub,
         Support::Supported(Source::Zsync { .. }) => SourceKind::Zsync,
         Support::Unavailable => SourceKind::InApp,
         Support::Unknown => SourceKind::Unknown,

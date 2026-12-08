@@ -49,7 +49,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - The first group shows updates the user can start, retry, or approve. Its bulk action counts the same apps. The first group gives way to check results when there are no jobs, including an explicit incomplete-check state.
 - Update activity shows queued, downloading, paused, verifying, staged, and failed jobs with their available controls. Row metadata groups version change, size, and source. Downloads show progress, speed, and ETA when known.
 - Check failures show the affected apps and cause. Missing files and unsupported sources offer **Change source…**. Temporary failures explain when to check again.
-- **Not checked automatically** can be collapsed. Apps that update themselves have a short explanation. Apps without a source offer **Use GitHub** for a detected match or **Set source…**.
+- **Not checked automatically** can be collapsed. Apps that update themselves have a short explanation. **Set source…** stays available for apps with a missing or unsupported source. A GitHub suggestion shows the repository and release file alongside **Use GitHub**.
 - In the compact layout, source actions sit below their descriptions so the text has the full row width.
 - History occupies the bottom of the same scroll area. It starts collapsed and opens inline to show recorded events, newest first. Current failures remain visible in Update activity or in the check results.
 - **Clear history…** appears inside expanded history when there are recorded events. A confirmation explains that it permanently deletes those events and preserves installed apps and active updates.

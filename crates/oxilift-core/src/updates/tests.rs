@@ -14,6 +14,7 @@ mod discovery;
 mod identity;
 mod server;
 mod staged;
+mod suggestions;
 
 use server::Server;
 

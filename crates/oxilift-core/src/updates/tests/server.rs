@@ -277,7 +277,7 @@ async fn write_reply(
         return stream.write_all(b"0\r\n\r\n").await;
     }
     let mut content_range = String::new();
-    if let Some(range) = range {
+    if let Some(range) = range.filter(|_| status == "200 OK") {
         content_range = reply.select_range(&range);
         status = "206 Partial Content";
     }

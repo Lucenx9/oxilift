@@ -6,7 +6,10 @@ mod engine;
 mod source;
 mod zsync;
 
-pub use client::{Available, CheckOutcome, Checksum, Client, InstalledIdentity};
+pub use client::{
+    Available, CheckOutcome, Checksum, Client, GithubSuggestion, InstalledIdentity,
+    SuggestionIdentity,
+};
 pub use download::DownloadProgress;
 pub use engine::history::HistoryEntry;
 pub use engine::{JobState, UpdateEvent, Updater, UpdaterConfig};

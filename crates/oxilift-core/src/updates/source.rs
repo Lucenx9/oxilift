@@ -47,6 +47,11 @@ pub enum Source {
         tag: Tag,
         pattern: String,
     },
+    GithubAsset {
+        owner: String,
+        repo: String,
+        template: String,
+    },
     Zsync {
         url: String,
     },
@@ -60,6 +65,15 @@ impl Source {
                 .ok()
                 .filter(secure_url)
                 .map(|_| Self::Zsync { url: (*url).into() }),
+            ["github-asset", owner, repo, template]
+                if valid_repo(owner, repo) && asset_template_is_valid(template) =>
+            {
+                Some(Self::GithubAsset {
+                    owner: (*owner).into(),
+                    repo: (*repo).into(),
+                    template: (*template).into(),
+                })
+            }
             github => Self::parse_github(github),
         };
         source.ok_or_else(|| UpdateError::InvalidSource(s.into()))
@@ -96,13 +110,37 @@ impl Source {
     }
 }
 
-fn valid_repo(owner: &str, repo: &str) -> bool {
+pub(super) fn valid_repo(owner: &str, repo: &str) -> bool {
     [owner, repo].into_iter().all(|part| {
         !matches!(part, "" | "." | "..")
             && part
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     })
+}
+
+pub(super) fn release_version(tag: &str) -> Option<&str> {
+    let version = tag.strip_prefix(['v', 'V']).unwrap_or(tag);
+    (version.contains('.')
+        && version
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())))
+    .then_some(version)
+}
+
+pub(super) fn asset_template_is_valid(template: &str) -> bool {
+    let literal = template.replacen("{version}", "", 1);
+    super::valid_image_filename(std::path::Path::new(template))
+        && !literal.contains(['{', '}', '*', '?', '|', '/', '\\'])
+        && !literal.chars().any(char::is_control)
+}
+
+pub(super) fn asset_filename(template: &str, tag: &str) -> Option<String> {
+    if template.contains("{version}") {
+        Some(template.replace("{version}", release_version(tag)?))
+    } else {
+        Some(template.to_owned())
+    }
 }
 
 pub(super) fn secure_url(url: &Url) -> bool {
@@ -148,6 +186,13 @@ impl fmt::Display for Source {
                 pattern,
             } => {
                 write!(f, "gh-releases-direct|{owner}|{repo}|{tag}|{pattern}")
+            }
+            Self::GithubAsset {
+                owner,
+                repo,
+                template,
+            } => {
+                write!(f, "github-asset|{owner}|{repo}|{template}")
             }
             Self::Zsync { url } => write!(f, "zsync|{url}"),
         }

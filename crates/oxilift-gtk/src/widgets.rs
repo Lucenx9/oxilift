@@ -333,8 +333,16 @@ pub fn now() -> u64 {
 /// language, anything else as its chain.
 pub fn error_text(e: &anyhow::Error) -> String {
     use oxilift_core::library::LibraryError;
+    use oxilift_core::updates::{FailureReason, UpdateError};
     if let Some(text) = e.downcast_ref().map(inspect_error_text) {
         return text;
+    }
+    match e.downcast_ref::<UpdateError>() {
+        Some(UpdateError::AppChanged(_) | UpdateError::SourceChanged(_)) => {
+            return update_failure_text(FailureReason::AppChanged);
+        }
+        Some(UpdateError::SelfUpdating) => return gettext("This app updates itself."),
+        _ => {}
     }
     match e.downcast_ref::<LibraryError>() {
         Some(LibraryError::Running(name)) => fill("Quit {} first, then try again.", &[name]),
@@ -396,6 +404,20 @@ mod tests {
         let e = anyhow::Error::from(InspectError::NotAppImage("file is too small".into()))
             .context("reading x.AppImage");
         assert_eq!(error_text(&e), "This file isn’t an AppImage.");
+    }
+
+    #[test]
+    fn stale_source_suggestion_errors_tell_the_user_to_check_again() {
+        use oxilift_core::updates::UpdateError;
+        for error in [
+            UpdateError::AppChanged("demo".into()),
+            UpdateError::SourceChanged("demo".into()),
+        ] {
+            assert_eq!(
+                error_text(&error.into()),
+                update_failure_text(oxilift_core::updates::FailureReason::AppChanged)
+            );
+        }
     }
 
     #[test]
