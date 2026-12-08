@@ -202,10 +202,11 @@ impl Client {
                 let release = self.release(&owner, &repo, &tag).await?;
                 self.github_update(
                     app,
-                    release,
+                    &release,
                     AssetPattern {
                         pattern: &pattern,
                         with_zsync,
+                        release_version: None,
                     },
                 )
                 .await?
@@ -305,13 +306,21 @@ impl Client {
     async fn github_update(
         &self,
         app: &AppRecord,
-        release: Release,
+        release: &Release,
         selection: AssetPattern<'_>,
     ) -> Result<Option<Available>, UpdateError> {
-        let version = strip_v(release.tag_name.trim());
+        let tag_version = strip_v(release.tag_name.trim());
+        let version = selection.release_version.unwrap_or(tag_version);
+        let matches_full_tag = || {
+            !tag_version.is_empty()
+                && app
+                    .version
+                    .as_deref()
+                    .is_some_and(|installed| same_version(installed, tag_version))
+        };
         let new_version = (!version.is_empty()).then(|| version.to_owned());
         let Some(asset) = selection.find(&release.assets, app.arch) else {
-            return if matching_versions(&app.version, &new_version) {
+            return if matches_full_tag() || matching_versions(&app.version, &new_version) {
                 Ok(None)
             } else {
                 Err(UpdateError::NoAsset(selection.pattern.into()))
@@ -332,6 +341,9 @@ impl Client {
                     None
                 })
                 .map(Checksum::Sha1);
+        }
+        if checksum.is_none() && matches_full_tag() {
+            return Ok(None);
         }
         let update = Available {
             app_id: app.id.clone(),
@@ -524,6 +536,7 @@ fn has_arch_alias(name: &str, alias: &str) -> bool {
 struct AssetPattern<'a> {
     pattern: &'a str,
     with_zsync: bool,
+    release_version: Option<&'a str>,
 }
 
 impl AssetPattern<'_> {

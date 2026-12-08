@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::{fill, gettext};
 use crate::widgets::update_failure_text;
 
+pub(crate) fn check_error_text(error: &UpdateError) -> String {
+    CheckMessage::from(error).text()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub(super) enum CheckMessage {

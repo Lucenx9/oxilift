@@ -3,7 +3,10 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
-use oxilift_core::{library::AppRecord, updates::Source};
+use oxilift_core::{
+    library::AppRecord,
+    updates::{GithubRepository, Source, UpdateError},
+};
 
 use crate::i18n::{fill, gettext};
 use crate::widgets::{hbox, text_scale, vbox, wrapped};
@@ -164,10 +167,16 @@ impl SourceEditor {
                     dialog.set_can_close(true);
                     if let Err(e) = result {
                         tracing::warn!("could not save update source: {e:#}");
-                        error.set_text(&fill(
-                            "Couldn’t set the source: {}",
-                            &[&e.root_cause().to_string()],
-                        ));
+                        let message = match e.downcast_ref::<UpdateError>() {
+                            Some(UpdateError::NoAsset(repo)) => {
+                                fill("Couldn’t find a unique matching AppImage in {}.", &[repo])
+                            }
+                            Some(error) => {
+                                crate::update_center::check_message::check_error_text(error)
+                            }
+                            _ => crate::widgets::error_text(&e),
+                        };
+                        error.set_text(&fill("Couldn’t set the source: {}", &[&message]));
                         error.set_visible(true);
                         entry.set_editable(true);
                         save.set_sensitive(true);
@@ -189,11 +198,13 @@ impl SourceEditor {
 /// What leaving the field empty does: use the embedded source, remove the
 /// custom one, or nothing (then it isn't mentioned).
 fn source_dialog_body(current: Option<&str>, embedded: Option<&str>) -> String {
-    match (embedded, current) {
-        (Some(_), _) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the AppImage."),
-        (None, Some(_)) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync. Leave it empty to remove this source."),
-        (None, None) => gettext("Paste an AppImage update string, for example gh-releases-zsync|owner|repo|latest|App-*x86_64.AppImage.zsync."),
-    }
+    let instructions = gettext("Paste a GitHub repository or release link to follow its latest stable AppImage. You can also enter an update string such as github|owner|repo|App-*.AppImage.");
+    let empty = match (embedded, current) {
+        (Some(_), _) => gettext("Leave it empty to use the source inside the AppImage."),
+        (None, Some(_)) => gettext("Leave it empty to remove this source."),
+        (None, None) => return instructions,
+    };
+    format!("{instructions}\n\n{empty}")
 }
 
 fn validate_source(entry: &gtk::Entry, error: &gtk::Label, save: &gtk::Button, empty_ok: bool) {
@@ -205,7 +216,9 @@ fn validate_source(entry: &gtk::Entry, error: &gtk::Label, save: &gtk::Button, e
         move |entry: &gtk::Entry| {
             let text = entry.text();
             let text = text.trim();
-            let valid = text.is_empty() || Source::parse(text).is_ok();
+            let valid = text.is_empty()
+                || Source::parse(text).is_ok()
+                || GithubRepository::from_url(text).is_some();
             save.set_sensitive(valid && (empty_ok || !text.is_empty()));
             error.set_visible(!valid);
             if valid {

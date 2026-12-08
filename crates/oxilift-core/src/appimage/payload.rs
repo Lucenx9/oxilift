@@ -35,12 +35,14 @@ pub(super) struct AppStream {
     pub name: Option<String>,
     pub summary: Option<String>,
     pub version: Option<String>,
+    pub source_urls: Vec<String>,
     matches_desktop: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Scope {
     Desktop,
+    UpdateSource,
     Full,
 }
 
@@ -68,8 +70,10 @@ impl<R: FileReader> Tree<R> {
             compression,
             ..Payload::default()
         };
-        if scope == Scope::Desktop {
-            return basic;
+        match scope {
+            Scope::Desktop => return basic,
+            Scope::UpdateSource if basic.desktop.is_none() => return basic,
+            _ => {}
         }
         let desktop = basic.desktop.as_ref();
         let desktop_name = basic.desktop_name.as_deref();
@@ -79,16 +83,22 @@ impl<R: FileReader> Tree<R> {
             .and_then(|path| self.appstream(path, desktop_name));
         // Keep the historical component ID used by installed library records.
         let original_component_id = first.as_ref().and_then(|stream| stream.id.clone());
-        let icon_name = desktop.and_then(|d| d.main("Icon").map(str::to_owned));
-        let exec = desktop.and_then(|d| d.main("Exec")).and_then(exec_program);
-        let icon = self.icon(icon_name.as_deref());
-        let glibc = self.glibc_requirement(exec.as_deref());
+        let (icon, glibc) = if scope == Scope::Full {
+            let icon_name = desktop.and_then(|d| d.main("Icon"));
+            let exec = desktop.and_then(|d| d.main("Exec")).and_then(exec_program);
+            (
+                self.icon(icon_name),
+                self.glibc_requirement(exec.as_deref()),
+            )
+        } else {
+            (None, None)
+        };
         let appstream = self.linked_appstream(desktop_name, metainfo.get_mut(1..), first);
 
         Payload {
             icon,
             glibc,
-            self_updating: self.has_suffix("resources/app-update.yml"),
+            self_updating: scope == Scope::Full && self.has_suffix("resources/app-update.yml"),
             appstream,
             original_component_id,
             ..basic
@@ -423,13 +433,39 @@ fn parse_appstream(xml: &str, desktop: Option<&str>) -> Option<AppStream> {
                 .is_some_and(|id| id == desktop || desktop.strip_suffix(".desktop") == Some(id))
         }
     });
+    let source_urls = if matches_desktop {
+        source_urls(root)
+    } else {
+        Vec::new()
+    };
     Some(AppStream {
         id,
         name: child_text("name"),
         summary: child_text("summary"),
         version,
+        source_urls,
         matches_desktop,
     })
+}
+
+fn source_urls(root: roxmltree::Node<'_, '_>) -> Vec<String> {
+    let kind = root.attribute("type");
+    if !root.has_tag_name("component") || !matches!(kind, None | Some("desktop-application")) {
+        return Vec::new();
+    }
+    root.children()
+        .filter(|node| node.has_tag_name("url"))
+        .filter(|node| {
+            matches!(
+                node.attribute("type"),
+                Some("vcs-browser" | "homepage" | "bugtracker")
+            )
+        })
+        .filter_map(|node| node.text().map(str::trim))
+        .filter(|url| !url.is_empty())
+        .take(8)
+        .map(str::to_owned)
+        .collect()
 }
 
 #[cfg(test)]
@@ -461,6 +497,7 @@ mod tests {
                 name: Some("Obsidian".into()),
                 summary: Some("Markdown knowledge base".into()),
                 version: Some("1.7.4".into()),
+                source_urls: Vec::new(),
                 matches_desktop: false,
             })
         );

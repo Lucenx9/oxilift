@@ -119,8 +119,62 @@ pub(super) fn valid_repo(owner: &str, repo: &str) -> bool {
     })
 }
 
+#[derive(Debug, Clone)]
+pub struct GithubRepository {
+    pub(super) owner: String,
+    pub(super) name: String,
+}
+
+impl GithubRepository {
+    /// Gets the repository from a GitHub link. Lookups always use the latest release.
+    pub fn from_url(input: &str) -> Option<Self> {
+        let url = Url::parse(input).ok()?;
+        if (url.scheme(), url.host_str(), url.port()) != ("https", Some("github.com"), None) {
+            return None;
+        }
+        if !secure_url(&url) {
+            return None;
+        }
+        let mut path = url.path().trim_matches('/').split('/');
+        let owner = path.next()?;
+        let name = path.next()?;
+        let name = match path.next() {
+            None => name.strip_suffix(".git").unwrap_or(name),
+            Some("releases" | "issues" | "tree") => name,
+            _ => return None,
+        };
+        if !valid_repo(owner, name) {
+            return None;
+        }
+        Some(Self {
+            owner: owner.to_owned(),
+            name: name.to_owned(),
+        })
+    }
+
+    pub(super) fn same_as(&self, other: &Self) -> bool {
+        self.owner.eq_ignore_ascii_case(&other.owner) && self.name.eq_ignore_ascii_case(&other.name)
+    }
+}
+
+impl fmt::Display for GithubRepository {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.owner, self.name)
+    }
+}
+
 pub(super) fn release_version(tag: &str) -> Option<&str> {
-    let version = tag.strip_prefix(['v', 'V']).unwrap_or(tag);
+    let tail = match tag.rsplit_once('-') {
+        Some((prefix, tail))
+            if prefix.split('-').all(|word| {
+                !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_alphabetic())
+            }) =>
+        {
+            tail
+        }
+        _ => tag,
+    };
+    let version = tail.strip_prefix(['v', 'V']).unwrap_or(tail);
     (version.contains('.')
         && version
             .split('.')

@@ -774,19 +774,14 @@ impl Ui {
 
     fn edit_source(self: &Rc<Self>, entry: Entry, check_updates: bool) {
         let Some(record) = entry.record else { return };
-        let (backend, id) = (self.backend.clone(), record.id.clone());
+        let (backend, installed) = (self.backend.clone(), record.clone());
         let ui = self.clone();
         crate::details::source_dialog(
             &self.window,
             &record,
             move |source| {
-                let (backend, id) = (backend.clone(), id.clone());
-                async move {
-                    backend
-                        .update_settings(&id, move |s| s.update_source = source)
-                        .await?;
-                    Ok(())
-                }
+                let (backend, app) = (backend.clone(), installed.clone());
+                async move { backend.set_update_source(app, source).await }
             },
             move || {
                 if !check_updates {

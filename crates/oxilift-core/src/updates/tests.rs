@@ -374,7 +374,11 @@ impl Harness {
     }
 
     fn install_bytes(&self, id: &str, version: &str, bytes: &[u8]) {
-        let input = self.paths.home.join(format!("{id}-{version}.AppImage"));
+        self.install_named(&format!("{id}-{version}.AppImage"), bytes);
+    }
+
+    fn install_named(&self, filename: &str, bytes: &[u8]) {
+        let input = self.paths.home.join(filename);
         std::fs::write(&input, bytes).unwrap();
         let info = appimage::inspect(&input).unwrap();
         let settings = AppSettings {

@@ -441,32 +441,24 @@ msgstr "Cancelar"
 msgid "Couldn’t set the source: {}"
 msgstr "No se ha podido configurar la fuente: {}"
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:159
-msgid ""
-"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
-"latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the "
-"AppImage."
-msgstr ""
-"Pega una cadena de actualización de AppImage, por ejemplo gh-releases-zsync|"
-"owner|repo|latest|App-*x86_64.AppImage.zsync. Deja el campo vacío para usar "
-"la que incluye la AppImage."
+#: crates/oxilift-gtk/src/details/source_dialog.rs:172
+msgid "Couldn’t find a unique matching AppImage in {}."
+msgstr "No se encontró una única AppImage que coincida en {}."
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:160
+#: crates/oxilift-gtk/src/details/source_dialog.rs:198
 msgid ""
-"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
-"latest|App-*x86_64.AppImage.zsync. Leave it empty to remove this source."
-msgstr ""
-"Pega una cadena de actualización de AppImage, por ejemplo gh-releases-zsync|"
-"owner|repo|latest|App-*x86_64.AppImage.zsync. Deja el campo vacío para "
-"eliminar esta fuente."
+"Paste a GitHub repository or release link to follow its latest stable "
+"AppImage. You can also enter an update string such as github|owner|repo|App-"
+"*.AppImage."
+msgstr "Pega un enlace a un repositorio o una versión de GitHub para seguir su AppImage estable más reciente. También puedes introducir una cadena de actualización como github|owner|repo|App-*.AppImage."
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:161
-msgid ""
-"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
-"latest|App-*x86_64.AppImage.zsync."
-msgstr ""
-"Pega una cadena de actualización de AppImage, por ejemplo gh-releases-zsync|"
-"owner|repo|latest|App-*x86_64.AppImage.zsync."
+#: crates/oxilift-gtk/src/details/source_dialog.rs:200
+msgid "Leave it empty to use the source inside the AppImage."
+msgstr "Déjalo vacío para usar la fuente incluida en la AppImage."
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:201
+msgid "Leave it empty to remove this source."
+msgstr "Déjalo vacío para eliminar esta fuente."
 
 #: crates/oxilift-gtk/src/details/source_dialog.rs:181
 msgid ""

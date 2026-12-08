@@ -4,8 +4,10 @@ use super::{
 };
 use crate::appimage::{self, Arch};
 use crate::library::{AppRecord, Library, LibraryError};
+use crate::updates::GithubRepository;
 use reqwest::{header, StatusCode};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::Metadata;
 use std::os::unix::fs::MetadataExt;
@@ -115,6 +117,21 @@ struct Candidate {
     unmarked_url: Option<String>,
 }
 
+enum Selection {
+    NoMatch,
+    Uncertain,
+    Found(Box<GithubSuggestion>),
+}
+
+impl Selection {
+    fn suggestion(self) -> Option<GithubSuggestion> {
+        match self {
+            Self::Found(suggestion) => Some(*suggestion),
+            _ => None,
+        }
+    }
+}
+
 impl Client {
     /// Defers new GitHub suggestion requests while `paused` is true.
     pub fn with_suggestion_pause(mut self, paused: tokio::sync::watch::Receiver<bool>) -> Self {
@@ -130,17 +147,64 @@ impl Client {
         if app.name.trim().is_empty() || classify(app) != Support::Unknown {
             return Ok(None);
         }
-        let mut candidates = self.github_candidates(app).await?;
-        while !candidates.is_empty() {
-            let mut leaders = strongest(&mut candidates);
-            if !self.filter_unmarked(&mut leaders, app.arch).await? {
-                return Ok(None);
-            }
-            if !leaders.is_empty() {
-                return Ok((leaders.len() == 1).then(|| leaders.remove(0).suggestion));
+        let (path, sha256) = (app.path.clone(), app.sha256.clone());
+        let urls =
+            tokio::task::spawn_blocking(move || appimage::update_source_urls(&path, &sha256))
+                .await
+                .unwrap_or_default();
+        if let Some(repo) = repository_hint(&urls) {
+            let mut candidates = self
+                .repository_candidates(app, &repo.owner, &repo.name)
+                .await?;
+            candidates.retain(|candidate| candidate.evidence >= Evidence::InstalledFilename);
+            match self.select_suggestion(app.arch, candidates).await {
+                Ok(Selection::NoMatch) => {}
+                Err(UpdateError::Http(error))
+                    if matches!(
+                        error.status(),
+                        Some(StatusCode::NOT_FOUND | StatusCode::GONE)
+                    ) => {}
+                result => return Ok(result?.suggestion()),
             }
         }
-        Ok(None)
+        self.search_suggestion(app).await
+    }
+
+    /// Resolve a repository explicitly selected in the source editor.
+    pub async fn suggest_github_repository(
+        &self,
+        app: &AppRecord,
+        repo: &GithubRepository,
+    ) -> Result<GithubSuggestion, UpdateError> {
+        if app.self_updating {
+            return Err(UpdateError::SelfUpdating);
+        }
+        let candidates = self
+            .repository_candidates(app, &repo.owner, &repo.name)
+            .await?;
+        self.select_suggestion(app.arch, candidates)
+            .await?
+            .suggestion()
+            .ok_or_else(|| UpdateError::NoAsset(repo.to_string()))
+    }
+
+    async fn select_suggestion(
+        &self,
+        arch: Arch,
+        mut candidates: Vec<Candidate>,
+    ) -> Result<Selection, UpdateError> {
+        while !candidates.is_empty() {
+            let mut leaders = strongest(&mut candidates);
+            if !self.filter_unmarked(&mut leaders, arch).await? {
+                return Ok(Selection::Uncertain);
+            }
+            match leaders.len() {
+                0 => continue,
+                1 => return Ok(Selection::Found(Box::new(leaders.remove(0).suggestion))),
+                _ => return Ok(Selection::Uncertain),
+            }
+        }
+        Ok(Selection::NoMatch)
     }
 
     async fn filter_unmarked(
@@ -182,8 +246,9 @@ impl Client {
         let selection = AssetPattern {
             pattern: &filename,
             with_zsync: false,
+            release_version: source::release_version(&release.tag_name),
         };
-        let Some(mut update) = self.github_update(app, release, selection).await? else {
+        let Some(mut update) = self.github_update(app, &release, selection).await? else {
             return Ok(None);
         };
         if asset_arch(&filename).is_none() {
@@ -204,37 +269,69 @@ impl Client {
         Ok(Some(update))
     }
 
-    async fn github_candidates(&self, app: &AppRecord) -> Result<Vec<Candidate>, UpdateError> {
+    async fn search_suggestion(
+        &self,
+        app: &AppRecord,
+    ) -> Result<Option<GithubSuggestion>, UpdateError> {
+        let mut seen = HashSet::new();
+        let searches = [
+            (Some(app.name.as_str()), 10, Evidence::Name),
+            (shorter_search_name(app), 5, Evidence::InstalledFilename),
+        ];
+        for (name, limit, minimum) in searches {
+            let Some(name) = name else { break };
+            let matches = self.search_repositories(name).await?;
+            let mut candidates = Vec::new();
+            let repos = matches.items.iter().filter_map(|repo| {
+                let (owner, name) = repo.full_name.split_once('/')?;
+                (source::valid_repo(owner, name)
+                    && seen.insert(repo.full_name.to_ascii_lowercase()))
+                .then_some((owner, name))
+            });
+            for (owner, name) in repos.take(limit) {
+                candidates.extend(self.repository_candidates(app, owner, name).await?);
+            }
+            candidates.retain(|candidate| candidate.evidence >= minimum);
+            match self.select_suggestion(app.arch, candidates).await? {
+                Selection::NoMatch => continue,
+                result => return Ok(result.suggestion()),
+            }
+        }
+        Ok(None)
+    }
+
+    async fn search_repositories(&self, name: &str) -> Result<SearchResult, UpdateError> {
         let mut url = self.api_url(&["search", "repositories"])?;
         url.query_pairs_mut()
-            .append_pair("q", &format!("{} in:name", app.name))
+            .append_pair("q", &format!("{name} in:name"))
             .append_pair("per_page", "10");
         self.wait_for_suggestion_resume().await?;
-        let matches: SearchResult = self.github_json(url).await?;
-        let mut candidates = Vec::new();
-        for repo in matches.items.into_iter().take(10) {
-            let Some((owner, name)) = repo
-                .full_name
-                .split_once('/')
-                .filter(|(owner, name)| source::valid_repo(owner, name))
-            else {
-                continue;
-            };
-            self.wait_for_suggestion_resume().await?;
-            let release = match self.release(owner, name, &Tag::Latest).await {
-                Err(UpdateError::Http(error)) if error.status() == Some(StatusCode::NOT_FOUND) => {
-                    continue;
-                }
-                result => result?,
-            };
-            candidates.extend(
-                release
-                    .assets
-                    .iter()
-                    .filter_map(|asset| candidate(app, (owner, name), &release, asset)),
-            );
-        }
-        Ok(candidates)
+        self.github_json(url).await
+    }
+
+    async fn repository_candidates(
+        &self,
+        app: &AppRecord,
+        owner: &str,
+        name: &str,
+    ) -> Result<Vec<Candidate>, UpdateError> {
+        self.wait_for_suggestion_resume().await?;
+        let release = match self.release(owner, name, &Tag::Latest).await {
+            Err(UpdateError::Http(error))
+                if matches!(
+                    error.status(),
+                    Some(StatusCode::NOT_FOUND | StatusCode::GONE)
+                ) =>
+            {
+                return Ok(Vec::new());
+            }
+            result => result?,
+        };
+        Ok(release
+            .assets
+            .iter()
+            .filter_map(|asset| candidate(app, (owner, name), &release, asset))
+            .collect())
     }
 
     async fn wait_for_suggestion_resume(&self) -> Result<(), UpdateError> {
@@ -275,6 +372,29 @@ impl Client {
         }
         Ok(appimage::arch_from_header(&bytes))
     }
+}
+
+fn repository_hint(urls: &[String]) -> Option<GithubRepository> {
+    let mut repos = urls
+        .iter()
+        .filter_map(|url| GithubRepository::from_url(url));
+    let first = repos.next()?;
+    repos.all(|next| first.same_as(&next)).then_some(first)
+}
+
+fn shorter_search_name(app: &AppRecord) -> Option<&str> {
+    let (word, _) = app.name.trim().split_once(char::is_whitespace)?;
+    if word.len() < 3 || !word.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let filename = app.path.file_name()?.to_str()?;
+    let (stem, _) = appimage::name_and_version_from_filename(filename);
+    let (prefix, rest) = stem.split_at_checked(word.len())?;
+    (prefix.eq_ignore_ascii_case(word)
+        && (rest.is_empty()
+            || rest.starts_with([' ', '-', '_'])
+            || rest.starts_with(|c: char| c.is_ascii_uppercase())))
+    .then_some(word)
 }
 
 fn strongest(candidates: &mut Vec<Candidate>) -> Vec<Candidate> {
@@ -336,8 +456,13 @@ fn evidence(app: &AppRecord, asset: &Asset, template: &str, repo: &str) -> Optio
         return Some(Evidence::Digest);
     }
     let product = product_key(&app.name);
-    let unversioned = template.replace("{version}", "");
-    let asset_key = filename_key(&unversioned)?;
+    let asset_key = match template.split_once("{version}") {
+        Some((prefix, suffix)) => {
+            let prefix = prefix.trim_end_matches(['v', 'V']);
+            filename_key(&format!("{prefix}{suffix}"))?
+        }
+        None => filename_key(template)?,
+    };
     if asset_key.split('-').all(platform_word) && product_key(repo) != product {
         return None;
     }

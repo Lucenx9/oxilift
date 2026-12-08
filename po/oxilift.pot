@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-08 20:23+0100\n"
+"POT-Creation-Date: 2026-12-08 21:35+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -159,7 +159,7 @@ msgstr ""
 #: crates/oxilift-gtk/src/details/versions.rs:91
 #: crates/oxilift-gtk/src/library_page/rows.rs:79
 #: crates/oxilift-gtk/src/library_page/views.rs:867
-#: crates/oxilift-gtk/src/update_center/check_message.rs:83
+#: crates/oxilift-gtk/src/update_center/check_message.rs:87
 msgid "File missing"
 msgstr ""
 
@@ -245,7 +245,7 @@ msgid "Revert"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/launch_tab.rs:66
-#: crates/oxilift-gtk/src/details/source_dialog.rs:53
+#: crates/oxilift-gtk/src/details/source_dialog.rs:56
 msgid "Save"
 msgstr ""
 
@@ -329,7 +329,7 @@ msgid "Launch arguments & environment"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/overview.rs:208
-#: crates/oxilift-gtk/src/details/source_dialog.rs:36
+#: crates/oxilift-gtk/src/details/source_dialog.rs:39
 msgid "Update source"
 msgstr ""
 
@@ -424,11 +424,11 @@ msgstr ""
 msgid "Couldn’t save the change"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:46
+#: crates/oxilift-gtk/src/details/source_dialog.rs:49
 msgid "Update string"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:52
+#: crates/oxilift-gtk/src/details/source_dialog.rs:55
 #: crates/oxilift-gtk/src/import_page/mod.rs:372
 #: crates/oxilift-gtk/src/import_page/review.rs:95
 #: crates/oxilift-gtk/src/import_page/review.rs:490
@@ -440,31 +440,31 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:168
+#: crates/oxilift-gtk/src/details/source_dialog.rs:172
+msgid "Couldn’t find a unique matching AppImage in {}."
+msgstr ""
+
+#: crates/oxilift-gtk/src/details/source_dialog.rs:179
 #: crates/oxilift-gtk/src/window.rs:764
 msgid "Couldn’t set the source: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:193
+#: crates/oxilift-gtk/src/details/source_dialog.rs:201
 msgid ""
-"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
-"latest|App-*x86_64.AppImage.zsync. Leave it empty to use the one inside the "
-"AppImage."
+"Paste a GitHub repository or release link to follow its latest stable "
+"AppImage. You can also enter an update string such as github|owner|repo|App-"
+"*.AppImage."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:194
-msgid ""
-"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
-"latest|App-*x86_64.AppImage.zsync. Leave it empty to remove this source."
+#: crates/oxilift-gtk/src/details/source_dialog.rs:203
+msgid "Leave it empty to use the source inside the AppImage."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:195
-msgid ""
-"Paste an AppImage update string, for example gh-releases-zsync|owner|repo|"
-"latest|App-*x86_64.AppImage.zsync."
+#: crates/oxilift-gtk/src/details/source_dialog.rs:204
+msgid "Leave it empty to remove this source."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/source_dialog.rs:215
+#: crates/oxilift-gtk/src/details/source_dialog.rs:228
 msgid ""
 "Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or "
 "zsync|https://…"
@@ -1208,7 +1208,7 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/self_update.rs:267
 #: crates/oxilift-gtk/src/updates_page/mod.rs:558
-#: crates/oxilift-gtk/src/window.rs:897
+#: crates/oxilift-gtk/src/window.rs:892
 msgid "Checking for updates…"
 msgstr ""
 
@@ -1755,45 +1755,45 @@ msgstr ""
 msgid "new version"
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:81
+#: crates/oxilift-gtk/src/update_center/check_message.rs:85
 #: crates/oxilift-gtk/src/widgets.rs:344
 msgid "This app updates itself."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:82
+#: crates/oxilift-gtk/src/update_center/check_message.rs:86
 msgid "No supported update source."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:85
+#: crates/oxilift-gtk/src/update_center/check_message.rs:89
 msgid "The latest release has no file matching {}."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:89
+#: crates/oxilift-gtk/src/update_center/check_message.rs:93
 msgid "{} didn’t answer in time. Try checking again."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:92
+#: crates/oxilift-gtk/src/update_center/check_message.rs:96
 msgid "Cancelled."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:108
+#: crates/oxilift-gtk/src/update_center/check_message.rs:112
 msgid "GitHub’s hourly request limit was reached. Try again later."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:111
+#: crates/oxilift-gtk/src/update_center/check_message.rs:115
 msgid ""
 "{} doesn’t have the update file. The app’s update source may be out of date."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:114
+#: crates/oxilift-gtk/src/update_center/check_message.rs:118
 msgid "{} had a server error. Try again later."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:115
+#: crates/oxilift-gtk/src/update_center/check_message.rs:119
 msgid "{} answered {}."
 msgstr ""
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:116
+#: crates/oxilift-gtk/src/update_center/check_message.rs:120
 msgid "Couldn’t reach {}. Try checking again."
 msgstr ""
 
@@ -1861,7 +1861,7 @@ msgid "Couldn’t clear update history ({})"
 msgstr ""
 
 #: crates/oxilift-gtk/src/updates_page/mod.rs:254
-#: crates/oxilift-gtk/src/window.rs:900
+#: crates/oxilift-gtk/src/window.rs:895
 msgid "Not checked yet"
 msgstr ""
 
@@ -1888,7 +1888,7 @@ msgid "No updates found"
 msgstr ""
 
 #: crates/oxilift-gtk/src/updates_page/mod.rs:597
-#: crates/oxilift-gtk/src/window.rs:851
+#: crates/oxilift-gtk/src/window.rs:846
 msgid "{n} update available"
 msgid_plural "{n} updates available"
 msgstr[0] ""
@@ -2195,31 +2195,31 @@ msgstr ""
 msgid "Choose an AppImage"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:815
+#: crates/oxilift-gtk/src/window.rs:810
 msgid "Couldn’t open the update log: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:835
+#: crates/oxilift-gtk/src/window.rs:830
 msgid "{} updated"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:862
+#: crates/oxilift-gtk/src/window.rs:857
 msgid "Couldn’t update {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:1062
+#: crates/oxilift-gtk/src/window.rs:1057
 msgid "Drop to review"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:1063
+#: crates/oxilift-gtk/src/window.rs:1058
 msgid "Drop to install"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:1064
+#: crates/oxilift-gtk/src/window.rs:1059
 msgid "Drop to run once"
 msgstr ""
 
-#: crates/oxilift-gtk/src/window.rs:1130
+#: crates/oxilift-gtk/src/window.rs:1125
 msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] ""

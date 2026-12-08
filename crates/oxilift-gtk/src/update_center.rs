@@ -24,7 +24,7 @@ use crate::backend::{blocking, lock, runtime, Entry, SourceKind};
 
 mod cache;
 mod check;
-mod check_message;
+pub(crate) mod check_message;
 
 use cache::LastCheck;
 use check::{check_all, installed_apps, is_due, CheckFailure, Found};
