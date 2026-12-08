@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use oxilift_core::updates::{self, Support};
+use oxilift_core::updates::{self, GithubSuggestion, Support};
 
 use crate::backend::Entry;
 use crate::i18n::{fill, gettext, plural};
@@ -19,10 +19,7 @@ mod rows;
 #[derive(Debug, Clone)]
 pub enum UpdatesAction {
     /// Use a found GitHub repo as an app's update source.
-    UseSource {
-        id: String,
-        source: Option<String>,
-    },
+    UseSource(Box<GithubSuggestion>),
     EditSource(Box<Entry>),
     ViewLog,
     Toast(String),
@@ -349,7 +346,10 @@ impl UpdatesPage {
         self.render_manual(&mut buttons);
         if let Some(key) = focused {
             // A refreshed suggestion can replace the old action for this app.
-            let restored = buttons.get(&key).is_some_and(|button| button.grab_focus());
+            let restored = buttons
+                .get(&key)
+                .or_else(|| buttons.get(&(key.0, SourceAction::Edit)))
+                .is_some_and(|button| button.grab_focus());
             if !restored {
                 self.check.button.grab_focus();
             }
@@ -402,9 +402,11 @@ impl UpdatesPage {
                 Support::Supported(_) => continue,
                 Support::Unavailable => rows::in_app(entry),
                 Support::Unknown => {
-                    let (row, action, button) =
+                    let (row, actions) =
                         rows::unknown(entry, state.github_suggestion(record), self);
-                    buttons.insert((record.id.clone(), action), button);
+                    for (action, button) in actions {
+                        buttons.insert((record.id.clone(), action), button);
+                    }
                     row
                 }
             };

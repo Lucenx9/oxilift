@@ -42,14 +42,14 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview keeps desktop integration switches and the update source visible. A summary links to Versions when a previous file is available to restore and to Launch options when custom arguments or environment variables are set.
 - Versions shows available, current, and kept versions with **Roll back**. Files & data holds the path, SHA-256, app ID, data folders, installed files, and **Remove…**. The app’s **More actions** menu also offers **Remove…**.
-- The update source editor keeps its input and action buttons visible as instructions and validation messages scroll.
+- The update source editor keeps its input and action buttons visible as instructions and validation messages scroll. It accepts an update string or a GitHub repository or release link. A link follows a unique matching AppImage on the repository's latest stable release.
 
 ### 3. Updates
 - **Check now** sits in the header. Check status and time appear above the results at every window width.
 - The first group shows updates the user can start, retry, or approve. Its bulk action counts the same apps. The first group gives way to check results when there are no jobs, including an explicit incomplete-check state.
 - Update activity shows queued, downloading, paused, verifying, staged, and failed jobs with their available controls. Row metadata groups version change, size, and source. Downloads show progress, speed, and ETA when known.
 - Check failures show the affected apps and cause. Missing files and unsupported sources offer **Change source…**. Temporary failures explain when to check again.
-- **Not checked automatically** can be collapsed. Apps that update themselves have a short explanation. Apps without a source offer **Use GitHub** for a detected match or **Set source…**.
+- **Not checked automatically** can be collapsed. Apps that update themselves have a short explanation. **Set source…** stays available for apps with a missing or unsupported source. A GitHub suggestion shows the repository and release file alongside **Use GitHub**. Discovery first considers GitHub links in metainfo matched to the desktop entry, then searches repository names using the display name and, when supported by the installed filename, a shorter name.
 - In the compact layout, source actions sit below their descriptions so the text has the full row width.
 - History occupies the bottom of the same scroll area. It starts collapsed and opens inline to show recorded events, newest first. Current failures remain visible in Update activity or in the check results.
 - **Clear history…** appears inside expanded history when there are recorded events. A confirmation explains that it permanently deletes those events and preserves installed apps and active updates.

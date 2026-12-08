@@ -37,9 +37,17 @@ pub(super) struct Reply {
     corrupt_range: bool,
     redirect: Option<String>,
     chunked: bool,
+    status: Option<&'static str>,
 }
 
 impl Reply {
+    pub(super) fn gone() -> Self {
+        Self {
+            status: Some("410 Gone"),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn redirect(target: String) -> Self {
         Self {
             redirect: Some(target),
@@ -220,7 +228,7 @@ impl ServerState {
         self.arrived.notify_waiters();
 
         let (status, reply) = reply.map_or(("404 Not Found", Reply::default()), |reply| {
-            ("200 OK", reply)
+            (reply.status.unwrap_or("200 OK"), reply)
         });
         write_reply(stream.get_mut(), status, reply, range).await
     }
@@ -277,7 +285,7 @@ async fn write_reply(
         return stream.write_all(b"0\r\n\r\n").await;
     }
     let mut content_range = String::new();
-    if let Some(range) = range {
+    if let Some(range) = range.filter(|_| status == "200 OK") {
         content_range = reply.select_range(&range);
         status = "206 Partial Content";
     }

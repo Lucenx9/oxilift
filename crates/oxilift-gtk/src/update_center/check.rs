@@ -1,12 +1,15 @@
 //! Runs update discovery off the GTK thread and returns one check's results.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use oxilift_core::config::CheckInterval;
 use oxilift_core::library::{AppRecord, Library};
-use oxilift_core::updates::{self, Available, CheckOutcome, Client, InstalledIdentity, Support};
+use oxilift_core::updates::{
+    self, Available, CheckOutcome, Client, GithubSuggestion, InstalledIdentity, SuggestionIdentity,
+    Support, UpdateError,
+};
 use serde::{Deserialize, Serialize};
 
 use super::check_message::{CheckMessage, Reason};
@@ -147,26 +150,41 @@ fn start_checks(client: &Client, apps: Vec<AppRecord>) -> Checks {
 pub(super) async fn suggest(
     client: Client,
     library: Arc<Mutex<Library>>,
-    mut searched: HashSet<String>,
-) -> (HashMap<String, (String, String)>, Vec<String>) {
-    let names: Vec<_> = lock(&library)
+    searched: HashMap<String, SuggestionIdentity>,
+) -> (
+    HashMap<String, GithubSuggestion>,
+    HashMap<String, SuggestionIdentity>,
+) {
+    let apps: Vec<_> = lock(&library)
         .apps()
         .iter()
         .filter(|app| matches!(updates::classify(app), Support::Unknown))
-        .map(|app| app.name.clone())
-        .filter(|name| searched.insert(name.clone()))
+        .filter(|app| {
+            searched
+                .get(&app.id)
+                .is_none_or(|identity| identity.validate(app).is_err())
+        })
+        .cloned()
         .collect();
     let mut suggestions = HashMap::new();
-    let mut answered = Vec::new();
-    for name in names {
-        match client.suggest_github(&name).await {
+    let mut answered = HashMap::new();
+    for app in apps {
+        match client.suggest_github(&app).await {
             Ok(found) => {
-                if let Some(repo) = found {
-                    suggestions.insert(name.clone(), repo);
+                if let Some(suggestion) = found {
+                    suggestions.insert(app.id.clone(), suggestion);
                 }
-                answered.push(name);
+                let identity = SuggestionIdentity::from_record(&app);
+                answered.insert(app.id, identity);
             }
-            Err(e) => tracing::debug!(app = %name, "GitHub lookup failed: {e}"),
+            Err(error) => {
+                tracing::debug!(app = %app.name, %error, "GitHub lookup failed");
+                if matches!(&error, UpdateError::Http(error)
+                    if matches!(error.status().map(|status| status.as_u16()), Some(403 | 429)))
+                {
+                    break;
+                }
+            }
         }
     }
     (suggestions, answered)

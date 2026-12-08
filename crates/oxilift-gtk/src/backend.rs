@@ -432,6 +432,39 @@ impl Backend {
             .await
     }
 
+    pub async fn use_github_source(&self, suggestion: updates::GithubSuggestion) -> Result<()> {
+        let library = self.library.clone();
+        blocking(move || anyhow::Ok(suggestion.accept(&mut lock(&library))?)).await?
+    }
+
+    pub async fn set_update_source(&self, id: &str, input: Option<String>) -> Result<()> {
+        let Some(repo) = input
+            .as_deref()
+            .and_then(updates::GithubRepository::from_url)
+        else {
+            self.update_settings(id, move |settings| settings.update_source = input)
+                .await?;
+            return Ok(());
+        };
+        let library = self.library.clone();
+        let id = id.to_owned();
+        let app = blocking(move || {
+            lock(&library)
+                .get(&id)
+                .cloned()
+                .ok_or(LibraryError::NotFound(id))
+        })
+        .await??;
+        let token = self.config.borrow().updates.github_token.clone();
+        let suggestion = runtime()
+            .spawn(async move {
+                let client = updates::Client::new(token)?;
+                client.suggest_github_repository(&app, &repo).await
+            })
+            .await??;
+        self.use_github_source(suggestion).await
+    }
+
     /// Makes the kept version with `sha256` current again.
     pub async fn rollback(&self, id: &str, sha256: String) -> Result<AppRecord> {
         let keep = self.config.borrow().storage.keep_versions;
@@ -559,9 +592,11 @@ pub fn lock(library: &Mutex<Library>) -> MutexGuard<'_, Library> {
 
 pub fn source_kind(record: &AppRecord) -> SourceKind {
     match updates::classify(record) {
-        Support::Supported(Source::GithubReleases { .. } | Source::GithubDirect { .. }) => {
-            SourceKind::GitHub
-        }
+        Support::Supported(
+            Source::GithubReleases { .. }
+            | Source::GithubDirect { .. }
+            | Source::GithubAsset { .. },
+        ) => SourceKind::GitHub,
         Support::Supported(Source::Zsync { .. }) => SourceKind::Zsync,
         Support::Unavailable => SourceKind::InApp,
         Support::Unknown => SourceKind::Unknown,

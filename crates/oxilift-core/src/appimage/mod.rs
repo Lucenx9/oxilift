@@ -212,6 +212,29 @@ pub(crate) fn requires_terminal(file: File) -> bool {
     })
 }
 
+/// Reads source links from metainfo tied to the installed desktop entry.
+pub(crate) fn update_source_urls(path: &Path, installed_sha256: &str) -> Vec<String> {
+    let read = || -> Result<_, InspectError> {
+        let Some(file) = crate::fsutil::open_regular_follow(path)? else {
+            return Ok(Vec::new());
+        };
+        let runtime = runtime::read(&file, file.metadata()?.len())?;
+        let payload = read_payload(
+            file.try_clone()?,
+            &runtime.filesystem,
+            payload::Scope::UpdateSource,
+        )?;
+        let urls = payload
+            .appstream
+            .map_or_else(Vec::new, |stream| stream.source_urls);
+        if !urls.is_empty() && sha256_at(&file)? != installed_sha256 {
+            return Ok(Vec::new());
+        }
+        Ok(urls)
+    };
+    read().unwrap_or_default()
+}
+
 fn read_payload(
     file: File,
     fs: &runtime::Filesystem,
@@ -356,6 +379,14 @@ pub(crate) fn has_appimage_magic(mut input: impl Read) -> bool {
         && head.starts_with(b"\x7fELF")
         && &head[8..10] == b"AI"
         && matches!(head[10], 1 | 2)
+}
+
+pub(crate) fn arch_from_header(bytes: &[u8]) -> Option<Arch> {
+    if !has_appimage_magic(bytes) {
+        return None;
+    }
+    let header = goblin::elf::Elf::parse_header(bytes).ok()?;
+    Some(Arch::from_elf_machine(header.e_machine))
 }
 
 /// Keeps `[A-Za-z0-9._-]`, maps everything else to `-`.

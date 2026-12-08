@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::{fill, gettext};
 use crate::widgets::update_failure_text;
 
+pub(crate) fn check_error_text(error: &UpdateError) -> String {
+    CheckMessage::from(error).text()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub(super) enum CheckMessage {
@@ -37,6 +41,8 @@ impl From<&UpdateError> for CheckMessage {
             E::NoChecksum => Reason::Failure(FailureReason::NoChecksum),
             E::ChecksumMismatch { .. } => Reason::Failure(FailureReason::ChecksumMismatch),
             E::SizeMismatch { .. } => Reason::Failure(FailureReason::SizeMismatch),
+            E::WrongArchitecture { .. } => Reason::Failure(FailureReason::WrongArchitecture),
+            E::InvalidRange(_) => Reason::Failure(FailureReason::InvalidDownload),
             E::HttpTimeout(error) => {
                 host(error).map_or(Reason::Failure(FailureReason::Timeout), Reason::Timeout)
             }
@@ -61,6 +67,9 @@ impl CheckMessage {
             Self::Reason(
                 Reason::UnknownSource
                     | Reason::NoAsset(_)
+                    | Reason::Failure(
+                        FailureReason::WrongArchitecture | FailureReason::InvalidDownload
+                    )
                     | Reason::Http {
                         status: Some(404 | 410),
                         ..
@@ -148,5 +157,23 @@ mod tests {
             assert!(!http(status).can_change_source());
         }
         assert!(!CheckMessage::Text("Older cached message".into()).can_change_source());
+    }
+
+    #[test]
+    fn unreadable_or_incompatible_release_assets_offer_a_source_change() {
+        use oxilift_core::appimage::Arch;
+        let incompatible = UpdateError::WrongArchitecture {
+            expected: Arch::X86_64,
+            actual: Arch::Aarch64,
+        };
+        let unreadable = UpdateError::InvalidRange("could not read AppImage architecture");
+        for (error, expected) in [
+            (incompatible, FailureReason::WrongArchitecture),
+            (unreadable, FailureReason::InvalidDownload),
+        ] {
+            let message = CheckMessage::from(&error);
+            assert!(message.can_change_source());
+            assert_eq!(message.text(), update_failure_text(expected));
+        }
     }
 }

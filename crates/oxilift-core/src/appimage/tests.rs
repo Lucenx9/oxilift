@@ -342,9 +342,19 @@ fn skips_broken_root_desktop_symlink_for_valid_desktop_entry() {
     assert!(requires_terminal(File::open(&path).unwrap()));
 
     // When no root .desktop can be read, retain its basename for stable IDs.
-    let only_broken = Fixture::default().symlink("org.example.Broken.desktop", "missing.desktop");
-    let info = inspect(&write(&dir, "Other.AppImage", &only_broken)).unwrap();
+    let only_broken = Fixture::default()
+        .symlink("org.example.Broken.desktop", "missing.desktop")
+        .file(
+            "usr/share/metainfo/org.example.Broken.metainfo.xml",
+            br#"<component type="desktop-application">
+                <id>org.example.Broken</id>
+                <url type="vcs-browser">https://github.com/someone/broken</url>
+            </component>"#,
+        );
+    let path = write(&dir, "Other.AppImage", &only_broken);
+    let info = inspect(&path).unwrap();
     assert_eq!(info.app_id, "org.example.Broken");
+    assert!(update_source_urls(&path, &info.sha256).is_empty());
 }
 
 #[test]
