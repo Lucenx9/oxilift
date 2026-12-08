@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-07 14:45+0100\n"
+"POT-Creation-Date: 2026-12-08 13:24+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -104,36 +104,36 @@ msgstr ""
 msgid "{} · {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:92
+#: crates/oxilift-gtk/src/details/files.rs:90
 msgid "Installed files"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:99
+#: crates/oxilift-gtk/src/details/files.rs:97
 msgid "Everything Oxilift wrote for {}. Removing the app deletes these."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:137
+#: crates/oxilift-gtk/src/details/files.rs:135
 msgid "AppImage"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:144
+#: crates/oxilift-gtk/src/details/files.rs:142
 msgid "Kept version"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:146
+#: crates/oxilift-gtk/src/details/files.rs:144
 msgid "Menu entry"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:148
-#: crates/oxilift-gtk/src/details/overview.rs:46
+#: crates/oxilift-gtk/src/details/files.rs:146
+#: crates/oxilift-gtk/src/details/overview.rs:40
 msgid "Icon"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:150
+#: crates/oxilift-gtk/src/details/files.rs:148
 msgid "PATH link"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/files.rs:152
+#: crates/oxilift-gtk/src/details/files.rs:150
 msgid "Oxilift data"
 msgstr ""
 
@@ -180,8 +180,8 @@ msgstr ""
 msgid "Launch {}"
 msgstr ""
 
+#: crates/oxilift-gtk/src/details/files.rs:171
 #: crates/oxilift-gtk/src/details/hero.rs:133
-#: crates/oxilift-gtk/src/details/overview.rs:313
 msgid "Remove…"
 msgstr ""
 
@@ -207,11 +207,13 @@ msgid "“{}” is not a valid variable name"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/launch_tab.rs:17
-#: crates/oxilift-gtk/src/details/mod.rs:377
+#: crates/oxilift-gtk/src/details/mod.rs:382
+#: crates/oxilift-gtk/src/details/overview.rs:130
 msgid "Launch options"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/launch_tab.rs:28
+#: crates/oxilift-gtk/src/details/launch_tab.rs:29
+#: crates/oxilift-gtk/src/details/overview.rs:201
 msgid "Arguments"
 msgstr ""
 
@@ -219,8 +221,9 @@ msgstr ""
 msgid "Added after the program. Quotes group words; nothing else is expanded."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/launch_tab.rs:38
-#: crates/oxilift-gtk/src/details/launch_tab.rs:51
+#: crates/oxilift-gtk/src/details/launch_tab.rs:39
+#: crates/oxilift-gtk/src/details/launch_tab.rs:52
+#: crates/oxilift-gtk/src/details/overview.rs:202
 msgid "Environment"
 msgstr ""
 
@@ -241,173 +244,161 @@ msgstr ""
 msgid "Launch options saved"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:349
+#: crates/oxilift-gtk/src/details/mod.rs:330
 msgid "Versions {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:370
+#: crates/oxilift-gtk/src/details/mod.rs:375
 msgid "Sections"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:375
+#: crates/oxilift-gtk/src/details/mod.rs:380
 msgid "Overview"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:376
+#: crates/oxilift-gtk/src/details/mod.rs:381
 msgid "Versions"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:378
+#: crates/oxilift-gtk/src/details/mod.rs:383
 msgid "Files & data"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:446
-#: crates/oxilift-gtk/src/window.rs:528
+#: crates/oxilift-gtk/src/details/mod.rs:451
+#: crates/oxilift-gtk/src/window.rs:538
 msgid "Back to Library"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/mod.rs:498
+#: crates/oxilift-gtk/src/details/mod.rs:503
 msgid "Couldn’t open the file manager: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:18
+#: crates/oxilift-gtk/src/details/overview.rs:17
 #: crates/oxilift-gtk/src/import_page/options.rs:133
-#: crates/oxilift-gtk/src/settings_page/sections.rs:221
+#: crates/oxilift-gtk/src/settings_page/sections.rs:227
 msgid "Desktop integration"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:19
-msgid "Managed by Oxilift"
-msgstr ""
-
-#: crates/oxilift-gtk/src/details/overview.rs:26
-#: crates/oxilift-gtk/src/details/overview.rs:30
+#: crates/oxilift-gtk/src/details/overview.rs:22
+#: crates/oxilift-gtk/src/details/overview.rs:25
 msgid "App menu entry"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:38
+#: crates/oxilift-gtk/src/details/overview.rs:32
 #: crates/oxilift-gtk/src/import_page/options.rs:68
 msgid "Install icon"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:48
+#: crates/oxilift-gtk/src/details/overview.rs:42
 msgid "Icon · none in this AppImage"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:67
+#: crates/oxilift-gtk/src/details/overview.rs:61
 #: crates/oxilift-gtk/src/import_page/options.rs:77
 msgid "Add to PATH as <tt>{}</tt>"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:70
+#: crates/oxilift-gtk/src/details/overview.rs:64
 msgid "Add to PATH"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:122
-msgid "Edit"
-msgstr ""
-
-#: crates/oxilift-gtk/src/details/overview.rs:132
+#: crates/oxilift-gtk/src/details/overview.rs:203
 msgid "Launch arguments & environment"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:140
-msgid "Runs with no extra arguments or environment."
-msgstr ""
-
-#: crates/oxilift-gtk/src/details/overview.rs:166
+#: crates/oxilift-gtk/src/details/overview.rs:208
 #: crates/oxilift-gtk/src/details/source_dialog.rs:36
 msgid "Update source"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:170
+#: crates/oxilift-gtk/src/details/overview.rs:212
 msgid "Verification"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:175
+#: crates/oxilift-gtk/src/details/overview.rs:217
 msgid ""
 "This app updates itself. Oxilift leaves it alone and won’t check for updates."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:178
+#: crates/oxilift-gtk/src/details/overview.rs:220
 msgid "This AppImage has no update information. Set a source to get updates."
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:191
-#: crates/oxilift-gtk/src/updates_page/rows.rs:456
+#: crates/oxilift-gtk/src/details/overview.rs:233
+#: crates/oxilift-gtk/src/updates_page/rows.rs:460
 msgid "Set source…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:193
-#: crates/oxilift-gtk/src/updates_page/rows.rs:399
+#: crates/oxilift-gtk/src/details/overview.rs:235
+#: crates/oxilift-gtk/src/updates_page/rows.rs:403
 msgid "Change source…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:215
+#: crates/oxilift-gtk/src/details/overview.rs:258
 msgid "Delta"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:216
+#: crates/oxilift-gtk/src/details/overview.rs:259
 msgid "zsync (downloads only changes)"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:228
-#: crates/oxilift-gtk/src/details/overview.rs:231
-#: crates/oxilift-gtk/src/details/overview.rs:232
-#: crates/oxilift-gtk/src/details/overview.rs:246
+#: crates/oxilift-gtk/src/details/overview.rs:271
+#: crates/oxilift-gtk/src/details/overview.rs:274
+#: crates/oxilift-gtk/src/details/overview.rs:275
+#: crates/oxilift-gtk/src/details/overview.rs:293
 msgid "Provider"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:229
+#: crates/oxilift-gtk/src/details/overview.rs:272
 msgid "URL"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:231
+#: crates/oxilift-gtk/src/details/overview.rs:274
 msgid "In-app updater"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:232
+#: crates/oxilift-gtk/src/details/overview.rs:275
 msgctxt "provider"
 msgid "Unknown"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:241
+#: crates/oxilift-gtk/src/details/overview.rs:288
 msgid "Stable"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:242
+#: crates/oxilift-gtk/src/details/overview.rs:289
 msgid "Pre-release"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:247
+#: crates/oxilift-gtk/src/details/overview.rs:294
 msgid "Channel"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:248
+#: crates/oxilift-gtk/src/details/overview.rs:295
 msgid "Asset"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:264
+#: crates/oxilift-gtk/src/details/overview.rs:313
 msgid "SHA-256 required"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:270
+#: crates/oxilift-gtk/src/details/overview.rs:319
 msgid "SHA-256 when published"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:277
+#: crates/oxilift-gtk/src/details/overview.rs:326
 msgid "Signed (not verified)"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:283
+#: crates/oxilift-gtk/src/details/overview.rs:332
 msgid "No signature"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:303
+#: crates/oxilift-gtk/src/details/files.rs:161
 msgid "Remove {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/overview.rs:307
+#: crates/oxilift-gtk/src/details/files.rs:165
 msgid ""
 "Moves the current AppImage to Trash. You choose which other files to delete."
 msgstr ""
@@ -466,7 +457,8 @@ msgid ""
 "zsync|https://…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/details/versions.rs:16
+#: crates/oxilift-gtk/src/details/overview.rs:125
+#: crates/oxilift-gtk/src/details/versions.rs:34
 msgid "Versions & rollback"
 msgstr ""
 
@@ -2221,3 +2213,11 @@ msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] ""
 msgstr[1] ""
+
+#: crates/oxilift-gtk/src/details/overview.rs:191
+msgid "Version {} is available to restore"
+msgstr ""
+
+#: crates/oxilift-gtk/src/details/overview.rs:192
+msgid "A previous version is available to restore"
+msgstr ""

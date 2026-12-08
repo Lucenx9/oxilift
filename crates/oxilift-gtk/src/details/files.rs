@@ -1,4 +1,4 @@
-//! File card (location, SHA-256, App ID, data) and the installed-files list.
+//! Files & data: AppImage details, installed files, and removal.
 
 use adw::prelude::*;
 use gtk::glib;
@@ -6,12 +6,42 @@ use oxilift_core::integration;
 use oxilift_core::library::user_data_sizes;
 
 use super::parts::{kv_grid, mono, panel, Ctx};
-use super::reveal;
+use super::{fill_box, reveal, DetailsAction};
 use crate::cards::{copy_value, CopyValue};
 use crate::i18n::{fill, gettext};
-use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
+use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox, wrapped};
 
-pub(super) fn file(ctx: &Ctx) -> (gtk::Widget, gtk::Label) {
+pub(super) struct Tab {
+    pub widget: gtk::Box,
+    cards: gtk::Box,
+    removal: gtk::Box,
+}
+
+impl Tab {
+    pub(super) fn new() -> Self {
+        let widget = vbox(14);
+        let cards = vbox(14);
+        let removal = vbox(0);
+        widget.append(&cards);
+        widget.append(&removal);
+        Self {
+            widget,
+            cards,
+            removal,
+        }
+    }
+
+    pub(super) fn render(&self, ctx: &Ctx, full: bool) {
+        let (file, data) = file(ctx);
+        fill_user_data(ctx, data);
+        fill_box(&self.cards, [file, installed_files(ctx)]);
+        if full {
+            fill_box(&self.removal, [remove(ctx)]);
+        }
+    }
+}
+
+fn file(ctx: &Ctx) -> (gtk::Widget, gtk::Label) {
     let r = &ctx.record;
     let reveal_button = icon_button("folder-open-symbolic", &gettext("Show in file manager"));
     reveal_button.set_sensitive(!ctx.entry.missing);
@@ -48,8 +78,8 @@ pub(super) fn file(ctx: &Ctx) -> (gtk::Widget, gtk::Label) {
     (card.upcast(), data)
 }
 
-/// Both File cards show the same lookup without making a removal plan.
-pub(super) fn fill_user_data(ctx: &Ctx, targets: [gtk::Label; 2]) {
+/// Looks up app data folders without making a removal plan.
+fn fill_user_data(ctx: &Ctx, target: gtk::Label) {
     let ctx = ctx.clone();
     let paths = ctx
         .backend
@@ -80,15 +110,13 @@ pub(super) fn fill_user_data(ctx: &Ctx, targets: [gtk::Label; 2]) {
         } else {
             &["ox-muted"]
         };
-        for target in targets {
-            target.set_css_classes(classes);
-            target.set_text(&text);
-            target.set_tooltip_text(Some(&text));
-        }
+        target.set_css_classes(classes);
+        target.set_text(&text);
+        target.set_tooltip_text(Some(&text));
     });
 }
 
-pub(super) fn installed_files(ctx: &Ctx) -> gtk::Widget {
+fn installed_files(ctx: &Ctx) -> gtk::Widget {
     let (card, body) = panel(&gettext("Installed files"), None, true);
     body.set_spacing(4);
     let list = vbox(4);
@@ -151,4 +179,30 @@ fn kind_of(ctx: &Ctx, path: &std::path::Path) -> String {
     } else {
         gettext("Oxilift data")
     }
+}
+
+fn remove(ctx: &Ctx) -> gtk::Widget {
+    let card = hbox(12);
+    card.add_css_class("ox-panel");
+    card.add_css_class("ox-danger-panel");
+    let text = vbox(3);
+    text.set_hexpand(true);
+    text.append(&wrapped(
+        &fill("Remove {}", &[&ctx.record.name]),
+        &["ox-section-title"],
+    ));
+    let note = label(
+        &gettext("Moves the current AppImage to Trash. You choose which other files to delete."),
+        &["ox-muted", "ox-label"],
+    );
+    note.set_wrap(true);
+    text.append(&note);
+    card.append(&text);
+    let button = gtk::Button::with_label(&gettext("Remove…"));
+    button.add_css_class("ox-danger-outline");
+    button.set_valign(gtk::Align::Center);
+    let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
+    button.connect_clicked(move |_| emit(DetailsAction::Remove(entry.clone())));
+    card.append(&button);
+    card.upcast()
 }

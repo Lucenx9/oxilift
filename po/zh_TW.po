@@ -266,9 +266,8 @@ msgstr "無法開啟檔案管理員：{}"
 msgid "Desktop integration"
 msgstr "桌面整合"
 
-#: crates/oxilift-gtk/src/details/overview.rs:19
-msgid "Managed by Oxilift"
-msgstr "由 Oxilift 管理"
+#~ msgid "Managed by Oxilift"
+#~ msgstr "由 Oxilift 管理"
 
 #: crates/oxilift-gtk/src/details/overview.rs:26
 #: crates/oxilift-gtk/src/details/overview.rs:30
@@ -293,17 +292,15 @@ msgstr "以 <tt>{}</tt> 加入 PATH"
 msgid "Add to PATH"
 msgstr "加入 PATH"
 
-#: crates/oxilift-gtk/src/details/overview.rs:122
-msgid "Edit"
-msgstr "編輯"
+#~ msgid "Edit"
+#~ msgstr "編輯"
 
 #: crates/oxilift-gtk/src/details/overview.rs:132
 msgid "Launch arguments & environment"
 msgstr "啟動參數與環境變數"
 
-#: crates/oxilift-gtk/src/details/overview.rs:140
-msgid "Runs with no extra arguments or environment."
-msgstr "執行時不附加額外參數或環境變數。"
+#~ msgid "Runs with no extra arguments or environment."
+#~ msgstr "執行時不附加額外參數或環境變數。"
 
 #: crates/oxilift-gtk/src/details/overview.rs:166
 #: crates/oxilift-gtk/src/details/source_dialog.rs:35
@@ -2200,3 +2197,11 @@ msgstr "Oxilift 更新"
 #: crates/oxilift-gtk/src/settings_page/sections.rs:199
 msgid "Restart"
 msgstr "重新啟動"
+
+#: crates/oxilift-gtk/src/details/overview.rs:191
+msgid "Version {} is available to restore"
+msgstr "可還原至版本 {}"
+
+#: crates/oxilift-gtk/src/details/overview.rs:192
+msgid "A previous version is available to restore"
+msgstr "有一個舊版本可供還原"

@@ -273,9 +273,8 @@ msgstr "No se ha podido abrir el gestor de archivos: {}"
 msgid "Desktop integration"
 msgstr "Integración con el escritorio"
 
-#: crates/oxilift-gtk/src/details/overview.rs:19
-msgid "Managed by Oxilift"
-msgstr "Gestionado por Oxilift"
+#~ msgid "Managed by Oxilift"
+#~ msgstr "Gestionado por Oxilift"
 
 #: crates/oxilift-gtk/src/details/overview.rs:26
 #: crates/oxilift-gtk/src/details/overview.rs:30
@@ -300,17 +299,15 @@ msgstr "Añadir a PATH como <tt>{}</tt>"
 msgid "Add to PATH"
 msgstr "Añadir a PATH"
 
-#: crates/oxilift-gtk/src/details/overview.rs:122
-msgid "Edit"
-msgstr "Editar"
+#~ msgid "Edit"
+#~ msgstr "Editar"
 
 #: crates/oxilift-gtk/src/details/overview.rs:132
 msgid "Launch arguments & environment"
 msgstr "Argumentos de inicio y variables de entorno"
 
-#: crates/oxilift-gtk/src/details/overview.rs:140
-msgid "Runs with no extra arguments or environment."
-msgstr "Se ejecuta sin argumentos ni variables de entorno adicionales."
+#~ msgid "Runs with no extra arguments or environment."
+#~ msgstr "Se ejecuta sin argumentos ni variables de entorno adicionales."
 
 #: crates/oxilift-gtk/src/details/overview.rs:166
 #: crates/oxilift-gtk/src/details/source_dialog.rs:35
@@ -2284,3 +2281,11 @@ msgstr "Actualizaciones de Oxilift"
 #: crates/oxilift-gtk/src/settings_page/sections.rs:199
 msgid "Restart"
 msgstr "Reiniciar"
+
+#: crates/oxilift-gtk/src/details/overview.rs:191
+msgid "Version {} is available to restore"
+msgstr "La versión {} se puede restaurar"
+
+#: crates/oxilift-gtk/src/details/overview.rs:192
+msgid "A previous version is available to restore"
+msgstr "Hay una versión anterior disponible para restaurar"
