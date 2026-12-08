@@ -312,6 +312,43 @@ async fn generic_filenames_need_product_evidence_or_an_identical_digest() {
 }
 
 #[tokio::test]
+async fn digit_product_names_require_an_exact_filename_or_digest() {
+    let server = Server::start().await;
+    let harness = Harness::new();
+    let mut app = unknown_app(&harness);
+    app.name = "86Box".into();
+    app.arch = appimage::Arch::X86_64;
+    app.path.set_file_name("86Box.AppImage");
+    let repo = GithubRepository::from_url("https://github.com/86Box/86Box").unwrap();
+    let latest = "/repos/86Box/86Box/releases/latest";
+    let filename = "86Box-x86_64.AppImage";
+    let client = server.client();
+    server.json(
+        latest,
+        release("v5.0", &[server.asset(filename, Some(&"b".repeat(64)))]),
+    );
+    assert!(matches!(
+        client.suggest_github_repository(&app, &repo).await,
+        Err(UpdateError::NoAsset(_))
+    ));
+
+    app.path.set_file_name(filename);
+    let suggestion = client.suggest_github_repository(&app, &repo).await.unwrap();
+    assert_eq!(
+        suggestion.source().to_string(),
+        "github-asset|86Box|86Box|86Box-x86_64.AppImage"
+    );
+
+    app.path.set_file_name("Copy.AppImage");
+    server.json(
+        latest,
+        release("v5.0", &[server.asset(filename, Some(&app.sha256))]),
+    );
+    let suggestion = client.suggest_github_repository(&app, &repo).await.unwrap();
+    assert_eq!(suggestion.filename, filename);
+}
+
+#[tokio::test]
 async fn equally_plausible_editions_leave_source_selection_to_the_user() {
     let server = Server::start().await;
     let harness = Harness::new();

@@ -439,10 +439,8 @@ fn release_asset_template(filename: &str, tag: &str) -> Option<String> {
     if !source::asset_template_is_valid(filename) {
         return None;
     }
-    let (product, version) = appimage::name_and_version_from_filename(filename);
-    let Some(version) = version else {
-        let product = without_arch_suffix(&product);
-        return (!product.bytes().any(|byte| byte.is_ascii_digit())).then(|| filename.to_owned());
+    let Some(version) = appimage::version_from_filename(filename) else {
+        return Some(filename.to_owned());
     };
     if source::release_version(tag) != Some(version.as_str()) {
         return None;
@@ -456,13 +454,7 @@ fn evidence(app: &AppRecord, asset: &Asset, template: &str, repo: &str) -> Optio
         return Some(Evidence::Digest);
     }
     let product = product_key(&app.name);
-    let asset_key = match template.split_once("{version}") {
-        Some((prefix, suffix)) => {
-            let prefix = prefix.trim_end_matches(['v', 'V']);
-            filename_key(&format!("{prefix}{suffix}"))?
-        }
-        None => filename_key(template)?,
-    };
+    let (asset_key, can_match_by_name) = asset_product(template)?;
     if asset_key.split('-').all(platform_word) && product_key(repo) != product {
         return None;
     }
@@ -474,7 +466,21 @@ fn evidence(app: &AppRecord, asset: &Asset, template: &str, repo: &str) -> Optio
         return (source::asset_filename(template, &version).as_deref() == Some(installed))
             .then_some(Evidence::InstalledFilename);
     }
+    if !can_match_by_name {
+        return None;
+    }
     (filename_key(installed)? == product && asset_key == product).then_some(Evidence::Name)
+}
+
+fn asset_product(template: &str) -> Option<(String, bool)> {
+    if let Some((prefix, suffix)) = template.split_once("{version}") {
+        let prefix = prefix.trim_end_matches(['v', 'V']);
+        return Some((filename_key(&format!("{prefix}{suffix}"))?, true));
+    }
+    let key = filename_key(template)?;
+    // A digit in a literal name may be an unrecognized version.
+    let can_match_by_name = !key.bytes().any(|byte| byte.is_ascii_digit());
+    Some((key, can_match_by_name))
 }
 
 fn platform_word(word: &str) -> bool {

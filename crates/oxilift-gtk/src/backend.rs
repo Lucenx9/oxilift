@@ -437,15 +437,24 @@ impl Backend {
         blocking(move || anyhow::Ok(suggestion.accept(&mut lock(&library))?)).await?
     }
 
-    pub async fn set_update_source(&self, app: AppRecord, input: Option<String>) -> Result<()> {
+    pub async fn set_update_source(&self, id: &str, input: Option<String>) -> Result<()> {
         let Some(repo) = input
             .as_deref()
             .and_then(updates::GithubRepository::from_url)
         else {
-            self.update_settings(&app.id, move |settings| settings.update_source = input)
+            self.update_settings(id, move |settings| settings.update_source = input)
                 .await?;
             return Ok(());
         };
+        let library = self.library.clone();
+        let id = id.to_owned();
+        let app = blocking(move || {
+            lock(&library)
+                .get(&id)
+                .cloned()
+                .ok_or(LibraryError::NotFound(id))
+        })
+        .await??;
         let token = self.config.borrow().updates.github_token.clone();
         let suggestion = runtime()
             .spawn(async move {
