@@ -228,6 +228,29 @@ async fn prerelease_skips_drafts_and_reads_only_matching_sha256sums_entry() {
 }
 
 #[tokio::test]
+async fn github_uses_a_bare_hash_from_the_appimages_sha256sum_sidecar() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    server.json(
+        &format!("{RELEASES}/latest"),
+        release(
+            "v2.0",
+            &[
+                server.asset("Demo-2.AppImage", None),
+                server.asset("Other.AppImage.sha256sum", None),
+                server.asset("Demo-2.AppImage.sha256sum", None),
+            ],
+        ),
+    );
+    let hash = "ab".repeat(32);
+    server.body("/assets/Other.AppImage.sha256sum", "cd".repeat(32));
+    server.body("/assets/Demo-2.AppImage.sha256sum", format!("{hash}\n"));
+
+    let update = available(server.client().check(&h.app()).await.unwrap());
+    assert_eq!(update.checksum, Some(Checksum::Sha256(hash)));
+}
+
+#[tokio::test]
 async fn named_release_encodes_tag_and_falls_back_to_zsync_sha1() {
     let h = Harness::new();
     let server = Server::start().await;

@@ -372,7 +372,9 @@ impl Client {
                 .filter(|a| a.name.starts_with("SHA256SUMS") || a.name.ends_with(".sha256sum")),
         );
         for sums in candidates {
-            match self.read_checksum(sums, asset, sums.name == sibling).await {
+            let sidecar = sums.name == sibling
+                || sums.name.strip_suffix(".sha256sum") == Some(asset.name.as_str());
+            match self.read_checksum(sums, asset, sidecar).await {
                 Ok(Some(hash)) => return Some(Checksum::Sha256(hash)),
                 Ok(None) => {}
                 Err(error) => {
