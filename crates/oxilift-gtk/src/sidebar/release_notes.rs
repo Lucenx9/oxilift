@@ -8,6 +8,9 @@ use gtk::{gdk, gio, glib};
 use crate::i18n::{fill, gettext};
 use crate::widgets::{label, vbox, wrapped};
 
+const OPEN_DELAY: Duration = Duration::from_millis(350);
+const CLOSE_DELAY: Duration = Duration::from_millis(220);
+
 pub(super) fn attach(anchor: &gtk::Box, button: &gtk::Button, action: &gio::Action) {
     let popover = gtk::Popover::builder()
         .position(gtk::PositionType::Top)
@@ -90,23 +93,24 @@ fn connect_preview(
         popover: popover.downgrade(),
         button: button.downgrade(),
         dismissed,
+        pending: Rc::new(Cell::new(None)),
     };
     trigger.connect_enter({
         let preview = preview.clone();
         move |_, _, _| {
             preview.dismissed.set(false);
-            preview.update_after(Duration::from_millis(350));
+            preview.update_after(OPEN_DELAY);
         }
     });
     for controller in [&trigger, &surface] {
         let preview = preview.clone();
-        controller.connect_leave(move |_| preview.update_after(Duration::from_millis(220)));
+        controller.connect_leave(move |_| preview.update_after(CLOSE_DELAY));
     }
     button.add_controller(trigger);
     popover.add_controller(surface);
     button.connect_has_focus_notify(move |_| {
         preview.dismissed.set(false);
-        preview.update_after(Duration::from_millis(220));
+        preview.update_after(CLOSE_DELAY);
     });
 }
 
@@ -199,31 +203,54 @@ struct Hover {
     popover: glib::WeakRef<gtk::Popover>,
     button: glib::WeakRef<gtk::Button>,
     dismissed: Rc<Cell<bool>>,
+    pending: Rc<Cell<Option<glib::SourceId>>>,
 }
 
 impl Hover {
     fn update_after(&self, delay: Duration) {
+        if let Some(pending) = self.pending.take() {
+            pending.remove();
+        }
         let hover = self.clone();
-        glib::timeout_add_local_once(delay, move || hover.update());
+        let pending = glib::timeout_add_local_once(delay, move || {
+            hover.pending.take();
+            hover.update();
+        });
+        self.pending.set(Some(pending));
     }
 
-    fn update(self) {
+    fn update(&self) {
         if self.dismissed.get() {
             return;
         }
         let (Some(popover), Some(button)) = (self.popover.upgrade(), self.button.upgrade()) else {
             return;
         };
-        let pointer_inside = [self.trigger, self.surface]
+        let pointer_inside = [&self.trigger, &self.surface]
             .iter()
             .any(|controller| controller.upgrade().is_some_and(|c| c.contains_pointer()));
         let wanted = pointer_inside || button.has_visible_focus();
         if wanted && button.is_mapped() {
             popover.popup();
+        } else if popover.is_mapped() && pointer_over_popover(&popover) {
+            // A crossing can clear the motion controller while the pointer is
+            // still on the popup. Recheck until motion resumes or it leaves.
+            self.update_after(CLOSE_DELAY);
         } else {
             popover.popdown();
         }
     }
+}
+
+fn pointer_over_popover(popover: &gtk::Popover) -> bool {
+    let Some(surface) = popover.surface() else {
+        return false;
+    };
+    surface
+        .display()
+        .default_seat()
+        .and_then(|seat| seat.pointer())
+        .is_some_and(|pointer| pointer.surface_at_position().0.as_ref() == Some(&surface))
 }
 
 #[cfg(test)]
