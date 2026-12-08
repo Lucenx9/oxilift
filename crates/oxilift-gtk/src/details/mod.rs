@@ -48,13 +48,11 @@ pub struct DetailsPage {
     hero: gtk::Box,
     tab_buttons: Vec<(&'static str, gtk::ToggleButton)>,
     version_count: gtk::Label,
-    version_cards: RefCell<Option<[versions::Card; 2]>>,
+    version_card: RefCell<Option<versions::Card>>,
     columns: gtk::Grid,
     left: gtk::Box,
     right: gtk::Box,
-    launch_summary: gtk::Box,
-    removal: gtk::Box,
-    file_summary: gtk::Box,
+    summaries: overview::Summaries,
     versions: gtk::Box,
     launch: gtk::Box,
     files: gtk::Box,
@@ -76,7 +74,6 @@ impl DetailsPage {
             columns.set_row_spacing(14);
             columns.set_column_homogeneous(true);
             let (left, right) = (vbox(14), vbox(14));
-            let launch_summary = vbox(0);
             left.set_hexpand(true);
             right.set_hexpand(true);
             columns.attach(&left, 0, 0, 1, 1);
@@ -84,9 +81,9 @@ impl DetailsPage {
             let (versions, launch, files) = (vbox(14), vbox(14), vbox(14));
 
             let overview = vbox(14);
-            let (removal, file_summary) = (vbox(0), vbox(0));
+            let summaries = overview::Summaries::new(weak);
             overview.append(&columns);
-            overview.append(&removal);
+            overview.append(&summaries.list);
             let tabs = gtk::Stack::new();
             tabs.set_hhomogeneous(false);
             // Give the selected panel room before the hero metadata takes its natural height.
@@ -120,13 +117,11 @@ impl DetailsPage {
                 hero,
                 tab_buttons,
                 version_count,
-                version_cards: RefCell::default(),
+                version_card: RefCell::default(),
                 columns,
                 left,
                 right,
-                launch_summary,
-                removal,
-                file_summary,
+                summaries,
                 versions,
                 launch,
                 files,
@@ -200,17 +195,15 @@ impl DetailsPage {
         };
         let same = Sameness::of(self.shown.borrow().as_ref(), &entry, &record);
         if same.except_running {
-            if let Some(cards) = self.version_cards.borrow().as_ref() {
-                for card in cards {
-                    card.set_running(entry.running);
-                }
+            if let Some(card) = self.version_card.borrow().as_ref() {
+                card.set_running(entry.running);
             }
             self.shown.replace(Some(entry));
             return;
         }
         let first = self.app_id().as_deref() != Some(record.id.as_str());
         if first {
-            self.version_cards.take();
+            self.version_card.take();
         }
         *self.shown.borrow_mut() = Some(entry.clone());
         self.crumb.set_text(&record.name);
@@ -227,7 +220,7 @@ impl DetailsPage {
     /// shows it, except the integration card whose switch has focus.
     /// Ignored when another app is on screen by now.
     fn remember(&self, record: oxilift_core::library::AppRecord) {
-        let (ctx, launch_changed) = {
+        let ctx = {
             let mut shown = self.shown.borrow_mut();
             let Some(e) = shown
                 .as_mut()
@@ -235,17 +228,10 @@ impl DetailsPage {
             else {
                 return;
             };
-            let launch_changed = e
-                .record
-                .as_ref()
-                .is_some_and(|old| old.settings.launch != record.settings.launch);
             e.record = Some(record.clone());
-            (self.ctx(e.clone(), record), launch_changed)
+            self.ctx(e.clone(), record)
         };
         self.render(&ctx, false, false);
-        if launch_changed {
-            fill_box(&self.launch_summary, [overview::launch_summary(&ctx)]);
-        }
     }
 
     /// Redraws the app on screen after a Settings change (e.g. how many
@@ -273,7 +259,7 @@ impl DetailsPage {
     /// Forgets the app on screen, so opening it again starts fresh.
     pub fn forget(&self) {
         self.shown.borrow_mut().take();
-        self.version_cards.take();
+        self.version_card.take();
     }
 
     fn ctx(&self, entry: Entry, record: oxilift_core::library::AppRecord) -> parts::Ctx {
@@ -326,22 +312,17 @@ impl DetailsPage {
             self.editor.replace(Some(form));
         }
         if full {
-            fill_box(&self.removal, [overview::remove(ctx)]);
-            fill_box(&self.launch_summary, [overview::launch_summary(ctx)]);
-            fill_box(
-                &self.left,
-                [
-                    overview::integration(ctx),
-                    self.file_summary.clone().upcast(),
-                ],
-            );
+            fill_box(&self.left, [overview::integration(ctx)]);
         }
-        let (overview_file, overview_data) = files::file(ctx);
+        fill_box(&self.right, [overview::update_source(ctx)]);
+        self.summaries.update(ctx);
         let (files_file, files_data) = files::file(ctx);
-        files::fill_user_data(ctx, [overview_data, files_data]);
-        fill_box(&self.file_summary, [overview_file]);
-        self.render_version_cards(ctx);
-        fill_box(&self.files, [files_file, files::installed_files(ctx)]);
+        files::fill_user_data(ctx, files_data);
+        self.render_version_card(ctx);
+        fill_box(
+            &self.files,
+            [files_file, files::installed_files(ctx), files::remove(ctx)],
+        );
         let count = (ctx.record.versions.len() + 1).to_string();
         self.version_count.set_text(&count);
         if let Some((_, b)) = self.tab_buttons.iter().find(|(n, _)| *n == "versions") {
@@ -352,29 +333,19 @@ impl DetailsPage {
         }
     }
 
-    fn render_version_cards(&self, ctx: &parts::Ctx) {
-        let focused = self.version_cards.borrow().as_ref().and_then(|cards| {
-            cards.iter().enumerate().find_map(|(index, card)| {
-                card.focused_rollback()
-                    .map(|digest| (index, digest.to_owned()))
-            })
-        });
-        let cards = [versions::versions(ctx), versions::versions(ctx)];
-        let [overview, versions] = &cards;
-        fill_box(
-            &self.right,
-            [
-                overview::update_source(ctx),
-                overview.widget.clone(),
-                self.launch_summary.clone().upcast(),
-            ],
-        );
+    fn render_version_card(&self, ctx: &parts::Ctx) {
+        let focused = self
+            .version_card
+            .borrow()
+            .as_ref()
+            .and_then(|card| card.focused_rollback().map(str::to_owned));
+        let card = versions::versions(ctx);
         fill_box(
             &self.versions,
-            [versions.widget.clone(), versions::versions_note(ctx)],
+            [card.widget.clone(), versions::versions_note(ctx)],
         );
-        if let Some((index, digest)) = focused {
-            let restored = cards[index]
+        if let Some(digest) = focused {
+            let restored = card
                 .rollback
                 .iter()
                 .find(|(candidate, _)| *candidate == digest)
@@ -383,7 +354,7 @@ impl DetailsPage {
                 self.focus();
             }
         }
-        self.version_cards.replace(Some(cards));
+        self.version_card.replace(Some(card));
     }
 }
 

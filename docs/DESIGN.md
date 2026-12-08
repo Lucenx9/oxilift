@@ -40,7 +40,8 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 ### 2. Application details
 - Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu. File metadata stays on one line. The narrow layout also keeps the name to one line. Tooltips show the full text when it abbreviates.
 - Tabs: Overview · Versions · Launch options · Files & data.
-- Overview cards: Desktop integration (switches: menu entry, icon, URL scheme handler, add to PATH) · Launch arguments & environment · Update source (provider, channel, asset pattern, verification) · Versions & rollback (available, current, kept versions with **Roll back**) · File (location, SHA-256, App ID, data dir) · Remove.
+- Overview keeps desktop integration switches and the update source visible. A summary links to Versions when a previous file is available to restore and to Launch options when custom arguments or environment variables are set.
+- Versions shows available, current, and kept versions with **Roll back**. Files & data holds the path, SHA-256, app ID, data folders, installed files, and **Remove…**. The app’s **More actions** menu also offers **Remove…**.
 - The update source editor keeps its input and action buttons visible as instructions and validation messages scroll.
 
 ### 3. Updates

@@ -1,24 +1,20 @@
-//! Overview cards: desktop integration, launch summary, update source, remove.
+//! Overview controls and links to app settings that need attention.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use gtk::glib;
 use oxilift_core::library::AppSettings;
 use oxilift_core::updates::{self, Source, Support, Tag};
 
-use super::parts::{caption, kv_grid, mono, panel, pref_row, small_button, status_line, Ctx};
-use super::{launch, DetailsAction};
+use super::parts::{kv_grid, mono, panel, pref_row, small_button, status_line, Ctx};
+use super::{DetailsAction, DetailsPage};
 use crate::cards::handler_title;
 use crate::i18n::{fill, gettext, pgettext};
-use crate::widgets::{hbox, label, vbox, wrapped};
+use crate::widgets::{hbox, icon_button, label, wrapped};
 
 pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
-    let (card, body) = panel(
-        &gettext("Desktop integration"),
-        Some(&caption(&gettext("Managed by Oxilift"))),
-        true,
-    );
+    let (card, body) = panel(&gettext("Desktop integration"), None, true);
     let r = &ctx.record;
     let s = &r.settings.integration;
     let paths = &ctx.backend.paths;
@@ -26,11 +22,9 @@ pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
     let menu = setting_switch(ctx, &gettext("App menu entry"), s.menu_entry, |s, on| {
         s.integration.menu_entry = on;
     });
-    body.append(&pref_row(
-        &plain(&gettext("App menu entry")),
-        Some(&ctx.display(&paths.desktop_file(&r.id))),
-        &menu,
-    ));
+    let menu_row = pref_row(&plain(&gettext("App menu entry")), None, &menu);
+    menu_row.set_tooltip_text(Some(&ctx.display(&paths.desktop_file(&r.id))));
+    body.append(&menu_row);
 
     let has_icon = ctx.entry.icon.is_some();
     let icon = setting_switch(
@@ -70,11 +64,9 @@ pub(super) fn integration(ctx: &Ctx) -> gtk::Widget {
     let path = setting_switch(ctx, &gettext("Add to PATH"), s.add_to_path, |s, on| {
         s.integration.add_to_path = on;
     });
-    body.append(&pref_row(
-        &path_title.upcast(),
-        Some(&ctx.display(&paths.bin_dir.join(&cmd))),
-        &path,
-    ));
+    let path_row = pref_row(&path_title.upcast(), None, &path);
+    path_row.set_tooltip_text(Some(&ctx.display(&paths.bin_dir.join(&cmd))));
+    body.append(&path_row);
     card.upcast()
 }
 
@@ -118,48 +110,98 @@ fn setting_switch(
     sw
 }
 
-pub(super) fn launch_summary(ctx: &Ctx) -> gtk::Widget {
-    let edit = gtk::Button::with_label(&gettext("Edit"));
-    edit.add_css_class("flat");
-    edit.add_css_class("ox-link");
-    let page = ctx.page.clone();
-    edit.connect_clicked(move |_| {
-        if let Some(p) = page.upgrade() {
-            p.edit_launch_options();
+pub(super) struct Summaries {
+    pub list: gtk::ListBox,
+    versions: adw::ActionRow,
+    launch: adw::ActionRow,
+}
+
+impl Summaries {
+    pub(super) fn new(page: &Weak<DetailsPage>) -> Self {
+        let list = gtk::ListBox::new();
+        list.add_css_class("boxed-list");
+        list.add_css_class("ox-overview-summaries");
+        list.set_selection_mode(gtk::SelectionMode::None);
+        let versions = summary_row(&gettext("Versions & rollback"), page, |page| {
+            page.select_tab("versions");
+            page.focus();
+        });
+        let launch = summary_row(
+            &gettext("Launch options"),
+            page,
+            DetailsPage::edit_launch_options,
+        );
+        list.append(&versions);
+        list.append(&launch);
+        Self {
+            list,
+            versions,
+            launch,
+        }
+    }
+
+    pub(super) fn update(&self, ctx: &Ctx) {
+        let previous = restore_summary(ctx);
+        let launch = launch_summary(ctx);
+        let focused = self.list.root().and_then(|root| root.focus());
+        let mut focus_lost = false;
+        for (row, subtitle) in [(&self.versions, &previous), (&self.launch, &launch)] {
+            focus_lost |= subtitle.is_none()
+                && focused
+                    .as_ref()
+                    .is_some_and(|widget| widget.is_ancestor(row));
+            row.set_subtitle(subtitle.as_deref().unwrap_or_default());
+            row.set_visible(subtitle.is_some());
+        }
+        self.list
+            .set_visible(previous.is_some() || launch.is_some());
+        if let (true, Some(page)) = (focus_lost, ctx.page.upgrade()) {
+            page.focus();
+        }
+    }
+}
+
+fn summary_row(title: &str, page: &Weak<DetailsPage>, open: fn(&DetailsPage)) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(title)
+        .use_markup(false)
+        .focusable(false)
+        .build();
+    let arrow = icon_button("go-next-symbolic", title);
+    row.add_suffix(&arrow);
+    row.set_activatable_widget(Some(&arrow));
+    let page = page.clone();
+    arrow.connect_clicked(move |_| {
+        if let Some(page) = page.upgrade() {
+            open(&page);
         }
     });
-    let (card, body) = panel(
-        &gettext("Launch arguments & environment"),
-        Some(&edit.upcast()),
-        false,
-    );
-    body.set_spacing(10);
+    row
+}
+
+fn restore_summary(ctx: &Ctx) -> Option<String> {
+    let version = ctx
+        .record
+        .versions
+        .iter()
+        .filter(|version| ctx.entry.kept_sizes.contains_key(&version.path))
+        .max_by_key(|version| version.installed_at)?;
+    Some(
+        match version.version.as_deref().filter(|name| !name.is_empty()) {
+            Some(name) => fill("Version {} is available to restore", &[name]),
+            None => gettext("A previous version is available to restore"),
+        },
+    )
+}
+
+fn launch_summary(ctx: &Ctx) -> Option<String> {
     let opts = &ctx.record.settings.launch;
-    if opts.args.is_empty() && opts.env.is_empty() {
-        body.append(&wrapped(
-            &gettext("Runs with no extra arguments or environment."),
-            &["ox-subtle"],
-        ));
+    match (opts.args.is_empty(), opts.env.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some(gettext("Arguments")),
+        (true, false) => Some(gettext("Environment")),
+        (false, false) => Some(gettext("Launch arguments & environment")),
     }
-    if !opts.args.is_empty() {
-        let args = label(&launch::join_args(&opts.args), &["ox-code"]);
-        args.set_wrap(true);
-        args.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        args.set_selectable(true);
-        body.append(&args);
-    }
-    if !opts.env.is_empty() {
-        let grid = gtk::Grid::new();
-        grid.set_column_spacing(14);
-        grid.set_row_spacing(6);
-        for (i, (k, v)) in opts.env.iter().enumerate() {
-            let row = i32::try_from(i).unwrap_or(i32::MAX);
-            grid.attach(&wrapped(k, &["ox-mono", "ox-env-key"]), 0, row, 1, 1);
-            grid.attach(&wrapped(v, &["ox-mono"]), 1, row, 1, 1);
-        }
-        body.append(&grid);
-    }
-    card.upcast()
 }
 
 pub(super) fn update_source(ctx: &Ctx) -> gtk::Widget {
@@ -193,6 +235,7 @@ pub(super) fn update_source(ctx: &Ctx) -> gtk::Widget {
         gettext("Change source…")
     });
     set.set_halign(gtk::Align::Start);
+    set.add_css_class("ox-source-action");
     let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
     set.connect_clicked(move |_| emit(DetailsAction::EditSource(entry.clone())));
     body.append(&set);
@@ -292,30 +335,4 @@ fn verification(ctx: &Ctx) -> gtk::Widget {
     };
     b.append(&sig);
     b.upcast()
-}
-
-pub(super) fn remove(ctx: &Ctx) -> gtk::Widget {
-    let card = hbox(12);
-    card.add_css_class("ox-panel");
-    card.add_css_class("ox-danger-panel");
-    let text = vbox(3);
-    text.set_hexpand(true);
-    text.append(&wrapped(
-        &fill("Remove {}", &[&ctx.record.name]),
-        &["ox-section-title"],
-    ));
-    let note = label(
-        &gettext("Moves the current AppImage to Trash. You choose which other files to delete."),
-        &["ox-muted", "ox-label"],
-    );
-    note.set_wrap(true);
-    text.append(&note);
-    card.append(&text);
-    let button = gtk::Button::with_label(&gettext("Remove…"));
-    button.add_css_class("ox-danger-outline");
-    button.set_valign(gtk::Align::Center);
-    let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
-    button.connect_clicked(move |_| emit(DetailsAction::Remove(entry.clone())));
-    card.append(&button);
-    card.upcast()
 }

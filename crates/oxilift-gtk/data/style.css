@@ -321,6 +321,10 @@ box.ox-tabs > button {
 flowbox.ox-verification > flowboxchild { padding: 0; }
 
 .ox-panel { background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; }
+list.ox-overview-summaries {
+  background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; box-shadow: none;
+}
+.ox-overview-summaries row label.subtitle { color: @ox_text_muted; opacity: 1; }
 .ox-panel-header { padding: 11px 14px 0 14px; min-height: 24px; }
 .ox-panel-header.divided { padding-bottom: 11px; border-bottom: 1px solid @ox_border; }
 .ox-panel-body { padding: 4px 14px; }
@@ -333,18 +337,13 @@ flowbox.ox-verification > flowboxchild { padding: 0; }
 .ox-file-row { min-height: 28px; }
 .ox-kv { font-size: 0.9rem; }
 button.ox-small { min-height: 24px; padding: 0 9px; font-size: 0.9rem; border-radius: 6px; border: 1px solid @ox_border_strong; background: transparent; }
-button.ox-link { min-height: 24px; padding: 0 6px; font-size: 0.9rem; color: @ox_accent_text; }
-.ox-code {
-  font-family: monospace; font-size: 0.8625rem; padding: 8px 10px;
-  background: @ox_bg_sidebar; border: 1px solid @ox_border; border-radius: 6px; color: @ox_text_muted;
-}
+button.ox-small.ox-source-action { min-height: 28px; padding: 3px 9px; }
 .ox-code-input {
   font-size: 0.9rem; padding: 8px 10px; background: @ox_surface;
   border: 1px solid @ox_border_strong; border-radius: 7px;
 }
 .ox-code-input textview, .ox-code-input text { background: transparent; }
 .ox-code-text { font-size: 0.9rem; }
-.ox-env-key { color: @ox_accent_text; }
 .ox-ok { color: @ox_success; }
 .ox-warn { color: @ox_warning; }
 .ox-error-text { color: @ox_danger; font-size: 0.9rem; }

@@ -273,9 +273,8 @@ msgstr "Impossibile aprire il gestore dei file: {}"
 msgid "Desktop integration"
 msgstr "Integrazione con il desktop"
 
-#: crates/oxilift-gtk/src/details/overview.rs:19
-msgid "Managed by Oxilift"
-msgstr "Gestita da Oxilift"
+#~ msgid "Managed by Oxilift"
+#~ msgstr "Gestita da Oxilift"
 
 #: crates/oxilift-gtk/src/details/overview.rs:26
 #: crates/oxilift-gtk/src/details/overview.rs:30
@@ -300,17 +299,15 @@ msgstr "Aggiungi al PATH come <tt>{}</tt>"
 msgid "Add to PATH"
 msgstr "Aggiungi al PATH"
 
-#: crates/oxilift-gtk/src/details/overview.rs:122
-msgid "Edit"
-msgstr "Modifica"
+#~ msgid "Edit"
+#~ msgstr "Modifica"
 
 #: crates/oxilift-gtk/src/details/overview.rs:132
 msgid "Launch arguments & environment"
 msgstr "Argomenti e ambiente di avvio"
 
-#: crates/oxilift-gtk/src/details/overview.rs:140
-msgid "Runs with no extra arguments or environment."
-msgstr "Si avvia senza argomenti o variabili aggiuntive."
+#~ msgid "Runs with no extra arguments or environment."
+#~ msgstr "Si avvia senza argomenti o variabili aggiuntive."
 
 #: crates/oxilift-gtk/src/details/overview.rs:166
 #: crates/oxilift-gtk/src/details/source_dialog.rs:35
@@ -2279,3 +2276,11 @@ msgstr "Aggiornamenti di Oxilift"
 #: crates/oxilift-gtk/src/settings_page/sections.rs:199
 msgid "Restart"
 msgstr "Riavvia"
+
+#: crates/oxilift-gtk/src/details/overview.rs:191
+msgid "Version {} is available to restore"
+msgstr "La versione {} è disponibile per il ripristino"
+
+#: crates/oxilift-gtk/src/details/overview.rs:192
+msgid "A previous version is available to restore"
+msgstr "È possibile ripristinare una versione precedente"

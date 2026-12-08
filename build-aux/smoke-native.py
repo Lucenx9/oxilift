@@ -55,7 +55,8 @@ def isolate_desktop(root, prefix):
                 "kind": "Type2", "arch": "X86_64", "size": 0, "sha256": "",
                 "categories": [], "mime_types": [], "self_updating": False,
                 "signature": {"signed": False, "has_key": False},
-                "settings": {}, "versions": [], "installed_at": 0,
+                "settings": {"launch": {"env": [["OXILIFT_SMOKE", "1"]]}} if name == "Second" else {},
+                "versions": [], "installed_at": 0,
             }
             for name in ("First", "Second")
         ]),
@@ -87,7 +88,7 @@ def wait_for_bounds(item, atspi):
     return wait_for(allocated_bounds, f"the layout of {item.get_name()!r}")
 
 
-def check_running_status(desktop, atspi):
+def check_running_status(window, desktop, atspi):
     image = Path(os.environ["XDG_DATA_HOME"]).parent / "First.AppImage"
     running = subprocess.Popen(["sleep", "30"], env={**os.environ, "APPIMAGE": str(image)})
     try:
@@ -95,6 +96,7 @@ def check_running_status(desktop, atspi):
         wait_for(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
                  "the Library to show First as running")
         activate_button(desktop, atspi, "Details for First")
+        click_named(window, desktop, atspi, "Versions 1")
         wait_for(lambda: "In use" in accessible_names(desktop, atspi.Role.LABEL),
                  "the Details version to show First as in use")
         launch = named_button(desktop, atspi, "Launch")
@@ -324,8 +326,7 @@ def check_launch_options_focus(desktop, atspi):
         lambda: "Versions 1" in accessible_names(desktop, atspi.Role.PAGE_TAB),
         "the Versions tab to expose its count in its accessible name",
     )
-    edit = next(item for item in accessibles(desktop)
-                if item.get_name() == "Edit" and item.get_role() == atspi.Role.PUSH_BUTTON)
+    edit = named_button(desktop, atspi, "Launch options")
     wait_for_bounds(edit, atspi)
     tab_to(edit, desktop, atspi)
     subprocess.run(["xdotool", "key", "Return"], check=True)
@@ -444,7 +445,7 @@ def launch_native(handler):
     window = oxilift_window()
     desktop = Atspi.get_desktop(0)
     subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
-    check_running_status(desktop, Atspi)
+    check_running_status(window, desktop, Atspi)
     resize_window(window, 640, 480)
     check_library_search(window, desktop, Atspi, "compact")
     subprocess.run(["xdotool", "key", "ctrl+f"], check=True)
