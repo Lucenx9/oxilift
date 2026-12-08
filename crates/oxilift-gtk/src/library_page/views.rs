@@ -313,6 +313,7 @@ fn app_identity_cell(
 ) -> gtk::Widget {
     let row = gtk::Grid::new();
     row.add_css_class("ox-library-identity");
+    row.set_valign(gtk::Align::Center);
     row.set_column_spacing(10);
     row.attach(
         &widgets::app_tile(&entry.name, entry.icon.as_deref(), 28),
@@ -695,6 +696,15 @@ mod tests {
         window.add_css_class("oxilift");
         present_and_wait_for_layout(&window);
         assert_fits_horizontally(&scroll);
+
+        let label_center = |text| {
+            let bounds = find_label(view.upcast_ref(), text)
+                .and_then(|label| label.compute_bounds(&view))
+                .expect("Expected bounds for the Library label");
+            bounds.y() + bounds.height() / 2.0
+        };
+        let offset = label_center("Example") - label_center(&gettext("Running"));
+        assert!(offset.abs() <= 1.0, "App name is {offset} px off-center");
 
         let Some(version) = find_label(view.upcast_ref(), &gettext("Version")) else {
             panic!("Missing Version column heading");
