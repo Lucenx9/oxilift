@@ -311,8 +311,11 @@ fn filter_chip(f: Filter, text: &str, a: &BuildArgs) -> (Filter, gtk::ToggleButt
     // The caption and count are child labels; name the button itself.
     b.update_property(&[gtk::accessible::Property::Label(text)]);
     let inner = hbox(5);
-    inner.append(&label(text, &[]));
+    let caption = label(text, &[]);
+    caption.set_valign(gtk::Align::BaselineCenter);
+    inner.append(&caption);
     let count = label("0", &["ox-count"]);
+    count.set_valign(gtk::Align::BaselineCenter);
     inner.append(&count);
     b.set_child(Some(&inner));
     let q = a.query.clone();
