@@ -482,15 +482,13 @@ progressbar.ox-progress > trough > progress { min-height: 4px; border-radius: 2p
 .ox-sidebar-head { min-height: 52px; padding: 0 10px; }
 button.ox-back { min-height: 32px; padding: 0 8px; border-radius: 6px; }
 button.ox-back .ox-title { font-size: 1.05rem; }
-.ox-settings-about { border-top: 1px solid @ox_border; font-size: 0.825rem; }
-.ox-settings-about-content { padding: 14px 18px; }
-.ox-about-name { font-size: 0.9rem; font-weight: 500; }
 .ox-settings-sidebar { background: @ox_bg_sidebar; border-right: 1px solid @ox_border; }
 .ox-settings-sidebar:dir(rtl) { border-right: none; border-left: 1px solid @ox_border; }
 .ox-settings-split.ox-collapsed .ox-settings-sidebar { border-left: none; border-right: none; }
 .ox-settings-main { padding: 24px 28px; }
 .ox-settings-heading { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; }
 .ox-settings-results .ox-settings-heading.category { font-size: 1.075rem; }
+.ox-settings-group-heading { font-size: 1rem; letter-spacing: 0; }
 textview.ox-license-text { font-size: 1.08rem; }
 flowbox.ox-watch-folders > flowboxchild:hover,
 flowbox.ox-watch-folders > flowboxchild:active {
@@ -504,6 +502,8 @@ dropdown.ox-select > button, button.ox-select {
   min-height: 28px; padding: 0 10px; font-size: 0.9rem; border-radius: 7px;
   border: 1px solid @ox_border_strong; background: @ox_surface; box-shadow: none;
 }
+button.ox-select.link { color: @ox_text; }
+button.ox-select.link, button.ox-select.link > label { text-decoration-line: none; }
 dropdown.ox-select > button:hover:not(:disabled), button.ox-select:hover:not(:disabled) {
   background-color: mix(@ox_surface, @ox_text, 0.06);
 }

@@ -1552,22 +1552,62 @@ msgstr "追蹤"
 msgid "Log level"
 msgstr "紀錄層級"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:567
+#: crates/oxilift-gtk/src/settings_page/sections.rs:569
+msgid "About Oxilift"
+msgstr "關於 Oxilift"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:573
+msgid "Copy version"
+msgstr "複製版本號碼"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:577
+msgid "Version copied"
+msgstr "已複製版本號碼"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:579
+msgid "Version {}"
+msgstr "版本 {}"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:588
+msgid "Project website"
+msgstr "專案網站"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:589
+msgid "Open website"
+msgstr "開啟網站"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:592
+msgid "GitHub repository"
+msgstr "GitHub 儲存庫"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:593
+msgid "Star on GitHub"
+msgstr "在 GitHub 上按星號"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:596
 msgid "Legal"
 msgstr "法律資訊"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:568
-#: crates/oxilift-gtk/src/settings_page/sections.rs:577
+#: crates/oxilift-gtk/src/settings_page/sections.rs:597
+#: crates/oxilift-gtk/src/settings_page/sections.rs:621
 msgid "Oxilift license"
 msgstr "Oxilift 授權條款"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:569
+#: crates/oxilift-gtk/src/settings_page/sections.rs:598
 msgid "GNU GPL version 3 or later"
 msgstr "GNU GPL 第 3 版或更新版本"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:570
+#: crates/oxilift-gtk/src/settings_page/sections.rs:599
 msgid "View license"
 msgstr "檢視授權條款"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:603
+msgid "Privacy notice"
+msgstr "隱私權聲明"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:606
+msgid "Read notice"
+msgstr "閱讀聲明"
 
 #: crates/oxilift-gtk/src/settings_page/system.rs:36
 msgid ""

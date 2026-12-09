@@ -1587,22 +1587,62 @@ msgstr "Traccia"
 msgid "Log level"
 msgstr "Livello di log"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:567
+#: crates/oxilift-gtk/src/settings_page/sections.rs:569
+msgid "About Oxilift"
+msgstr "Informazioni su Oxilift"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:573
+msgid "Copy version"
+msgstr "Copia versione"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:577
+msgid "Version copied"
+msgstr "Versione copiata"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:579
+msgid "Version {}"
+msgstr "Versione {}"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:588
+msgid "Project website"
+msgstr "Sito del progetto"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:589
+msgid "Open website"
+msgstr "Apri sito"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:592
+msgid "GitHub repository"
+msgstr "Repository GitHub"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:593
+msgid "Star on GitHub"
+msgstr "Dai una stella su GitHub"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:596
 msgid "Legal"
 msgstr "Note legali"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:568
-#: crates/oxilift-gtk/src/settings_page/sections.rs:577
+#: crates/oxilift-gtk/src/settings_page/sections.rs:597
+#: crates/oxilift-gtk/src/settings_page/sections.rs:621
 msgid "Oxilift license"
 msgstr "Licenza di Oxilift"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:569
+#: crates/oxilift-gtk/src/settings_page/sections.rs:598
 msgid "GNU GPL version 3 or later"
 msgstr "GNU GPL versione 3 o successive"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:570
+#: crates/oxilift-gtk/src/settings_page/sections.rs:599
 msgid "View license"
 msgstr "Mostra licenza"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:603
+msgid "Privacy notice"
+msgstr "Informativa sulla privacy"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:606
+msgid "Read notice"
+msgstr "Leggi informativa"
 
 #: crates/oxilift-gtk/src/settings_page/system.rs:36
 msgid ""

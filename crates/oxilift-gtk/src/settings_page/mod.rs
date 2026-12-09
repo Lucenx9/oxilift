@@ -40,7 +40,13 @@ struct Section {
     icon: &'static str,
     title: String,
     root: gtk::Box,
-    group: gtk::Box,
+    groups: Vec<Group>,
+}
+
+struct Group {
+    title: Option<gtk::Label>,
+    root: gtk::Box,
+    panel: gtk::Box,
     rows: Vec<(String, gtk::Widget)>,
 }
 
@@ -50,41 +56,79 @@ impl Section {
         let title_label = heading(title);
         title_label.add_css_class("category");
         root.append(&title_label);
-        let group = vbox(0);
-        group.add_css_class("ox-panel");
-        group.add_css_class("ox-set-group");
-        root.append(&group);
+        let group = Group::new(None);
+        root.append(&group.root);
         Self {
             id,
             icon,
             title: title.to_owned(),
             root,
-            group,
-            rows: Vec::new(),
+            groups: vec![group],
         }
     }
 
-    /// The row is found by `search` and by every text it shows, such as
-    /// its description ("For rollback").
     fn push(&mut self, search: &str, row: gtk::Box) {
-        self.group.append(&row);
-        self.rows.push((normalize_search(search), row.upcast()));
+        self.groups[0].push(search, row);
     }
 
     fn add(&mut self, (search, row): (String, gtk::Box)) {
         self.push(&search, row);
     }
 
-    /// Shows the rows matching `query` (all when the title matches);
-    /// returns whether any are shown.
+    fn add_group(&mut self, group: Group) {
+        self.root.append(&group.root);
+        self.groups.push(group);
+    }
+
     fn filter(&self, query: &str) -> bool {
         let all = query.is_empty() || normalize_search(&self.title).contains(query);
+        let mut any = false;
+        for group in &self.groups {
+            any |= group.filter(query, all);
+        }
+        any
+    }
+}
+
+impl Group {
+    fn new(title: Option<&str>) -> Self {
+        let root = vbox(8);
+        let title = title.map(|text| {
+            let label = heading(text);
+            label.add_css_class("ox-settings-group-heading");
+            root.append(&label);
+            label
+        });
+        let panel = vbox(0);
+        panel.add_css_class("ox-panel");
+        panel.add_css_class("ox-set-group");
+        root.append(&panel);
+        Self {
+            title,
+            root,
+            panel,
+            rows: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, search: &str, row: gtk::Box) {
+        self.panel.append(&row);
+        self.rows.push((normalize_search(search), row.upcast()));
+    }
+
+    fn filter(&self, query: &str, all: bool) -> bool {
+        let all = all
+            || self
+                .title
+                .as_ref()
+                .is_some_and(|title| normalize_search(&title.text()).contains(query));
         let mut any = false;
         for (search, row) in &self.rows {
             let shown = all || search.contains(query) || labels_match(row, query);
             row.set_visible(shown);
             any |= shown;
         }
+        self.root.set_visible(any);
         any
     }
 }
@@ -139,7 +183,7 @@ impl SettingsPage {
             appearance,
             sections::notifications(&ctx),
             sections::advanced(&ctx),
-            sections::legal(),
+            sections::about(&emit),
         ];
 
         let nav = section_navigation(&sections);
@@ -499,7 +543,6 @@ fn sidebar(nav: &gtk::ListBox, exit: &gtk::Button) -> gtk::Box {
     scroll.set_vexpand(true);
     scroll.set_child(Some(&clamp(nav)));
     side.append(&scroll);
-    side.append(&about());
     side
 }
 
@@ -528,28 +571,6 @@ fn section_navigation(sections: &[Section]) -> gtk::ListBox {
     nav.set_margin_end(8);
     nav.set_valign(gtk::Align::Start);
     nav
-}
-
-fn about() -> gtk::Box {
-    let foot = vbox(0);
-    foot.add_css_class("ox-settings-about");
-    let content = vbox(2);
-    content.add_css_class("ox-settings-about-content");
-    let name = hbox(8);
-    let mark = gtk::Image::from_icon_name(crate::APP_ID);
-    mark.set_pixel_size(16);
-    name.append(&mark);
-    name.append(&label("Oxilift", &["ox-about-name"]));
-    name.append(&label(
-        env!("CARGO_PKG_VERSION"),
-        &["ox-mono-small", "ox-subtle"],
-    ));
-    content.append(&name);
-    let line = label(&system::toolkit_line(), &["ox-subtle", "ox-label"]);
-    line.set_wrap(true);
-    content.append(&line);
-    foot.append(&clamp(&content));
-    foot
 }
 
 fn header(back: &gtk::Button, search_area: &adw::Clamp) -> adw::HeaderBar {
