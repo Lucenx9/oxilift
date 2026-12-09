@@ -13,6 +13,7 @@ mod compare;
 mod delta;
 mod discovery;
 mod identity;
+mod prerelease;
 mod server;
 mod staged;
 mod suggestions;
