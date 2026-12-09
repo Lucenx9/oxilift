@@ -86,7 +86,12 @@ fn require_missing(path: &Path) -> Result<()> {
     match path.metadata() {
         Ok(meta) if meta.is_file() => Err(LibraryError::ImagePresent),
         Ok(_) => Ok(()),
-        Err(error) if fsutil::path_is_missing(&error) => Ok(()),
+        Err(error)
+            if fsutil::path_is_missing(&error)
+                || error.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) =>
+        {
+            Ok(())
+        }
         Err(error) => Err(LibraryError::io("checking the recorded AppImage path")(
             error,
         )),

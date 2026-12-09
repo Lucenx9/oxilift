@@ -88,6 +88,27 @@ fn locating_a_missing_image_rejects_other_bytes_and_stale_requests() {
 }
 
 #[test]
+fn locating_an_image_with_a_circular_recorded_path() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Notes.AppImage", "1.0");
+    let mut installed = lib
+        .install(&image, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let broken = installed.path.clone();
+    let moved = env.downloads.join("Moved.AppImage");
+    std::fs::rename(&broken, &moved).unwrap();
+    std::os::unix::fs::symlink(&broken, &broken).unwrap();
+
+    lib.locate_appimage(&installed, &moved).unwrap();
+
+    installed.path = moved;
+    assert_current_installation(&lib, &installed);
+    assert_eq!(broken.read_link().unwrap(), broken);
+}
+
+#[test]
 fn failed_locate_save_restores_the_launcher_and_can_retry() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
