@@ -218,7 +218,7 @@ fn set_desktop_name(entry: &mut DesktopFile, app: &AppRecord) {
     let fallback = app.blank_desktop_name().is_some();
     if custom {
         entry.remove(MAIN_GROUP, "Name");
-    } else if fallback {
+    } else {
         entry.remove_blank_name_translations();
     }
     let name = app.menu_name();

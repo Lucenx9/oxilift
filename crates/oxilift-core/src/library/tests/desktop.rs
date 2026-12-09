@@ -106,22 +106,23 @@ fn desktop_names_survive_install_rename_and_reset() {
 }
 
 #[test]
-fn blank_desktop_names_keep_literal_fallback_names_in_the_menu() {
+fn menu_names_fall_back_when_localized_names_are_blank() {
     let id = "org.example.Tool";
-    for (filename, name) in [
-        (r"North\south-1.0.AppImage", r"North\south"),
-        (" .AppImage", " .AppImage"),
-        ("\t.AppImage", "\t.AppImage"),
-        ("North\tSouth.AppImage", "North\tSouth"),
-        ("   ", id),
+    for (filename, packaged_name, name) in [
+        ("Tool-1.0.AppImage", "Tool", "Tool"),
+        (r"North\south-1.0.AppImage", "", r"North\south"),
+        (" .AppImage", "", " .AppImage"),
+        ("\t.AppImage", "", "\t.AppImage"),
+        ("North\tSouth.AppImage", "", "North\tSouth"),
+        ("   ", "", id),
     ] {
         let env = env();
         let path = env.downloads.join(filename);
+        let desktop = format!(
+            "[Desktop Entry]\nType=Application\nName={packaged_name}\nName[en]=Old\nName[en]=\\s\nName[it]=\\s\nName[it]=Strumento\nExec=AppRun\n"
+        );
         Fixture::default()
-            .file(
-                &format!("{id}.desktop"),
-                b"[Desktop Entry]\nType=Application\nName=\nName[en]=Old\nName[en]=\\s\nName[it]=\\s\nName[it]=Strumento\nExec=AppRun\n",
-            )
+            .file(&format!("{id}.desktop"), desktop.as_bytes())
             .write_to(&path)
             .unwrap();
         let info = appimage::inspect(&path).unwrap();
