@@ -61,6 +61,8 @@ still matches even if its package has no desktop ID. The library keeps the
 selected file in place and updates the existing record and stable launcher.
 If the selection is a symlink, the library records that link so later removal
 leaves its target in place.
+If the recorded path has a symlink loop, locating treats it as missing and
+leaves the old link untouched.
 It adds owner execute permission to the verified file if needed. Settings and
 kept versions retain their original records. The update receipt
 also covers this path change if Oxilift exits between switching the launcher
