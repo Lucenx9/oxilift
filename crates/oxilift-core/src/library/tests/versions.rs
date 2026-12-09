@@ -50,7 +50,13 @@ fn update_keeps_previous_version_and_rollback_swaps() {
 }
 
 #[test]
-fn rollback_uses_an_existing_copy_when_a_newer_copy_is_missing() {
+fn rollback_uses_an_intact_copy_when_a_newer_copy_is_unusable() {
+    for replaced in [false, true] {
+        assert_rollback_uses_intact_copy(replaced);
+    }
+}
+
+fn assert_rollback_uses_intact_copy(replaced: bool) {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
     let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
@@ -70,7 +76,15 @@ fn rollback_uses_an_existing_copy_when_a_newer_copy_is_missing() {
     let duplicate = &lib.get(id).unwrap().versions[0];
     assert_eq!(duplicate.sha256, old.sha256);
     assert_ne!(duplicate.path, original);
-    std::fs::remove_file(&duplicate.path).unwrap();
+    let duplicate_path = duplicate.path.clone();
+    let replacement = if replaced {
+        let replacement = fixture(&env, "Replacement.AppImage", "4.0");
+        std::fs::rename(&replacement.path, &duplicate_path).unwrap();
+        Some(replacement.sha256)
+    } else {
+        std::fs::remove_file(&duplicate_path).unwrap();
+        None
+    };
     let mut lib = Library::open(env.paths.clone()).unwrap();
 
     lib.rollback(id, &old.sha256, 3).unwrap();
@@ -80,6 +94,9 @@ fn rollback_uses_an_existing_copy_when_a_newer_copy_is_missing() {
         appimage::sha256_file(&env.paths.launcher(id)).unwrap(),
         old.sha256
     );
+    if let Some(sha256) = replacement {
+        assert_eq!(appimage::sha256_file(&duplicate_path).unwrap(), sha256);
+    }
 }
 
 #[test]

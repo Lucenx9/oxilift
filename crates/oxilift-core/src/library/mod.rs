@@ -223,26 +223,26 @@ impl Library {
         let app = self
             .get(id)
             .ok_or_else(|| LibraryError::NotFound(id.into()))?;
-        let kept = app
-            .versions
-            .iter()
-            .filter(|v| v.sha256 == sha256)
-            // Reinstalling a release can leave more than one copy of its bytes.
+        let matching = app.versions.iter().filter(|v| v.sha256 == sha256);
+        let kept = matching
+            .clone()
             .min_by_key(|v| !v.path.is_file())
             .ok_or_else(|| LibraryError::NoSuchVersion {
                 id: id.into(),
                 version: sha256.into(),
             })?;
-        if launcher::is_running(&app.path) || launcher::is_running(&kept.path) {
+        if launcher::is_running(&app.path) {
             return Err(LibraryError::Running(app.name.clone()));
         }
-        let name = self.placement_filename(id, &kept.path);
-        let mut info = appimage::inspect_with_filename(&kept.path, Some(&name))?;
-        if info.sha256 != kept.sha256 {
-            return Err(LibraryError::Changed(kept.path.display().to_string()));
-        }
-        if let Some(name) = &kept.fallback_name {
-            info.name.clone_from(name);
+        // A reinstalled release can have several kept paths for the same digest.
+        let mut info = self.inspect_kept_version(id, kept).or_else(|error| {
+            matching
+                .filter(|other| other.path != kept.path)
+                .find_map(|other| self.inspect_kept_version(id, other).ok())
+                .ok_or(error)
+        })?;
+        if launcher::is_running(&info.path) {
+            return Err(LibraryError::Running(app.name.clone()));
         }
         // A filename-based ID can differ if the installed copy was renamed.
         if info.app_id != app.package_id() && info.desktop_entry.is_none() {
@@ -250,7 +250,7 @@ impl Library {
             info.name.clone_from(&app.name);
         }
         let opts = InstallOptions {
-            mode: if kept.path.is_symlink() {
+            mode: if info.path.is_symlink() {
                 InstallMode::InPlace
             } else {
                 InstallMode::Move
@@ -267,6 +267,18 @@ impl Library {
             },
         )
         .map(|_| ())
+    }
+
+    fn inspect_kept_version(&self, id: &str, kept: &KeptVersion) -> Result<appimage::AppImageInfo> {
+        let name = self.placement_filename(id, &kept.path);
+        let mut info = appimage::inspect_with_filename(&kept.path, Some(&name))?;
+        if info.sha256 != kept.sha256 {
+            return Err(LibraryError::Changed(kept.path.display().to_string()));
+        }
+        if let Some(name) = &kept.fallback_name {
+            info.name.clone_from(name);
+        }
+        Ok(info)
     }
 
     pub fn mark_launched(&mut self, id: &str) -> Result<()> {
