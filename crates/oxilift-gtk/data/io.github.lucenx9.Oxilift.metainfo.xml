@@ -56,6 +56,17 @@
     <mediatype>application/x-iso9660-appimage</mediatype>
   </provides>
   <releases>
+    <release version="0.1.2" date="2026-12-09">
+      <description>
+        <ul>
+          <li>Locate moved AppImages and reconnect them to their existing library entries.</li>
+          <li>Check for Oxilift updates on demand from Settings in installations created by the binary installer.</li>
+          <li>Find more GitHub update sources and see when a missing checksum blocks an update.</li>
+          <li>Recover interrupted updates more reliably and restore an intact copy when rolling back.</li>
+          <li>Keep the Library and import controls usable in narrow windows and at large text sizes.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-07">
       <description>
         <ul>
