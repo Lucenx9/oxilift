@@ -75,10 +75,16 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
     menu.append(&description);
     status.append(&menu);
     if entry.missing {
-        let missing = status_label(
-            &gettext("File missing"),
-            &["ox-label", "ox-library-missing"],
-        );
+        let text = gettext("File missing");
+        let classes = &["ox-label", "ox-library-missing"];
+        let missing = if compact {
+            let warning = wrapped(&text, classes);
+            // Avoid measuring the row with the warning wrapped one letter per line.
+            warning.set_width_chars(5);
+            warning
+        } else {
+            label(&text, classes)
+        };
         missing.set_tooltip_text(Some(&fill(
             "Not found at {}",
             &[&crate::paths_display(&entry.path)],
