@@ -11,7 +11,7 @@ use crate::widgets::{self, hbox, label};
 
 pub(super) struct Card {
     pub widget: gtk::Widget,
-    pub rollback: Vec<(String, gtk::Button)>,
+    rollback: Vec<(KeptVersion, gtk::Button)>,
     in_use: gtk::Label,
 }
 
@@ -20,10 +20,17 @@ impl Card {
         self.in_use.set_visible(running);
     }
 
-    pub(super) fn focused_rollback(&self) -> Option<&str> {
+    pub(super) fn focused_rollback(&self) -> Option<&KeptVersion> {
         self.rollback
             .iter()
-            .find_map(|(digest, button)| button.is_focus().then_some(digest.as_str()))
+            .find_map(|(version, button)| button.is_focus().then_some(version))
+    }
+
+    pub(super) fn focus_rollback(&self, version: &KeptVersion) -> bool {
+        self.rollback
+            .iter()
+            .find(|(candidate, _)| candidate == version)
+            .is_some_and(|(_, button)| button.is_sensitive() && button.grab_focus())
     }
 }
 
@@ -67,7 +74,7 @@ pub(super) fn versions(ctx: &Ctx) -> Card {
     for version in kept {
         let (row, button) = kept_row(ctx, version);
         body.append(&row);
-        rollback.push((version.sha256.clone(), button));
+        rollback.push((version.clone(), button));
     }
     Card {
         widget: card.upcast(),
@@ -137,4 +144,40 @@ pub(super) fn versions_note(ctx: &Ctx) -> gtk::Widget {
     let l = label(&text, &["ox-muted"]);
     l.set_wrap(true);
     l.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn rollback_focus_distinguishes_copies_of_the_same_version() {
+        let kept: KeptVersion = serde_json::from_value(serde_json::json!({
+            "version": "1.0", "path": "/apps/older.AppImage",
+            "sha256": "same-digest", "size": 1, "installed_at": 1,
+        }))
+        .unwrap();
+        let mut missing = kept.clone();
+        missing.path = "/apps/newer.AppImage".into();
+        let disabled = gtk::Button::with_label("Roll back");
+        disabled.set_sensitive(false);
+        let enabled = gtk::Button::with_label("Roll back");
+        let row = hbox(0);
+        row.append(&disabled);
+        row.append(&enabled);
+        let card = Card {
+            widget: row.upcast(),
+            rollback: vec![(missing.clone(), disabled), (kept.clone(), enabled.clone())],
+            in_use: gtk::Label::new(None),
+        };
+        let window = gtk::Window::builder().child(&card.widget).build();
+        window.present();
+
+        assert!(card.focus_rollback(&kept));
+        assert!(enabled.is_focus());
+        assert_eq!(card.focused_rollback(), Some(&kept));
+        assert!(!card.focus_rollback(&missing));
+        window.close();
+    }
 }
