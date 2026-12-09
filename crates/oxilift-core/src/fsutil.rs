@@ -177,11 +177,12 @@ pub(crate) fn open_regular_follow(path: &Path) -> io::Result<Option<std::fs::Fil
     open_regular_with(path, OFlags::empty())
 }
 
+/// A symlink loop resolves to nothing, so it counts as a missing path.
 pub(crate) fn path_is_missing(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-    )
+    ) || error.raw_os_error() == Some(Errno::LOOP.raw_os_error())
 }
 
 fn open_regular_with(path: &Path, extra: OFlags) -> io::Result<Option<std::fs::File>> {
