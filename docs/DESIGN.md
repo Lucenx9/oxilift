@@ -47,7 +47,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - The update source editor keeps its input and action buttons visible as instructions and validation messages scroll. It accepts an update string or a GitHub repository or release link. A link follows a unique matching AppImage on the repository's latest stable release.
 
 ### 3. Updates
-- **Check now** sits in the header. Check status and time appear above the results at every window width.
+- **Check now** sits in the header. Check status and time appear above the results at every window width. During a check, the button keeps keyboard focus and repeated manual requests leave the current check running. Changing an update source from Updates can queue a fresh check.
 - The first group shows updates the user can start, retry, or approve. Its bulk action counts the same apps. The first group gives way to check results when there are no jobs, including an explicit incomplete-check state.
 - Update activity shows queued, downloading, paused, verifying, staged, and failed jobs with their available controls. Row metadata groups version change, size, and source. Downloads show progress, speed, and ETA when known.
 - When a required SHA-256 checksum is unavailable, the activity row shows **Update blocked** and explains that the installed version stays in use. **Open release** opens the page for the detected GitHub release. When there is no release page, the row offers **Check again**. **Check now** can recheck all sources.

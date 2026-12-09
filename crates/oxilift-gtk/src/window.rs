@@ -767,7 +767,7 @@ impl Ui {
                     match result {
                         Ok(()) => {
                             ui.reload();
-                            ui.center.check();
+                            ui.center.check_after_source_change();
                         }
                         Err(e) => {
                             ui.toast(&fill(
@@ -800,7 +800,7 @@ impl Ui {
                 }
                 ui.reload();
                 if check_updates {
-                    ui.center.check();
+                    ui.center.check_after_source_change();
                 }
             },
         );

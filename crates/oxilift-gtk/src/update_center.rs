@@ -76,7 +76,7 @@ pub struct UpdateCenter {
     metered: Cell<bool>,
     /// Retried updates that wait for a check to find them again.
     retry: RefCell<HashSet<String>>,
-    /// A check was asked for while one ran; it may predate the request.
+    /// A source changed while a check was running.
     check_again: Cell<bool>,
     pause_suggestions: watch::Sender<bool>,
     suggesting: Cell<bool>,
@@ -240,7 +240,6 @@ impl UpdateCenter {
     /// policies, queues what was found.
     pub fn check(&self) {
         if self.state.borrow().checking {
-            self.check_again.set(true);
             return;
         }
         {
@@ -263,6 +262,15 @@ impl UpdateCenter {
                 center.finish_check(found, retries);
             }
         });
+    }
+
+    /// The current check may have read the previous source.
+    pub fn check_after_source_change(&self) {
+        if self.state.borrow().checking {
+            self.check_again.set(true);
+        } else {
+            self.check();
+        }
     }
 
     fn suggest_sources(&self) {
@@ -929,10 +937,56 @@ mod tests {
     }
 
     #[test]
-    fn suggestions_wait_until_configured_checks_finish() {
+    fn repeated_manual_checks_do_not_queue_another_pass() {
         with_update_center(|center| {
             center.check();
+            assert!(center.state().checking);
+
             center.check();
+            center.finish_check(Ok(Found::default()), HashSet::new());
+            assert!(
+                !center.state().checking,
+                "the first check should finish without a second pass"
+            );
+
+            center.check();
+            assert!(
+                center.state().checking,
+                "another manual check should work once idle"
+            );
+        });
+    }
+
+    #[test]
+    fn retry_requested_during_a_check_starts_one_follow_up() {
+        with_update_center(|center| {
+            center.state.borrow_mut().pending.insert(
+                "example".into(),
+                Pending {
+                    available: Some(example_update()),
+                    job: Some(failed("download failed")),
+                    ..Pending::default()
+                },
+            );
+            center.check();
+            center.update("example");
+            assert!(center.retry.borrow().contains("example"));
+
+            center.finish_check(Ok(Found::default()), HashSet::new());
+            assert!(center.state().checking);
+            assert!(center.retry.borrow().is_empty());
+
+            center.finish_check(Ok(Found::default()), HashSet::from(["example".into()]));
+            assert!(!center.state().checking);
+        });
+    }
+
+    #[test]
+    fn source_changes_queue_one_more_check_before_suggestions_start() {
+        with_update_center(|center| {
+            center.check();
+            center.check_after_source_change();
+            center.check_after_source_change();
 
             assert!(center.state().checking);
             assert!(*center.pause_suggestions.borrow());
