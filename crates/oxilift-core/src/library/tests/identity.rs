@@ -329,6 +329,38 @@ fn an_allocated_library_key_does_not_match_an_unrelated_package_id() {
 }
 
 #[test]
+fn blank_desktop_names_keep_their_package_identity_across_updates() {
+    let env = env();
+    let build = |filename: &str, version: &str| {
+        let path = env.downloads.join(filename);
+        Fixture::app("tool", "", version).write_to(&path).unwrap();
+        appimage::inspect(&path).unwrap()
+    };
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(
+        &build("Tool-1.0.AppImage", "1.0"),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    // The old record stored the raw blank name in the display name field.
+    let mut old = serde_json::to_value(lib.apps()).unwrap();
+    old[0]["name"] = "".into();
+    old[0]["package"] = serde_json::json!({"id": "tool", "declared_id": null});
+    std::fs::write(env.paths.library_file(), old.to_string()).unwrap();
+
+    for (filename, version, name) in [
+        ("Renamed-2.0.AppImage", "2.0", "Renamed"),
+        ("Latest-3.0.AppImage", "3.0", "Latest"),
+    ] {
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        lib.install_update("tool", &build(filename, version), 2)
+            .unwrap();
+        assert_eq!(lib.get("tool").unwrap().name, name);
+        assert!(lib.import_match(&package(&env, "tool", name, "9.0")).1);
+    }
+}
+
+#[test]
 fn legacy_desktop_id_matches_an_update_with_a_different_appstream_id() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();

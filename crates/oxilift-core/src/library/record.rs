@@ -70,6 +70,8 @@ pub struct KeptVersion {
     pub sha256: String,
     pub size: u64,
     pub installed_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) fallback_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +114,8 @@ pub struct AppRecord {
 pub(super) struct PackageIdentity {
     pub id: String,
     pub declared_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank_desktop_name: Option<String>,
 }
 
 impl AppRecord {
@@ -126,6 +130,7 @@ impl AppRecord {
             package: Some(PackageIdentity {
                 id: info.app_id.clone(),
                 declared_id: info.declared_id.clone(),
+                blank_desktop_name: info.blank_desktop_name().map(str::to_owned),
             }),
             name: info.name.clone(),
             version: info.version.clone(),
@@ -163,6 +168,10 @@ impl AppRecord {
 
     pub fn menu_name(&self) -> &str {
         self.settings.menu_name.as_deref().unwrap_or(&self.name)
+    }
+
+    pub(crate) fn blank_desktop_name(&self) -> Option<&str> {
+        self.package.as_ref()?.blank_desktop_name.as_deref()
     }
 
     /// Command name used for the optional PATH link.

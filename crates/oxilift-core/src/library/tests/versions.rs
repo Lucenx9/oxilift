@@ -50,6 +50,40 @@ fn update_keeps_previous_version_and_rollback_swaps() {
 }
 
 #[test]
+fn rollback_uses_the_original_filename_for_a_blank_desktop_name() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let id = "org.example.Tool";
+    let occupied = env.paths.apps_dir.join("Tool.AppImage");
+    std::fs::create_dir_all(&env.paths.apps_dir).unwrap();
+    std::fs::write(&occupied, b"unrelated file").unwrap();
+    let original = env.downloads.join("Tool.AppImage");
+    Fixture::app(id, "", "1.0").write_to(&original).unwrap();
+    let old = appimage::inspect(&original).unwrap();
+    let installed = lib.install(&old, &InstallOptions::default()).unwrap();
+    assert_eq!(installed.path, env.paths.apps_dir.join("Tool (2).AppImage"));
+    let newer = env.downloads.join("Tool-2.0.AppImage");
+    Fixture::app(id, "Tool", "2.0").write_to(&newer).unwrap();
+    lib.install(
+        &appimage::inspect(&newer).unwrap(),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    assert!(lib.get(id).unwrap().versions[0]
+        .path
+        .starts_with(env.paths.versions_dir(id)));
+
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.rollback(id, &old.sha256, 2).unwrap();
+
+    let restored = lib.get(id).unwrap();
+    assert_eq!(restored.name, "Tool");
+    assert_eq!(restored.path, env.paths.apps_dir.join("Tool (2).AppImage"));
+    assert_eq!(restored.sha256, old.sha256);
+    assert_eq!(std::fs::read(occupied).unwrap(), b"unrelated file");
+}
+
+#[test]
 fn pruning_keeps_unrelated_objects_at_old_version_paths() {
     for directory in [false, true] {
         let env = env();

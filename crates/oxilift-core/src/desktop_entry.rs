@@ -82,11 +82,21 @@ impl DesktopFile {
 
     /// Removes `key` (and its localized variants) from `group`.
     pub fn remove(&mut self, group: &str, key: &str) {
+        self.remove_where(group, |k, _| {
+            k == key || k.strip_prefix(key).is_some_and(|r| r.starts_with('['))
+        });
+    }
+
+    pub(crate) fn remove_blank_name_translations(&mut self) {
+        self.remove_where(MAIN_GROUP, |key, value| {
+            key.starts_with("Name[") && value_is_blank(value)
+        });
+    }
+
+    fn remove_where(&mut self, group: &str, matches: impl Fn(&str, &str) -> bool) {
         let doomed: Vec<usize> = self
             .entries(group)
-            .filter(|(k, _, _)| {
-                *k == key || k.strip_prefix(key).is_some_and(|r| r.starts_with('['))
-            })
+            .filter(|(key, value, _)| matches(key, value))
             .map(|(_, _, i)| i)
             .collect();
         for idx in doomed.into_iter().rev() {
@@ -169,6 +179,19 @@ impl DesktopFile {
         }
         Some(end)
     }
+}
+
+/// Whether a desktop entry value consists only of literal or escaped whitespace.
+pub(crate) fn value_is_blank(value: &str) -> bool {
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if matches!(chars.next(), Some('s' | 't' | 'n' | 'r')) => {}
+            c if c.is_whitespace() => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 impl std::fmt::Display for DesktopFile {

@@ -106,6 +106,51 @@ fn desktop_names_survive_install_rename_and_reset() {
 }
 
 #[test]
+fn blank_desktop_names_keep_literal_fallback_names_in_the_menu() {
+    let id = "org.example.Tool";
+    for (filename, name) in [
+        (r"North\south-1.0.AppImage", r"North\south"),
+        (" .AppImage", " .AppImage"),
+        ("\t.AppImage", "\t.AppImage"),
+        ("North\tSouth.AppImage", "North\tSouth"),
+        ("   ", id),
+    ] {
+        let env = env();
+        let path = env.downloads.join(filename);
+        Fixture::default()
+            .file(
+                &format!("{id}.desktop"),
+                b"[Desktop Entry]\nType=Application\nName=\nName[en]=\\s\nName[it]=Strumento\nExec=AppRun\n",
+            )
+            .write_to(&path)
+            .unwrap();
+        let info = appimage::inspect(&path).unwrap();
+        let mut lib = Library::open(env.paths.clone()).unwrap();
+        lib.install(&info, &InstallOptions::default()).unwrap();
+
+        assert_eq!(info.name, name);
+        let desktop = env.paths.desktop_file(id);
+        let keyfile = glib::KeyFile::new();
+        keyfile
+            .load_from_file(&desktop, glib::KeyFileFlags::KEEP_TRANSLATIONS)
+            .unwrap();
+        assert_eq!(
+            keyfile
+                .locale_string("Desktop Entry", "Name", Some("en"))
+                .unwrap(),
+            name
+        );
+        assert_eq!(
+            keyfile
+                .locale_string("Desktop Entry", "Name", Some("it"))
+                .unwrap(),
+            "Strumento"
+        );
+        assert!(DesktopAppInfo::from_filename(desktop).is_some());
+    }
+}
+
+#[test]
 fn same_name_apps_keep_separate_launchers_and_leave_external_integration_alone() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();

@@ -340,7 +340,7 @@ fn check_open_image(
     }
     let self_updated = removal.is_some()
         && app.self_updating
-        && appimage::inspect_file(&app.path, file)
+        && appimage::inspect_file(&app.path, file, None)
             .is_ok_and(|info| matches_self_update(app, &info));
     Ok(Some(self_updated))
 }
