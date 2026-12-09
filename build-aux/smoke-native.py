@@ -494,6 +494,12 @@ def launch_native(handler):
     check_update_source_focus(window, desktop, Atspi)
     click_named(window, desktop, Atspi, "Import")
     check_sidebar_label(desktop, Atspi, "Install")
+    if not handler.launch([Gio.File.new_for_uri("sftp://127.0.0.1/Remote.AppImage")], None):
+        raise RuntimeError("GIO could not launch the handler with a remote file")
+    wait_for(
+        lambda: "Choose an AppImage stored on this device." in accessible_names(desktop, Atspi.Role.LABEL),
+        "an explanation after opening a remote AppImage",
+    )
     subprocess.run(["xdotool", "key", "ctrl+q"], check=True)
     wait_for_quit(Gio, GLib)
     # English was chosen explicitly. Reopen on an Italian desktop with the same config.

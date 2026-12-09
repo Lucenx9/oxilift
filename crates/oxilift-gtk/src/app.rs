@@ -48,10 +48,9 @@ pub fn run() -> glib::ExitCode {
         let ui = ui.clone();
         let restart = restart.clone();
         app.connect_open(move |app, files, _| {
-            let paths: Vec<PathBuf> = files.iter().filter_map(|f| f.path()).collect();
             if let Some(w) = window(app, &ui, &restart) {
                 w.present();
-                w.open(paths);
+                w.open(files);
             }
         });
     }
