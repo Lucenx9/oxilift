@@ -219,7 +219,9 @@ impl Library {
         let kept = app
             .versions
             .iter()
-            .find(|v| v.sha256 == sha256)
+            .filter(|v| v.sha256 == sha256)
+            // Reinstalling a release can leave more than one copy of its bytes.
+            .min_by_key(|v| !v.path.is_file())
             .ok_or_else(|| LibraryError::NoSuchVersion {
                 id: id.into(),
                 version: sha256.into(),
