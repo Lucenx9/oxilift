@@ -19,7 +19,9 @@ impl AppRecord {
     }
 
     pub(crate) fn matches_package(&self, info: &AppImageInfo) -> bool {
-        let same_record = self.package_id() == info.app_id && self.name == info.name;
+        let package_name = self.blank_desktop_name().unwrap_or(&self.name);
+        let incoming_name = info.blank_desktop_name().unwrap_or(&info.name);
+        let same_record = self.package_id() == info.app_id && package_name == incoming_name;
         // A legacy desktop basename can differ from the actual AppStream component.
         if self.package.is_none() && same_record {
             return true;

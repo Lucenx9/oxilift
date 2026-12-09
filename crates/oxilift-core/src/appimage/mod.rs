@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::desktop_entry::DesktopFile;
+use crate::desktop_entry::{value_is_blank, DesktopFile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AppImageKind {
@@ -171,6 +171,16 @@ pub struct AppImageInfo {
     pub self_updating: bool,
 }
 
+impl AppImageInfo {
+    /// The raw packaged name when the display name had to use a fallback.
+    pub(crate) fn blank_desktop_name(&self) -> Option<&str> {
+        self.desktop_entry
+            .as_ref()
+            .and_then(|desktop| desktop.main("Name"))
+            .filter(|name| value_is_blank(name))
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum InspectError {
     #[error("cannot read file: {0}")]
@@ -184,12 +194,24 @@ pub enum InspectError {
 /// Inspects the AppImage at `path`. Reads the whole file once (for the
 /// SHA-256), so call it off the UI thread.
 pub fn inspect(path: &Path) -> Result<AppImageInfo, InspectError> {
-    let file = crate::fsutil::open_regular_follow(path)?
-        .ok_or_else(|| InspectError::NotAppImage("not a regular file".into()))?;
-    inspect_file(path, file)
+    inspect_with_filename(path, None)
 }
 
-pub(crate) fn inspect_file(path: &Path, file: File) -> Result<AppImageInfo, InspectError> {
+/// Read from `path`, using the original filename for metadata fallbacks on rollback.
+pub(crate) fn inspect_with_filename(
+    path: &Path,
+    filename: Option<&str>,
+) -> Result<AppImageInfo, InspectError> {
+    let file = crate::fsutil::open_regular_follow(path)?
+        .ok_or_else(|| InspectError::NotAppImage("not a regular file".into()))?;
+    inspect_file(path, file, filename)
+}
+
+pub(crate) fn inspect_file(
+    path: &Path,
+    file: File,
+    filename: Option<&str>,
+) -> Result<AppImageInfo, InspectError> {
     let size = file.metadata()?.len();
     let rt = runtime::read(&file, size)?;
     // The digest comes from the same open file as everything else, so a
@@ -197,7 +219,13 @@ pub(crate) fn inspect_file(path: &Path, file: File) -> Result<AppImageInfo, Insp
     let sha256 = sha256_at(&file)?;
 
     let payload = read_payload(file, &rt.filesystem, payload::Scope::Full)?;
-    Ok(assemble(path, FileFacts { size, sha256 }, rt, payload))
+    let path_name = path.file_name().unwrap_or_default().to_string_lossy();
+    let facts = FileFacts {
+        filename: filename.unwrap_or(&path_name),
+        size,
+        sha256,
+    };
+    Ok(assemble(path, facts, rt, payload))
 }
 
 /// Reads the root desktop entry for a direct launch using the reviewed descriptor.
@@ -247,29 +275,31 @@ fn read_payload(
     }
 }
 
-struct FileFacts {
+struct FileFacts<'a> {
+    filename: &'a str,
     size: u64,
     sha256: String,
 }
 
 fn assemble(
     path: &Path,
-    FileFacts { size, sha256 }: FileFacts,
+    FileFacts {
+        filename,
+        size,
+        sha256,
+    }: FileFacts<'_>,
     rt: runtime::Runtime,
     p: payload::Payload,
 ) -> AppImageInfo {
     let desktop = p.desktop.as_ref();
     let stream = p.appstream.as_ref();
-    let file_name = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
 
     let name = desktop
         .and_then(|d| d.main("Name"))
+        .filter(|name| !value_is_blank(name))
         .map(str::to_owned)
         .or_else(|| stream.and_then(|s| s.name.clone()))
-        .unwrap_or_else(|| name_from_filename(&file_name));
+        .unwrap_or_else(|| name_from_filename(filename));
     let version = [
         desktop.and_then(|d| d.main("X-AppImage-Version")),
         stream.and_then(|s| s.version.as_deref()),
@@ -278,8 +308,13 @@ fn assemble(
     .flatten()
     .find(|version| !version.trim().is_empty())
     .map(str::to_owned)
-    .or_else(|| version_from_filename(&file_name));
+    .or_else(|| version_from_filename(filename));
     let (app_id, declared_id) = package_ids(&p, &name);
+    let name = if name.trim().is_empty() {
+        app_id.clone()
+    } else {
+        name
+    };
 
     AppImageInfo {
         path: path.to_path_buf(),
@@ -417,20 +452,24 @@ pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
     let stem = name
         .len()
         .checked_sub(".AppImage".len())
-        .filter(|&i| {
-            i > 0
-                && name
-                    .get(i..)
-                    .is_some_and(|e| e.eq_ignore_ascii_case(".AppImage"))
-        })
-        .map_or(name, |i| &name[..i]);
+        .and_then(|i| name.split_at_checked(i))
+        .filter(|(stem, ext)| !stem.trim().is_empty() && ext.eq_ignore_ascii_case(".AppImage"))
+        .map_or(name, |(stem, _)| stem);
     let parts: Vec<&str> = stem.split(['-', '_']).collect();
     match parts.iter().position(|p| looks_like_version(p)) {
         Some(0) | None => (stem.to_owned(), None),
-        Some(i) => (
-            parts[..i].join(" "),
-            Some(parts[i].trim_start_matches(['v', 'V']).to_owned()),
-        ),
+        Some(i) => {
+            let name = parts[..i].join(" ");
+            let name = if name.trim().is_empty() {
+                stem.to_owned()
+            } else {
+                name
+            };
+            (
+                name,
+                Some(parts[i].trim_start_matches(['v', 'V']).to_owned()),
+            )
+        }
     }
 }
 

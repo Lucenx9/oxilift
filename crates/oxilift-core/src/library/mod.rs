@@ -227,11 +227,15 @@ impl Library {
         if launcher::is_running(&app.path) || launcher::is_running(&kept.path) {
             return Err(LibraryError::Running(app.name.clone()));
         }
-        let mut info = appimage::inspect(&kept.path)?;
+        let name = self.placement_filename(id, &kept.path);
+        let mut info = appimage::inspect_with_filename(&kept.path, Some(&name))?;
         if info.sha256 != kept.sha256 {
             return Err(LibraryError::Changed(kept.path.display().to_string()));
         }
-        // Same bytes, but an ID taken from the filename now includes the hash prefix.
+        if let Some(name) = &kept.fallback_name {
+            info.name.clone_from(name);
+        }
+        // A filename-based ID can differ if the installed copy was renamed.
         if info.app_id != app.package_id() && info.desktop_entry.is_none() {
             info.app_id = app.package_id().to_owned();
             info.name.clone_from(&app.name);

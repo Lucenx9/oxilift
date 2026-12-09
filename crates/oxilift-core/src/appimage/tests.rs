@@ -77,6 +77,26 @@ fn falls_back_to_filename_and_themed_icon() {
 }
 
 #[test]
+fn skips_blank_desktop_name_when_inspecting() {
+    let dir = tempfile::tempdir().unwrap();
+    for (desktop, appstream, expected) in [
+        ("", "", "_1.0"),
+        (r"\s\t", "Catalog Tool", "Catalog Tool"),
+        (r"Writer\sPro", "Catalog Tool", r"Writer\sPro"),
+    ] {
+        let xml =
+            format!("<component><id>org.example.Tool</id><name>{appstream}</name></component>");
+        let fixture = Fixture::app("org.example.Tool", desktop, "3.1.0").file(
+            "usr/share/metainfo/org.example.Tool.metainfo.xml",
+            xml.as_bytes(),
+        );
+        let image = write(&dir, "_1.0.AppImage", &fixture);
+
+        assert_eq!(inspect(&image).unwrap().name, expected);
+    }
+}
+
+#[test]
 fn skips_empty_version_metadata_when_inspecting() {
     let dir = tempfile::tempdir().unwrap();
     for (desktop, appstream, expected) in [

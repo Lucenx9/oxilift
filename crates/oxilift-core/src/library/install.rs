@@ -247,6 +247,7 @@ impl Library {
             sha256: old.sha256.clone(),
             size: old.size,
             installed_at: old.installed_at,
+            fallback_name: old.blank_desktop_name().map(|_| old.name.clone()),
         }))
     }
 
@@ -283,13 +284,18 @@ impl Library {
         {
             return Ok(old.path.clone());
         }
-        let name = file_name(&info.path);
-        let name = if info.path.starts_with(self.paths.versions_dir(id)) {
-            name.split_once('-').map_or(name.as_str(), |(_, rest)| rest)
-        } else {
-            &name
-        };
-        Ok(free_name(&self.paths.apps_dir, &info.path, name))
+        let name = self.placement_filename(id, &info.path);
+        Ok(free_name(&self.paths.apps_dir, &info.path, &name))
+    }
+
+    pub(super) fn placement_filename(&self, id: &str, path: &Path) -> String {
+        let name = file_name(path);
+        if path.starts_with(self.paths.versions_dir(id)) {
+            if let Some((_, original)) = name.split_once('-') {
+                return original.to_owned();
+            }
+        }
+        name
     }
 }
 

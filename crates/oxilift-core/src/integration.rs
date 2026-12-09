@@ -195,13 +195,7 @@ fn desktop_entry(
     entry.remove(MAIN_GROUP, "TryExec");
     // GIO would start it over D-Bus and skip Exec; AppImages own no such service.
     entry.remove(MAIN_GROUP, "DBusActivatable");
-    if let Some(name) = &app.settings.menu_name {
-        // A custom name is literal text, and takes precedence in every locale.
-        entry.remove(MAIN_GROUP, "Name");
-        entry.set(MAIN_GROUP, "Name", &name.replace('\\', r"\\"));
-    } else {
-        entry.set(MAIN_GROUP, "Name", app.menu_name());
-    }
+    set_desktop_name(&mut entry, app);
     entry.set(
         MAIN_GROUP,
         "Icon",
@@ -217,6 +211,28 @@ fn desktop_entry(
     );
     entry.set(MAIN_GROUP, "X-Oxilift-AppId", &app.id);
     (entry, main)
+}
+
+fn set_desktop_name(entry: &mut DesktopFile, app: &AppRecord) {
+    let custom = app.settings.menu_name.is_some();
+    let fallback = app.blank_desktop_name().is_some();
+    if custom {
+        entry.remove(MAIN_GROUP, "Name");
+    } else if fallback {
+        entry.remove_blank_name_translations();
+    }
+    let name = app.menu_name();
+    if custom || fallback {
+        let name = name.replace('\0', " ");
+        let keyfile = glib::KeyFile::new();
+        keyfile.set_string(MAIN_GROUP, "Name", &name);
+        let encoded = keyfile
+            .value(MAIN_GROUP, "Name")
+            .map_or(name, |value| value.replace('\t', r"\t"));
+        entry.set(MAIN_GROUP, "Name", &encoded);
+    } else {
+        entry.set(MAIN_GROUP, "Name", name);
+    }
 }
 
 fn valid_desktop_template(parsed: &DesktopFile) -> bool {

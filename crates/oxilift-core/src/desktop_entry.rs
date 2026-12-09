@@ -4,6 +4,8 @@
 //! matters because integration rewrites only a handful of keys of a file the
 //! AppImage author wrote.
 
+use std::collections::HashMap;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesktopFile {
     lines: Vec<String>,
@@ -82,11 +84,26 @@ impl DesktopFile {
 
     /// Removes `key` (and its localized variants) from `group`.
     pub fn remove(&mut self, group: &str, key: &str) {
+        self.remove_where(group, |k, _| {
+            k == key || k.strip_prefix(key).is_some_and(|r| r.starts_with('['))
+        });
+    }
+
+    pub(crate) fn remove_blank_name_translations(&mut self) {
+        // Removing only the last blank entry would expose an older translation.
+        let mut blank_by_key = HashMap::new();
+        for (key, value, _) in self.entries(MAIN_GROUP) {
+            if key.starts_with("Name[") {
+                blank_by_key.insert(key.to_owned(), value_is_blank(value));
+            }
+        }
+        self.remove_where(MAIN_GROUP, |key, _| blank_by_key.get(key) == Some(&true));
+    }
+
+    fn remove_where(&mut self, group: &str, matches: impl Fn(&str, &str) -> bool) {
         let doomed: Vec<usize> = self
             .entries(group)
-            .filter(|(k, _, _)| {
-                *k == key || k.strip_prefix(key).is_some_and(|r| r.starts_with('['))
-            })
+            .filter(|(key, value, _)| matches(key, value))
             .map(|(_, _, i)| i)
             .collect();
         for idx in doomed.into_iter().rev() {
@@ -169,6 +186,19 @@ impl DesktopFile {
         }
         Some(end)
     }
+}
+
+/// Whether a desktop entry value consists only of literal or escaped whitespace.
+pub(crate) fn value_is_blank(value: &str) -> bool {
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if matches!(chars.next(), Some('s' | 't' | 'n' | 'r')) => {}
+            c if c.is_whitespace() => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 impl std::fmt::Display for DesktopFile {
