@@ -879,6 +879,18 @@ mod tests {
     use super::*;
     use oxilift_core::updates::{self, FailureReason, UpdateFailure};
 
+    fn with_update_center(test: impl FnOnce(&UpdateCenter)) {
+        glib::MainContext::new()
+            .with_thread_default(|| {
+                let root = tempfile::tempdir().unwrap();
+                let paths = Paths::under(root.path());
+                let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
+                let center = UpdateCenter::new(&Config::default(), &paths, library).unwrap();
+                test(&center);
+            })
+            .unwrap();
+    }
+
     fn failed(detail: &str) -> JobState {
         JobState::Failed(UpdateFailure {
             reason: FailureReason::Other,
@@ -1268,98 +1280,86 @@ mod tests {
 
     #[test]
     fn a_late_checksum_failure_does_not_block_a_release_after_opt_out() {
-        glib::MainContext::new()
-            .with_thread_default(|| {
-                let root = tempfile::tempdir().unwrap();
-                let paths = Paths::under(root.path());
-                let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
-                let mut config = Config::default();
-                let center = UpdateCenter::new(&config, &paths, library).unwrap();
-                center.state.borrow_mut().pending.insert(
-                    "example".into(),
-                    Pending {
-                        available: Some(example_update()),
-                        job: Some(JobState::Queued),
-                        ..Pending::default()
-                    },
-                );
-                config.updates.require_checksum = false;
-                center.set_config(&config);
+        with_update_center(|center| {
+            center.state.borrow_mut().pending.insert(
+                "example".into(),
+                Pending {
+                    available: Some(example_update()),
+                    job: Some(JobState::Queued),
+                    ..Pending::default()
+                },
+            );
+            let mut config = Config::default();
+            config.updates.require_checksum = false;
+            center.set_config(&config);
 
-                center.on_state(
-                    "example".into(),
-                    JobState::Failed(UpdateFailure {
-                        reason: FailureReason::NoChecksum,
-                        detail: String::new(),
-                    }),
-                );
+            center.on_state(
+                "example".into(),
+                JobState::Failed(UpdateFailure {
+                    reason: FailureReason::NoChecksum,
+                    detail: String::new(),
+                }),
+            );
 
-                assert_eq!(center.state().idle(), ["example"]);
-            })
-            .unwrap();
+            assert_eq!(center.state().idle(), ["example"]);
+        });
     }
 
     #[test]
     fn checking_again_keeps_an_unchanged_release_failed() {
-        glib::MainContext::new()
-            .with_thread_default(|| {
-                let root = tempfile::tempdir().unwrap();
-                let paths = Paths::under(root.path());
-                let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
-                let center = UpdateCenter::new(&Config::default(), &paths, library).unwrap();
-                let job = JobState::Failed(UpdateFailure {
-                    reason: FailureReason::WrongArchitecture,
-                    detail: String::new(),
-                });
-                center.state.borrow_mut().pending.insert(
-                    "example".into(),
-                    Pending {
-                        available: Some(example_update()),
-                        job: Some(job.clone()),
-                        ..Pending::default()
-                    },
-                );
+        with_update_center(|center| {
+            let job = JobState::Failed(UpdateFailure {
+                reason: FailureReason::WrongArchitecture,
+                detail: String::new(),
+            });
+            center.state.borrow_mut().pending.insert(
+                "example".into(),
+                Pending {
+                    available: Some(example_update()),
+                    job: Some(job.clone()),
+                    ..Pending::default()
+                },
+            );
 
-                center.state.borrow_mut().checking = true;
-                center.update("example");
-                let found = || Found {
-                    available: BTreeMap::from([("example".into(), example_update())]),
+            center.state.borrow_mut().checking = true;
+            center.update("example");
+            let found = || Found {
+                available: BTreeMap::from([("example".into(), example_update())]),
+                ..Found::default()
+            };
+            center
+                .state
+                .borrow_mut()
+                .record(found(), 1, &center.retry.borrow());
+            assert_eq!(
+                center
+                    .state()
+                    .pending
+                    .get("example")
+                    .and_then(|pending| pending.job.as_ref()),
+                Some(&job)
+            );
+            let retry = std::mem::take(&mut *center.retry.borrow_mut());
+            let app = example_app();
+            center.state.borrow_mut().record(
+                Found {
+                    failures: BTreeMap::from([(
+                        app.id.clone(),
+                        CheckFailure::fixture(&app, "network error"),
+                    )]),
                     ..Found::default()
-                };
-                center
-                    .state
-                    .borrow_mut()
-                    .record(found(), 1, &center.retry.borrow());
-                assert_eq!(
-                    center
-                        .state()
-                        .pending
-                        .get("example")
-                        .and_then(|pending| pending.job.as_ref()),
-                    Some(&job)
-                );
-                let retry = std::mem::take(&mut *center.retry.borrow_mut());
-                let app = example_app();
-                center.state.borrow_mut().record(
-                    Found {
-                        failures: BTreeMap::from([(
-                            app.id.clone(),
-                            CheckFailure::fixture(&app, "network error"),
-                        )]),
-                        ..Found::default()
-                    },
-                    2,
-                    &HashSet::new(),
-                );
-                center
-                    .state
-                    .borrow_mut()
-                    .record(found(), 3, &HashSet::new());
-                center.resume_retries(retry);
+                },
+                2,
+                &HashSet::new(),
+            );
+            center
+                .state
+                .borrow_mut()
+                .record(found(), 3, &HashSet::new());
+            center.resume_retries(retry);
 
-                assert_eq!(center.state().pending["example"].job, Some(job));
-            })
-            .unwrap();
+            assert_eq!(center.state().pending["example"].job, Some(job));
+        });
     }
 
     #[test]
@@ -1377,33 +1377,26 @@ mod tests {
 
     #[test]
     fn update_all_collects_failed_jobs_before_starting_the_check() {
-        let context = glib::MainContext::new();
-        context
-            .with_thread_default(|| {
-                let root = tempfile::tempdir().unwrap();
-                let paths = Paths::under(root.path());
-                let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
-                let center = UpdateCenter::new(&Config::default(), &paths, library).unwrap();
-                for id in ["first", "second"] {
-                    center.state.borrow_mut().pending.insert(
-                        id.into(),
-                        Pending {
-                            available: Some(example_update()),
-                            job: Some(failed("download failed")),
-                            ..Pending::default()
-                        },
-                    );
-                }
-
-                center.update_all();
-
-                assert!(center.state.borrow().checking);
-                assert!(
-                    center.retry.borrow().is_empty(),
-                    "both requests joined the current check"
+        with_update_center(|center| {
+            for id in ["first", "second"] {
+                center.state.borrow_mut().pending.insert(
+                    id.into(),
+                    Pending {
+                        available: Some(example_update()),
+                        job: Some(failed("download failed")),
+                        ..Pending::default()
+                    },
                 );
-            })
-            .unwrap();
+            }
+
+            center.update_all();
+
+            assert!(center.state.borrow().checking);
+            assert!(
+                center.retry.borrow().is_empty(),
+                "both requests joined the current check"
+            );
+        });
     }
 
     #[test]
@@ -1510,34 +1503,28 @@ mod tests {
 
     #[test]
     fn suggestions_wait_until_configured_checks_finish() {
-        let root = tempfile::tempdir().unwrap();
-        let paths = Paths::under(root.path());
-        let library = Arc::new(Mutex::new(Library::open(paths.clone()).unwrap()));
-        glib::MainContext::new()
-            .with_thread_default(|| {
-                let center = UpdateCenter::new(&Config::default(), &paths, library).unwrap();
-                center.check();
-                center.check();
+        with_update_center(|center| {
+            center.check();
+            center.check();
 
-                assert!(center.state().checking);
-                assert!(*center.pause_suggestions.borrow());
-                assert!(
-                    !center.suggesting.get(),
-                    "suggestions started during configured checks"
-                );
-                center.finish_check(Ok(Found::default()), HashSet::new());
-                assert!(center.state().checking);
-                assert!(*center.pause_suggestions.borrow());
-                assert!(
-                    !center.suggesting.get(),
-                    "suggestions skipped the queued check"
-                );
+            assert!(center.state().checking);
+            assert!(*center.pause_suggestions.borrow());
+            assert!(
+                !center.suggesting.get(),
+                "suggestions started during configured checks"
+            );
+            center.finish_check(Ok(Found::default()), HashSet::new());
+            assert!(center.state().checking);
+            assert!(*center.pause_suggestions.borrow());
+            assert!(
+                !center.suggesting.get(),
+                "suggestions skipped the queued check"
+            );
 
-                center.finish_check(Ok(Found::default()), HashSet::new());
-                assert!(!center.state().checking);
-                assert!(!*center.pause_suggestions.borrow());
-                assert!(center.suggesting.get());
-            })
-            .unwrap();
+            center.finish_check(Ok(Found::default()), HashSet::new());
+            assert!(!center.state().checking);
+            assert!(!*center.pause_suggestions.borrow());
+            assert!(center.suggesting.get());
+        });
     }
 }
