@@ -124,6 +124,10 @@ entry > text > placeholder { color: @ox_text_subtle; opacity: 1; }
 .ox-segmented > button:checked:hover:not(:active):not(:disabled) {
   background-color: mix(@ox_accent_subtle, @ox_accent_text, 0.08);
 }
+.ox-rail button.flat.ox-icon.active:active:not(:disabled),
+.ox-segmented > button:checked:active:not(:disabled) {
+  background-color: mix(@ox_accent_subtle, @ox_accent_text, 0.16);
+}
 .ox-segmented .ox-count { font-variant-numeric: tabular-nums; font-size: 0.825rem; color: @ox_text_subtle; }
 .ox-segmented > button:checked .ox-count { color: inherit; }
 menubutton.ox-sort > button {
