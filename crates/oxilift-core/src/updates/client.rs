@@ -457,13 +457,15 @@ impl Client {
     async fn read_zsync_header(&self, url: &str) -> Result<Vec<u8>, UpdateError> {
         let mut response = self.metadata_request(url).await?;
         let mut bytes = Vec::new();
+        let mut scanned = 0;
         while let Some(chunk) = response.chunk().await? {
-            let start = bytes.len().saturating_sub(3);
             let take = chunk.len().min(zsync::MAX_HEADER - bytes.len());
             bytes.extend_from_slice(&chunk[..take]);
-            let tail = &bytes[start..];
-            if tail.windows(2).any(|w| w == b"\n\n") || tail.windows(4).any(|w| w == b"\r\n\r\n") {
+            if zsync::header_end(&bytes[scanned..]).is_some() {
                 return Ok(bytes);
+            }
+            if let Some(last_nl) = bytes[scanned..].iter().rposition(|&b| b == b'\n') {
+                scanned += last_nl + 1;
             }
             if bytes.len() == zsync::MAX_HEADER {
                 break;
@@ -486,7 +488,7 @@ fn check_installed_image(path: &Path) -> Result<(), UpdateError> {
     }
 }
 
-fn secure_request_url(url: &str) -> Result<Url, UpdateError> {
+pub(super) fn secure_request_url(url: &str) -> Result<Url, UpdateError> {
     Url::parse(url)
         .ok()
         .filter(source::secure_url)

@@ -10,6 +10,7 @@ fn main() -> io::Result<()> {
         println!("cargo::rerun-if-changed={}", source.display());
         let target = out.join(format!("{language}.mo"));
         let status = Command::new("msgfmt")
+            .arg("--check")
             .arg("-o")
             .arg(&target)
             .arg(&source)

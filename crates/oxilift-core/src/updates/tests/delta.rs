@@ -102,6 +102,48 @@ async fn malformed_zsync_control_falls_back_without_range_requests() {
 }
 
 #[tokio::test]
+async fn heavily_fragmented_delta_falls_back_to_full_download() {
+    let harness = Harness::empty();
+    let mut seed = fixture(ID, "1.0").bytes();
+    let mut target = fixture(ID, "2.0").bytes();
+    let padding = seed.len().max(target.len()).div_ceil(BLOCK) * BLOCK;
+    seed.resize(padding, 0);
+    target.resize(padding, 0);
+    // Alternating matching and differing blocks create > MAX_DELTA_RANGES (256) spans.
+    for i in 0..270usize {
+        let shared: Vec<u8> = (0..BLOCK)
+            .map(|j| ((i * 7 + j * 13) ^ 0x5a) as u8)
+            .collect();
+        let diff_seed: Vec<u8> = (0..BLOCK)
+            .map(|j| ((i * 11 + j * 3) ^ 0x11) as u8)
+            .collect();
+        let diff_target: Vec<u8> = (0..BLOCK)
+            .map(|j| ((i * 17 + j * 5) ^ 0xee) as u8)
+            .collect();
+        seed.extend_from_slice(&shared);
+        target.extend_from_slice(&shared);
+        seed.extend_from_slice(&diff_seed);
+        target.extend_from_slice(&diff_target);
+    }
+    harness.install_bytes(ID, "1.0", &seed);
+    let old = harness.app();
+    let server = Server::start().await;
+    let mut update = server.update(&old, &target);
+    update.zsync_url = Some(format!("{}/update.zsync", server.base));
+    server.body(
+        "/update.zsync",
+        control(&target, &format!("{ID}.AppImage"), 2),
+    );
+
+    let (updater, mut events) = harness.updater();
+    updater.set_config(UpdaterConfig { delta: true, ..CFG });
+    updater.enqueue(update);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert!(!updater.history()[0].delta);
+    assert!(server.ranges().is_empty());
+}
+
+#[tokio::test]
 async fn verifies_published_checksum_even_when_reconstructed_sha1_matches() {
     let sample = Sample::new().await;
     let mut update = sample.update.clone();

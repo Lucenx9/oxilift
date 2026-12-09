@@ -6,7 +6,7 @@ use super::{client::valid_hash, download::check_image_size, source::secure_url, 
 
 mod seed;
 
-pub(super) use seed::reuse;
+pub(super) use seed::{reuse, Reused};
 
 pub(super) const MAX_HEADER: usize = 64 * 1024;
 pub(super) const MAX_CONTROL: usize = 32 * 1024 * 1024;

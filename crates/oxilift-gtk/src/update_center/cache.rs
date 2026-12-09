@@ -1,7 +1,8 @@
 //! Keeps the last update check across sessions and serializes its writes.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use oxilift_core::library::Library;
 use oxilift_core::updates::{Available, FailureReason, InstalledIdentity, JobState, UpdateFailure};
@@ -35,12 +36,42 @@ pub(super) struct LastCheck {
     blocked_releases: BTreeMap<String, FailureReason>,
 }
 
+/// Serializes cache writes for one [`super::UpdateCenter`] so an older check
+/// never overwrites a newer one, without sharing global state across instances.
+#[derive(Clone, Default)]
+pub(super) struct CheckSaver {
+    next: Arc<AtomicU64>,
+    saved: Arc<Mutex<u64>>,
+}
+
+impl CheckSaver {
+    pub(super) fn snapshot(&self, state: &State) -> LastCheck {
+        let seq = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        LastCheck::from_state(state, seq)
+    }
+
+    /// Saves unless a newer check was saved already (writers run on
+    /// separate workers).
+    pub(super) fn save(&self, last: &LastCheck, file: &std::path::Path) {
+        let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        if *saved > last.seq {
+            return;
+        }
+        let write = || -> std::io::Result<()> {
+            oxilift_core::fsutil::write_atomic(file, &serde_json::to_vec(last)?)
+        };
+        match write() {
+            Ok(()) => *saved = last.seq,
+            Err(e) => tracing::warn!("couldn't save the update check: {e}"),
+        }
+    }
+}
+
 impl LastCheck {
-    pub(super) fn from_state(state: &State) -> Self {
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    fn from_state(state: &State, seq: u64) -> Self {
         Self {
             at: state.last_checked,
-            seq: SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            seq,
             checked: state.checked,
             available: state
                 .pending
@@ -119,23 +150,6 @@ impl LastCheck {
             ..State::default()
         }
     }
-
-    /// Saves unless a newer check was saved already (writers run on
-    /// separate workers).
-    pub(super) fn save(&self, file: &std::path::Path) {
-        static SAVED: Mutex<u64> = Mutex::new(0);
-        let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
-        if *saved > self.seq {
-            return;
-        }
-        let write = || -> std::io::Result<()> {
-            oxilift_core::fsutil::write_atomic(file, &serde_json::to_vec(self)?)
-        };
-        match write() {
-            Ok(()) => *saved = self.seq,
-            Err(e) => tracing::warn!("couldn't save the update check: {e}"),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -146,6 +160,7 @@ mod tests {
     fn an_older_check_never_overwrites_a_newer_save() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("last-check.json");
+        let saver = CheckSaver::default();
         // Same second; the second check made is the newer one.
         let made = |seq| LastCheck {
             at: Some(20),
@@ -153,9 +168,38 @@ mod tests {
             checked: seq as usize,
             ..LastCheck::default()
         };
-        made(2).save(&file);
-        made(1).save(&file);
+        saver.save(&made(2), &file);
+        saver.save(&made(1), &file);
         let saved: LastCheck = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(saved.checked, 2);
+    }
+
+    #[test]
+    fn independent_savers_do_not_block_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("first.json");
+        let second = dir.path().join("second.json");
+        let saver_a = CheckSaver::default();
+        let saver_b = CheckSaver::default();
+        saver_a.save(
+            &LastCheck {
+                at: Some(20),
+                seq: 10,
+                checked: 10,
+                ..LastCheck::default()
+            },
+            &first,
+        );
+        saver_b.save(
+            &LastCheck {
+                at: Some(20),
+                seq: 1,
+                checked: 1,
+                ..LastCheck::default()
+            },
+            &second,
+        );
+        let saved: LastCheck = serde_json::from_slice(&std::fs::read(&second).unwrap()).unwrap();
+        assert_eq!(saved.checked, 1);
     }
 }

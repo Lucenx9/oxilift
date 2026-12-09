@@ -132,7 +132,7 @@ impl Library {
             apps,
             _writer_lock: None,
         };
-        if let Err(error) = library.recover_update() {
+        if let Err(error) = library.recover_updates() {
             tracing::warn!(%error, "could not finish pending update recovery");
         }
         library.recover_removals()?;
@@ -380,11 +380,13 @@ impl Library {
 
     fn finish_removal(&mut self, idx: usize, plan: &RemovalPlan) -> Result<u64> {
         let freed = plan.remove_selected_artifacts()?;
+        pending_update::PendingUpdate::mark_removing(&self.paths, &plan.id)?;
         let removed = self.apps.remove(idx);
         if let Err(error) = self.save() {
             self.apps.insert(idx, removed);
             return Err(error);
         }
+        pending_update::PendingUpdate::clear_for(&self.paths, &plan.id);
         integration::refresh_caches(&self.paths);
         Ok(freed)
     }

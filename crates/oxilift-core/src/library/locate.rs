@@ -11,7 +11,7 @@ use crate::{appimage, fsutil};
 impl Library {
     /// Points the existing installation at the original bytes in a new location.
     pub fn locate_appimage(&mut self, expected: &AppRecord, selected: &Path) -> Result<()> {
-        self.recover_update()?;
+        self.recover_update_for(&expected.id)?;
         let current = &self.apps[self.index(&expected.id)?];
         if current.removing || !same_install(current, expected) {
             return Err(LibraryError::Changed(current.name.clone()));
@@ -46,7 +46,7 @@ impl Library {
             Err(LibraryError::Changed(next.path.display().to_string()))
         };
         if let Err(error) = saved {
-            match self.recover_update() {
+            match self.recover_update_for(&expected.id) {
                 Ok(()) => {}
                 Err(error) => tracing::warn!(%error, "could not restore the previous launcher"),
             }
