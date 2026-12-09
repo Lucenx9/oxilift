@@ -27,9 +27,9 @@ Your training data can be old. Before you use an API, a tool option or version-s
 
 - Read the [build instructions](README.md#building) for setup and use [CI](.github/workflows/ci.yml) as the source for check commands and dependencies.
 - Rust changes. Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and the workspace tests with the DwarFS reader setup from CI.
-- Regression tests. Check observable behavior at the lowest layer that exposes the bug. Extend an existing test when it fits, and verify that the case fails on the base branch when practical.
-- User-visible changes. Exercise each affected entry point and any applicable cancellation, retry or rollback path in the running GTK app. For layout or input changes, check the relevant compact layout, large fonts and keyboard interaction described in the design spec. For purely visual fixes, capture before and after when it helps show the fix.
-- Tests that write user state. Use a temporary home and XDG directories. Use disposable AppImages for install, update, rollback and removal tests. Launch GTK in a separate D-Bus session to keep file opens in the test instance.
+- Regression tests. Check observable behavior at the lowest layer that exposes the bug. Extend an existing test when it fits, and verify that the case fails without the fix when practical.
+- User-visible changes. Exercise each affected entry point and any applicable cancellation, retry or rollback path in the running GTK app. For layout or input changes, check the relevant compact layout, large fonts and keyboard interaction described in the design spec. Capture before and after when it helps show a visible change. Keep PR-only captures out of commits.
+- Tests that write user state. Use a temporary home and XDG directories. Use disposable AppImages for install, update, rollback and removal tests. Start isolated GTK tests with `dbus-run-session` to keep test launches and file opens separate from the desktop session.
 - Installer or desktop integration changes. Run the relevant installer tests and native smoke test from CI. Use a temporary install prefix. Check the [release workflow](.github/workflows/release.yml) for changes to release packaging.
 - Documentation-only changes. Check the diff and affected links. Run `git diff --check`.
 
@@ -39,9 +39,11 @@ After changing code, run `code_health_review` on the changed source files. If Co
 
 ## Open a pull request
 
-- **Branch.** Name each new branch `type/short-description`. Use lowercase words separated by hyphens, as in `fix/popup-focus`.
+Open pull requests on request.
+
+- **Branch.** Name each new branch `type/short-description`. Use lowercase words separated by hyphens, as in `fix/library-search-focus`.
 - **Title.** Use `type(scope): description`, as in `fix(widget): restore keyboard focus`. Start the description with an English verb.
 - **Type.** Use the same type in the branch name and the title. Choose `fix`, `feat`, `docs`, `test`, `refactor`, or `chore`.
-- **Scope.** Use a scope when the PR focuses on one Oxilift component, such as `widget` or `release`. Use `type: description` when there is no single component in scope.
+- **Scope.** Use a scope when the PR focuses on one Oxilift component, such as `widget` for GTK UI or `release` for packaging. Use `type: description` when there is no single component in scope.
 - **Body.** Use [Oxilift's pull request template](.github/pull_request_template.md) for the Summary and Verification sections.
 - **CodeScene results.** In Verification, report any remaining Code Health regression or a safeguard run that checked zero files.
