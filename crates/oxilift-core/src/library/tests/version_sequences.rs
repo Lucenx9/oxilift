@@ -1,8 +1,57 @@
+use std::process::Command;
+use std::time::{Duration, Instant};
+
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseResult;
 
 use super::update_recovery::open_test_library;
-use super::{appimage, env, fixture, AppSettings, InstallOptions, Integration, Library};
+use super::{
+    appimage, env, fixture, launcher, AppSettings, InstallOptions, Integration, Library,
+    LibraryError,
+};
+
+#[test]
+fn rollback_leaves_a_running_previous_version_in_place() {
+    let env = env();
+    let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let new = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    let id = old.app_id.as_str();
+    let mut library = open_test_library(&env.paths).unwrap();
+    let previous = library
+        .install(&old, &InstallOptions::default())
+        .unwrap()
+        .path
+        .clone();
+    library.install_update(id, &new, 1).unwrap();
+    library.set_apps_dir(env.paths.home.join("New Applications"));
+
+    // The AppImage runtime exposes its original filename to the app process.
+    let mut process = Command::new("/bin/sleep")
+        .arg("10")
+        .env("APPIMAGE", &previous)
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !launcher::is_running(&previous) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let detected = launcher::is_running(&previous);
+    let result = library.rollback(id, &old.sha256, 1);
+    process.kill().unwrap();
+    process.wait().unwrap();
+
+    assert!(detected);
+    assert!(previous.is_file(), "rollback moved the running AppImage");
+    assert!(
+        matches!(result, Err(LibraryError::Running(_))),
+        "{result:?}"
+    );
+    assert_eq!(library.get(id).unwrap().sha256, new.sha256);
+    assert_eq!(appimage::sha256_file(&previous).unwrap(), old.sha256);
+
+    library.rollback(id, &old.sha256, 1).unwrap();
+    assert_eq!(library.get(id).unwrap().sha256, old.sha256);
+}
 
 #[derive(Clone, Copy, Debug)]
 enum Operation {
