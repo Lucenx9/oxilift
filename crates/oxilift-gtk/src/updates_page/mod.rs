@@ -497,8 +497,8 @@ fn adaptive_content(
     let bin = adw::BreakpointBin::new();
     bin.set_size_request(460, 120);
     bin.set_child(Some(content));
-    let compact = widgets::width_breakpoint(800.0, &content.settings());
-    let stacked = widgets::width_breakpoint(560.0, &content.settings());
+    let compact = widgets::width_breakpoint(800.0, &bin);
+    let stacked = widgets::width_breakpoint(560.0, &bin);
     stacked.add_setter(
         heading,
         "orientation",

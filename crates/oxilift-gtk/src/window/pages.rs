@@ -64,15 +64,14 @@ impl Pages {
     /// Only the last matching breakpoint applies, so narrower ones repeat
     /// the Library column and sidebar setters they still need.
     fn add_breakpoints(&self) {
-        let settings = self.root.settings();
-        let fewer_columns = library_page::secondary_columns_breakpoint(&settings);
+        let fewer_columns = library_page::secondary_columns_breakpoint(&self.root);
         self.library.add_compact_setters(&fewer_columns);
         self.root.add_breakpoint(fewer_columns);
-        let compact = widgets::width_breakpoint(900.0, &settings);
-        let narrow = widgets::width_breakpoint(820.0, &settings);
-        let tight = widgets::width_breakpoint(575.0, &settings);
+        let compact = widgets::width_breakpoint(900.0, &self.root);
+        let narrow = widgets::width_breakpoint(820.0, &self.root);
+        let tight = widgets::width_breakpoint(575.0, &self.root);
         // Move status inline before large action and status labels crowd out app names.
-        let smallest = widgets::width_breakpoint_with_text_allowance(400.0, 320.0, &settings);
+        let smallest = widgets::width_breakpoint_with_text_allowance(400.0, 320.0, &self.root);
         for bp in [&compact, &narrow, &tight, &smallest] {
             bp.add_setter(&self.sidebar.root, "visible", Some(&false.to_value()));
             self.settings.add_compact_setters(bp);

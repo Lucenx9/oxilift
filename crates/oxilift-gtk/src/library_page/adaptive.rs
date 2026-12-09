@@ -4,10 +4,10 @@ use adw::prelude::*;
 
 use super::LibraryPage;
 
-pub fn secondary_columns_breakpoint(settings: &gtk::Settings) -> adw::Breakpoint {
+pub fn secondary_columns_breakpoint(owner: &impl IsA<gtk::Widget>) -> adw::Breakpoint {
     // The full table needs extra room for several labels whose widths grow
     // with the desktop font, alongside the sidebar and the primary actions.
-    crate::widgets::width_breakpoint_with_text_allowance(980.0, 560.0, settings)
+    crate::widgets::width_breakpoint_with_text_allowance(980.0, 560.0, owner)
 }
 
 impl LibraryPage {
