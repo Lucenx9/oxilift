@@ -248,6 +248,11 @@ main() {
         done
     }
 
+    release_has_desktop_assets() {
+        [ -f "$1/share/icons/hicolor/scalable/apps/$id.svg" ] &&
+            [ -f "$1/share/metainfo/$id.metainfo.xml" ]
+    }
+
     fetch() { # url max-bytes output
         curl --disable --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent \
             --show-error --location --retry 2 --connect-timeout 20 --max-time 900 \
@@ -265,7 +270,7 @@ main() {
 
     if [ -n "$current" ] &&
         [ "$(printf '%s\n%s\n' "$version" "$current" | sort -V | tail -n 1)" = "$current" ]; then
-        if release_has_executables "$root/current" &&
+        if release_has_executables "$root/current" && release_has_desktop_assets "$root/current" &&
             [ -f "$root/current/share/$desktop_file" ]; then
             # Only the published version can be restored from a download.
             [ "$version" = "$current" ] || preflight "$root/current/bin/oxilift" "$current"
@@ -300,6 +305,7 @@ main() {
     tar -xzf "$tmp/$archive" -C "$tmp" --no-same-owner || die "cannot extract $archive"
     new=$tmp/$top
     release_has_executables "$new" || die "$archive is missing required executables"
+    release_has_desktop_assets "$new" || die "$archive is missing required desktop assets"
 
     # Preflight the new binary before anything visible changes.
     preflight "$new/bin/oxilift" "$version"
