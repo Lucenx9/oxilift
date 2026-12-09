@@ -120,7 +120,7 @@ fn blank_desktop_names_keep_literal_fallback_names_in_the_menu() {
         Fixture::default()
             .file(
                 &format!("{id}.desktop"),
-                b"[Desktop Entry]\nType=Application\nName=\nName[en]=\\s\nName[it]=Strumento\nExec=AppRun\n",
+                b"[Desktop Entry]\nType=Application\nName=\nName[en]=Old\nName[en]=\\s\nName[it]=\\s\nName[it]=Strumento\nExec=AppRun\n",
             )
             .write_to(&path)
             .unwrap();

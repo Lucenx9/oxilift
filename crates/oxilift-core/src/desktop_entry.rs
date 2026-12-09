@@ -4,6 +4,8 @@
 //! matters because integration rewrites only a handful of keys of a file the
 //! AppImage author wrote.
 
+use std::collections::HashMap;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesktopFile {
     lines: Vec<String>,
@@ -88,9 +90,14 @@ impl DesktopFile {
     }
 
     pub(crate) fn remove_blank_name_translations(&mut self) {
-        self.remove_where(MAIN_GROUP, |key, value| {
-            key.starts_with("Name[") && value_is_blank(value)
-        });
+        // Removing only the last blank entry would expose an older translation.
+        let mut blank_by_key = HashMap::new();
+        for (key, value, _) in self.entries(MAIN_GROUP) {
+            if key.starts_with("Name[") {
+                blank_by_key.insert(key.to_owned(), value_is_blank(value));
+            }
+        }
+        self.remove_where(MAIN_GROUP, |key, _| blank_by_key.get(key) == Some(&true));
     }
 
     fn remove_where(&mut self, group: &str, matches: impl Fn(&str, &str) -> bool) {
