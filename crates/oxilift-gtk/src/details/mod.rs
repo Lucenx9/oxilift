@@ -345,21 +345,14 @@ impl DetailsPage {
             .version_card
             .borrow()
             .as_ref()
-            .and_then(|card| card.focused_rollback().map(str::to_owned));
+            .and_then(|card| card.focused_rollback().cloned());
         let card = versions::versions(ctx);
         fill_box(
             &self.versions,
             [card.widget.clone(), versions::versions_note(ctx)],
         );
-        if let Some(digest) = focused {
-            let restored = card
-                .rollback
-                .iter()
-                .find(|(candidate, _)| *candidate == digest)
-                .is_some_and(|(_, button)| button.is_sensitive() && button.grab_focus());
-            if !restored {
-                self.focus();
-            }
+        if focused.is_some_and(|version| !card.focus_rollback(&version)) {
+            self.focus();
         }
         self.version_card.replace(Some(card));
     }

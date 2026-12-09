@@ -42,7 +42,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - When the file is missing, **Locate AppImage…** opens the same picker as the Library. Selecting a file verifies it and reconnects the app in its new location. Cancellation leaves the app as it was. A failed check explains the problem and keeps the action available.
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview keeps desktop integration switches and the update source visible. A summary links to Versions when a previous file is available to restore and to Launch options when custom arguments or environment variables are set.
-- Versions shows available, current, and kept versions with **Roll back**. Files & data holds the path, SHA-256, app ID, data folders, installed files, and **Remove…**. The app’s **More actions** menu also offers **Remove…**.
+- Versions shows available, current, and kept versions with **Roll back**. On refresh, keyboard focus stays on the same kept file if it is still available. Files & data holds the path, SHA-256, app ID, data folders, installed files, and **Remove…**. The app’s **More actions** menu also offers **Remove…**.
 - The update source editor keeps its input and action buttons visible as instructions and validation messages scroll. It accepts an update string or a GitHub repository or release link. A link follows a unique matching AppImage on the repository's latest stable release.
 
 ### 3. Updates
