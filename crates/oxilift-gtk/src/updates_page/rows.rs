@@ -313,11 +313,39 @@ fn controls(
         Some(JobState::Failed(_)) if checking && pending.available.is_none() => {
             vec![state(&gettext("Checking again…"), "ox-muted")]
         }
-        Some(JobState::Failed(failure)) => vec![
-            state(&gettext("Failed"), "ox-error-text"),
-            text_button(&retry_label(failure.reason), UpdateCenter::update),
-        ],
+        Some(JobState::Failed(failure)) => failed_controls(id, pending, failure.reason, center),
     }
+}
+
+fn failed_controls(
+    id: &str,
+    pending: &Pending,
+    reason: FailureReason,
+    center: &Rc<UpdateCenter>,
+) -> Vec<gtk::Widget> {
+    let (status, class) = if reason == FailureReason::NoChecksum {
+        (gettext("Update blocked"), "ox-row-state")
+    } else {
+        (gettext("Failed"), "ox-error-text")
+    };
+    let release = pending
+        .available
+        .as_ref()
+        .and_then(|a| a.github_release_page());
+    let action = match (reason, release) {
+        (FailureReason::NoChecksum, Some(url)) => {
+            let link = gtk::LinkButton::with_label(url.as_str(), &gettext("Open release"));
+            link.add_css_class("ox-small");
+            link.upcast()
+        }
+        _ => job_button(
+            crate::cards::small_button(&retry_label(reason)),
+            center,
+            id,
+            UpdateCenter::update,
+        ),
+    };
+    vec![label(&status, &[class, "ox-label"]).upcast(), action]
 }
 
 fn job_button(
@@ -367,6 +395,9 @@ fn note(entry: &Entry, pending: &Pending) -> Option<gtk::Widget> {
             gettext("Downloaded and verified. Install when you’re ready.")
         }
         JobState::AwaitingApproval => gettext("Downloaded. Install when you’re ready."),
+        JobState::Failed(failure) if failure.reason == FailureReason::NoChecksum => {
+            gettext("SHA-256 unavailable. The installed version stays in use.")
+        }
         JobState::Failed(failure) => fill("Update failed: {}", &[&widgets::update_failure_text(failure.reason)]),
         _ => return None,
     };

@@ -1964,6 +1964,18 @@ msgstr "Nuovo controllo in corso…"
 msgid "Check again"
 msgstr "Controlla di nuovo"
 
+#: crates/oxilift-gtk/src/updates_page/rows.rs:337
+msgid "Open release"
+msgstr "Apri release"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:327
+msgid "Update blocked"
+msgstr "Aggiornamento bloccato"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:399
+msgid "SHA-256 unavailable. The installed version stays in use."
+msgstr "SHA-256 non disponibile. La versione installata resta in uso."
+
 #: crates/oxilift-gtk/src/updates_page/rows.rs:347
 msgid "Downloaded"
 msgstr "Scaricato"

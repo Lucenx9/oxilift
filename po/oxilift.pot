@@ -351,12 +351,12 @@ msgid "This AppImage has no update information. Set a source to get updates."
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/overview.rs:233
-#: crates/oxilift-gtk/src/updates_page/rows.rs:434
+#: crates/oxilift-gtk/src/updates_page/rows.rs:465
 msgid "Set source…"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/overview.rs:235
-#: crates/oxilift-gtk/src/updates_page/rows.rs:404
+#: crates/oxilift-gtk/src/updates_page/rows.rs:435
 msgid "Change source…"
 msgstr ""
 
@@ -435,7 +435,7 @@ msgstr ""
 #: crates/oxilift-gtk/src/details/source_dialog.rs:55
 #: crates/oxilift-gtk/src/import_page/mod.rs:372
 #: crates/oxilift-gtk/src/import_page/review.rs:95
-#: crates/oxilift-gtk/src/import_page/review.rs:490
+#: crates/oxilift-gtk/src/import_page/review.rs:489
 #: crates/oxilift-gtk/src/remove_dialog.rs:51
 #: crates/oxilift-gtk/src/remove_dialog.rs:97
 #: crates/oxilift-gtk/src/updates_page/history.rs:105
@@ -480,7 +480,7 @@ msgid_plural "Keeps {n} previous"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/details/versions.rs:43
+#: crates/oxilift-gtk/src/details/versions.rs:50
 #: crates/oxilift-gtk/src/import_page/mod.rs:30
 #: crates/oxilift-gtk/src/import_page/review.rs:150
 #: crates/oxilift-gtk/src/updates_page/rows.rs:306
@@ -1134,7 +1134,7 @@ msgid "Nothing was changed on disk."
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/views.rs:575
-#: crates/oxilift-gtk/src/updates_page/rows.rs:340
+#: crates/oxilift-gtk/src/updates_page/rows.rs:368
 msgid "Retry"
 msgstr ""
 
@@ -1844,7 +1844,7 @@ msgid "Cancelled"
 msgstr ""
 
 #: crates/oxilift-gtk/src/updates_page/history.rs:122
-#: crates/oxilift-gtk/src/updates_page/rows.rs:317
+#: crates/oxilift-gtk/src/updates_page/rows.rs:329
 msgid "Failed"
 msgstr ""
 
@@ -1853,7 +1853,7 @@ msgid " · delta {}"
 msgstr ""
 
 #: crates/oxilift-gtk/src/updates_page/history.rs:160
-#: crates/oxilift-gtk/src/updates_page/rows.rs:349
+#: crates/oxilift-gtk/src/updates_page/rows.rs:377
 msgid "Not verified"
 msgstr ""
 
@@ -1983,49 +1983,61 @@ msgstr ""
 msgid "Checking again…"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:338
+#: crates/oxilift-gtk/src/updates_page/rows.rs:366
 msgid "Check again"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:350
+#: crates/oxilift-gtk/src/updates_page/rows.rs:337
+msgid "Open release"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:327
+msgid "Update blocked"
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:399
+msgid "SHA-256 unavailable. The installed version stays in use."
+msgstr ""
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:378
 msgid "Downloaded"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:355
+#: crates/oxilift-gtk/src/updates_page/rows.rs:383
 msgid "Verified"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:363
+#: crates/oxilift-gtk/src/updates_page/rows.rs:391
 msgid ""
 "{} is running. The new version is staged and will replace the old one when "
 "you quit it."
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:367
+#: crates/oxilift-gtk/src/updates_page/rows.rs:395
 msgid "Downloaded and verified. Install when you’re ready."
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:369
+#: crates/oxilift-gtk/src/updates_page/rows.rs:397
 msgid "Downloaded. Install when you’re ready."
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:370
+#: crates/oxilift-gtk/src/updates_page/rows.rs:401
 msgid "Update failed: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:422
+#: crates/oxilift-gtk/src/updates_page/rows.rs:453
 msgid "Updates itself from inside the app"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:441
+#: crates/oxilift-gtk/src/updates_page/rows.rs:472
 msgid "Unsupported update source"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:450
+#: crates/oxilift-gtk/src/updates_page/rows.rs:481
 msgid "Use GitHub"
 msgstr ""
 
-#: crates/oxilift-gtk/src/updates_page/rows.rs:461
+#: crates/oxilift-gtk/src/updates_page/rows.rs:492
 msgid "No update source"
 msgstr ""
 
