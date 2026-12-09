@@ -831,11 +831,7 @@ impl Ui {
             Change::Progress(_) => self.pages().sidebar.set_queue(self.center.queue()),
             Change::List => self.refresh_update_summary(),
             Change::Installed(id) => {
-                let name = self
-                    .pages()
-                    .updates
-                    .name_of(id)
-                    .unwrap_or_else(|| id.clone());
+                let name = self.app_name(id);
                 let wanted = self.backend.config.borrow().notifications.update_installed;
                 self.announce(&fill("{} updated", &[&name]), None, wanted);
                 self.refresh_update_summary();
@@ -844,29 +840,36 @@ impl Ui {
             Change::Found(ids) => {
                 let wanted = self.backend.config.borrow().notifications.updates_available;
                 if wanted && !self.window.is_active() {
-                    let names: Vec<String> = ids
-                        .iter()
-                        .map(|id| {
-                            self.pages()
-                                .updates
-                                .name_of(id)
-                                .unwrap_or_else(|| id.clone())
-                        })
-                        .collect();
+                    let names: Vec<String> = ids.iter().map(|id| self.app_name(id)).collect();
                     let title = plural("{n} update available", "{n} updates available", ids.len());
                     self.notify_desktop(&title, Some(&names.join(", ")));
                 }
             }
             Change::Failed(id, why) => {
-                let name = self
-                    .pages()
-                    .updates
-                    .name_of(id)
-                    .unwrap_or_else(|| id.clone());
                 // Errors are always announced (Settings → Notifications).
-                self.announce(&fill("Couldn’t update {}", &[&name]), Some(why), true);
+                self.announce(
+                    &fill("Couldn’t update {}", &[&self.app_name(id)]),
+                    Some(why),
+                    true,
+                );
+            }
+            Change::Compared { app_id, same_file } => {
+                let name = self.app_name(app_id);
+                let message = if *same_file {
+                    fill("{} is already installed", &[&name])
+                } else {
+                    fill("New file found for {}", &[&name])
+                };
+                self.toast(&message);
             }
         }
+    }
+
+    fn app_name(&self, id: &str) -> String {
+        self.pages()
+            .updates
+            .name_of(id)
+            .unwrap_or_else(|| id.to_owned())
     }
 
     /// A toast while the window has focus; otherwise a desktop

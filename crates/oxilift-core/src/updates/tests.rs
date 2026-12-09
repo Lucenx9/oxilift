@@ -9,6 +9,7 @@ use crate::library::{AppRecord, AppSettings, InstallOptions, Integration, Librar
 use crate::paths::Paths;
 use crate::testing::Fixture;
 
+mod compare;
 mod delta;
 mod discovery;
 mod identity;

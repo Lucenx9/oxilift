@@ -4,7 +4,7 @@
 //! into [`Change`]s on the GTK thread.
 
 use std::cell::{Cell, Ref, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
@@ -14,20 +14,24 @@ use oxilift_core::config::{CheckInterval, Config, UpdatePolicy};
 use oxilift_core::library::Library;
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{
-    Client, FailureReason, HistoryEntry, JobState, UpdateEvent, Updater, UpdaterConfig,
+    Available, Client, Comparison, FailureReason, HistoryEntry, JobState, UpdateError, UpdateEvent,
+    Updater, UpdaterConfig,
 };
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::backend::{blocking, lock, runtime, Entry, SourceKind};
 
 mod cache;
 mod check;
 pub(crate) mod check_message;
+mod compare;
 mod pending;
 mod state;
 
 use cache::{CheckSaver, LastCheck};
 use check::{check_all, installed_apps, is_due, Found};
+pub use compare::Unverified;
+use compare::{run_comparison, ActiveComparison, CompareMessage, CompareRequest, CompareState};
 
 pub use oxilift_core::updates::DownloadProgress as Progress;
 pub use pending::Pending;
@@ -46,6 +50,8 @@ pub enum Change {
     Found(Vec<String>),
     /// An update failed: app id and why.
     Failed(String, String),
+    /// An on-demand file comparison finished for an unverified release.
+    Compared { app_id: String, same_file: bool },
 }
 
 type Listener = Rc<dyn Fn(Change)>;
@@ -60,9 +66,14 @@ pub struct UpdateCenter {
     state: RefCell<State>,
     /// Jobs the user started by hand; they don't wait for a second "yes".
     requested: RefCell<HashSet<String>>,
+    /// Active on-demand file comparisons, by app id.
+    comparisons: RefCell<HashMap<String, ActiveComparison>>,
+    compare_generation: Cell<u64>,
     /// The policy downloads what checks find.
     auto_download: Cell<bool>,
     require_checksum: Cell<bool>,
+    skip_metered: Cell<bool>,
+    metered: Cell<bool>,
     /// Retried updates that wait for a check to find them again.
     retry: RefCell<HashSet<String>>,
     /// A check was asked for while one ran; it may predate the request.
@@ -101,8 +112,12 @@ impl UpdateCenter {
             saver: CheckSaver::default(),
             state: RefCell::new(state),
             requested: RefCell::default(),
+            comparisons: RefCell::default(),
+            compare_generation: Cell::default(),
             auto_download: Cell::new(downloads(config)),
             require_checksum: Cell::new(config.updates.require_checksum),
+            skip_metered: Cell::new(config.updates.skip_metered),
+            metered: Cell::new(false),
             retry: RefCell::default(),
             check_again: Cell::default(),
             pause_suggestions: watch::channel(false).0,
@@ -164,21 +179,47 @@ impl UpdateCenter {
                     .filter_map(|entry| Some((entry.id()?, entry.present_at?))),
             );
         }
+        drop(state);
+        self.cancel_orphaned_comparisons();
     }
 
     /// Settings changed (policy, delta, concurrency, …).
     pub fn set_config(&self, config: &Config) {
         self.auto_download.set(downloads(config));
         self.require_checksum.set(config.updates.require_checksum);
+        self.skip_metered.set(config.updates.skip_metered);
         self.updater.set_config(UpdaterConfig::from(config));
         if !config.updates.require_checksum {
             self.state.borrow_mut().allow_unverified();
             self.notify(Change::List);
         }
+        self.start_queued_comparisons();
     }
 
     pub fn set_metered(&self, metered: bool) {
+        self.metered.set(metered);
         self.updater.set_metered(metered);
+        self.start_queued_comparisons();
+    }
+
+    fn comparisons_blocked_by_metered(&self) -> bool {
+        self.skip_metered.get() && self.metered.get()
+    }
+
+    fn start_queued_comparisons(&self) {
+        if self.comparisons_blocked_by_metered() {
+            return;
+        }
+        let queued: Vec<_> = self
+            .state
+            .borrow()
+            .unverified
+            .iter()
+            .filter_map(|(id, entry)| Some((id.clone(), entry.queued_retry()?)))
+            .collect();
+        for (id, retry_update) in queued {
+            self.request_comparison(&id, retry_update);
+        }
     }
 
     fn notify(&self, change: Change) {
@@ -283,6 +324,7 @@ impl UpdateCenter {
             }
         };
         self.state.borrow_mut().checking = false;
+        self.cancel_orphaned_comparisons();
         // Retries first: they were asked for, so they install without a
         // second confirmation.
         self.resume_retries(retries);
@@ -418,6 +460,166 @@ impl UpdateCenter {
         self.updater.cancel(id);
     }
 
+    /// Downloads an unverified release asset on demand and compares its
+    /// SHA-256 against the installed AppImage.
+    pub fn compare(&self, id: &str) {
+        self.request_comparison(id, false);
+    }
+
+    fn request_comparison(&self, id: &str, retry_update: bool) {
+        if self.comparisons.borrow().contains_key(id) {
+            return;
+        }
+        if self.comparisons_blocked_by_metered() {
+            if self.queue_compare(id, retry_update) {
+                self.notify(Change::List);
+            }
+            return;
+        }
+        let Some(candidate) = self.begin_compare(id) else {
+            return;
+        };
+        let generation = self.compare_generation.get().wrapping_add(1);
+        self.compare_generation.set(generation);
+        let request = CompareRequest {
+            app_id: id.to_owned(),
+            generation,
+            candidate,
+            retry_update,
+        };
+        let (tx, rx) = mpsc::unbounded_channel();
+        let task = self.spawn_compare_task(request.clone(), tx);
+        self.comparisons
+            .borrow_mut()
+            .insert(id.to_owned(), ActiveComparison { generation, task });
+        self.notify(Change::List);
+        self.watch_compare_events(request, rx);
+    }
+
+    fn queue_compare(&self, id: &str, retry_update: bool) -> bool {
+        let mut state = self.state.borrow_mut();
+        let Some(entry) = state.unverified.get_mut(id) else {
+            return false;
+        };
+        entry.state = CompareState::Queued { retry_update };
+        entry.progress = None;
+        true
+    }
+
+    fn begin_compare(&self, id: &str) -> Option<Available> {
+        let mut state = self.state.borrow_mut();
+        let entry = state.unverified.get_mut(id)?;
+        entry.state = CompareState::Comparing;
+        entry.progress = None;
+        Some(entry.available.clone())
+    }
+
+    fn spawn_compare_task(
+        &self,
+        request: CompareRequest,
+        tx: mpsc::UnboundedSender<CompareMessage>,
+    ) -> tokio::task::JoinHandle<()> {
+        let client = self.client.clone();
+        let library = self.library.clone();
+        runtime().spawn(async move {
+            let result = run_comparison(client, library, request, tx.clone()).await;
+            let _ = tx.send(CompareMessage::Done(result));
+        })
+    }
+
+    fn watch_compare_events(
+        &self,
+        request: CompareRequest,
+        mut rx: mpsc::UnboundedReceiver<CompareMessage>,
+    ) {
+        let weak = self.me.clone();
+        glib::spawn_future_local(async move {
+            while let Some(message) = rx.recv().await {
+                let Some(center) = weak.upgrade() else { break };
+                if !center.is_current_comparison(&request.app_id, request.generation) {
+                    break;
+                }
+                match message {
+                    CompareMessage::Progress(progress) => {
+                        center.set_compare_progress(&request.app_id, progress);
+                    }
+                    CompareMessage::Done(result) => {
+                        center.finish_compare(request, result);
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    fn set_compare_progress(&self, app_id: &str, progress: Progress) {
+        if let Some(entry) = self.state.borrow_mut().unverified.get_mut(app_id) {
+            entry.progress = Some(progress);
+        }
+        self.notify(Change::Progress(app_id.to_owned()));
+    }
+
+    pub fn cancel_compare(&self, id: &str) {
+        if let Some(active) = self.comparisons.borrow_mut().remove(id) {
+            active.task.abort();
+        }
+        {
+            let mut state = self.state.borrow_mut();
+            if let Some(entry) = state.unverified.get_mut(id) {
+                entry.state = CompareState::Idle;
+                entry.progress = None;
+            }
+            state.discard_inactive_updates_for_missing_images();
+        }
+        self.notify(Change::List);
+    }
+
+    fn is_current_comparison(&self, app_id: &str, generation: u64) -> bool {
+        self.comparisons
+            .borrow()
+            .get(app_id)
+            .is_some_and(|active| active.generation == generation)
+    }
+
+    fn finish_compare(&self, request: CompareRequest, result: Result<Comparison, UpdateError>) {
+        if !self.is_current_comparison(&request.app_id, request.generation) {
+            return;
+        }
+        self.comparisons.borrow_mut().remove(&request.app_id);
+        let outcome =
+            self.state
+                .borrow_mut()
+                .apply_comparison(&request.app_id, request.candidate, result);
+        if outcome.is_some() {
+            self.save_check();
+        }
+        if request.retry_update && outcome == Some(false) {
+            self.enqueue_requested(&request.app_id);
+        }
+        self.notify(Change::List);
+        if let Some(same_file) = outcome {
+            self.notify(Change::Compared {
+                app_id: request.app_id,
+                same_file,
+            });
+        }
+    }
+
+    fn cancel_orphaned_comparisons(&self) {
+        let state = self.state.borrow();
+        let mut comparisons = self.comparisons.borrow_mut();
+        comparisons.retain(|id, active| {
+            let keep = state
+                .unverified
+                .get(id)
+                .is_some_and(Unverified::is_comparing);
+            if !keep {
+                active.task.abort();
+            }
+            keep
+        });
+    }
+
     fn on_event(&self, event: UpdateEvent) {
         match event {
             UpdateEvent::Progress { app_id, progress } => {
@@ -440,15 +642,18 @@ impl UpdateCenter {
 
     /// Starts the retried updates a check found again.
     fn resume_retries(&self, retry: HashSet<String>) {
-        let ready: Vec<String> = {
-            let state = self.state.borrow();
-            retry
-                .into_iter()
-                .filter(|id| state.pending.get(id).is_some_and(Pending::is_idle))
-                .collect()
-        };
-        for id in ready {
-            self.enqueue_requested(&id);
+        for id in retry {
+            let ready = self
+                .state
+                .borrow()
+                .pending
+                .get(&id)
+                .is_some_and(Pending::is_idle);
+            if ready {
+                self.enqueue_requested(&id);
+            } else {
+                self.request_comparison(&id, true);
+            }
         }
     }
 
@@ -456,11 +661,14 @@ impl UpdateCenter {
         {
             let mut s = self.state.borrow_mut();
             s.pending.remove(&app_id);
+            s.unverified.remove(&app_id);
+            s.compared.remove(&app_id);
             if s.checking {
                 s.installed.remove(&app_id);
                 s.changed_during_check.insert(app_id.clone());
             }
         }
+        self.cancel_orphaned_comparisons();
         self.requested.borrow_mut().remove(&app_id);
         self.notify(Change::Installed(app_id));
     }
@@ -481,6 +689,7 @@ impl UpdateCenter {
             _ => None,
         };
         self.state.borrow_mut().set_job_state(app_id, state);
+        self.cancel_orphaned_comparisons();
         self.notify(Change::List);
         if let Some((id, reason)) = failed {
             self.report_failure(id, reason);

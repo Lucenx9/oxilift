@@ -1,4 +1,5 @@
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -7,7 +8,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use tokio::sync::watch;
 
-use super::{classify, source, zsync, Source, Support, Tag, UpdateError};
+use super::{
+    classify, download, source, zsync, DownloadProgress, Source, Support, Tag, UpdateError,
+};
 use crate::appimage::Arch;
 use crate::{appimage, library::AppRecord};
 
@@ -30,6 +33,10 @@ pub struct Available {
     pub url: String,
     #[serde(default)]
     pub(super) filename: Option<String>,
+    /// Publisher-assigned immutable asset ID (e.g. GitHub release asset ID),
+    /// when available. Changes if the publisher replaces an asset in place.
+    #[serde(default)]
+    pub asset_id: Option<u64>,
     pub size: Option<u64>,
     pub checksum: Option<Checksum>,
     pub zsync_url: Option<String>,
@@ -41,6 +48,14 @@ impl Available {
     /// Gets the GitHub release page for this asset, including cached updates.
     pub fn github_release_page(&self) -> Option<Url> {
         github_release_page(&self.url)
+    }
+
+    /// Whether this candidate has no published checksum and incomparable version
+    /// labels, so it needs an on-demand file comparison before counting as an update.
+    pub fn needs_verification(&self) -> bool {
+        self.checksum.is_none()
+            && !matching_versions(&self.current_version, &self.new_version)
+            && !comparable_versions(&self.current_version, &self.new_version)
     }
 
     /// Whether this was found for the app as it is installed now (same
@@ -105,10 +120,28 @@ impl InstalledIdentity {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Comparison {
+    SameFile,
+    DifferentFile,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckOutcome {
     UpToDate,
     Available(Box<Available>),
+    /// No published checksum and incomparable version labels; downloading the
+    /// release file on demand checks whether its bytes match the installed app.
+    NeedsVerification(Box<Available>),
+}
+
+impl CheckOutcome {
+    pub(super) fn candidate_mut(&mut self) -> Option<&mut Available> {
+        match self {
+            Self::Available(update) | Self::NeedsVerification(update) => Some(update),
+            Self::UpToDate => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -134,6 +167,8 @@ struct Release {
 
 #[derive(Deserialize)]
 struct Asset {
+    #[serde(default)]
+    id: Option<u64>,
     name: String,
     browser_download_url: String,
     size: Option<u64>,
@@ -190,7 +225,7 @@ impl Client {
         let path = app.path.clone();
         tokio::task::spawn_blocking(move || check_installed_image(&path)).await??;
         let with_zsync = matches!(source, Source::GithubReleases { zsync: true, .. });
-        let available = match source {
+        let outcome = match source {
             Source::GithubReleases {
                 owner,
                 repo,
@@ -205,20 +240,21 @@ impl Client {
                 pattern,
             } => {
                 let release = self.release(&owner, &repo, &tag).await?;
-                self.github_update(
-                    app,
-                    &release,
-                    AssetPattern {
-                        pattern: &pattern,
-                        with_zsync,
-                        release_version: None,
-                    },
-                )
-                .await?
-                .map(|mut available| {
+                let mut outcome = self
+                    .github_update(
+                        app,
+                        &release,
+                        AssetPattern {
+                            pattern: &pattern,
+                            with_zsync,
+                            release_version: None,
+                        },
+                    )
+                    .await?;
+                if let Some(available) = outcome.candidate_mut() {
                     available.source_label = format!("GitHub · {owner}/{repo}");
-                    available
-                })
+                }
+                outcome
             }
             Source::GithubAsset {
                 owner,
@@ -230,9 +266,55 @@ impl Client {
             }
             Source::Zsync { url } => self.direct_update(app, url).await?,
         };
-        Ok(available.map_or(CheckOutcome::UpToDate, |update| {
-            CheckOutcome::Available(Box::new(update))
-        }))
+        Ok(outcome)
+    }
+
+    /// Downloads the release asset on demand without keeping it on disk,
+    /// computes its SHA-256, and reports whether its bytes match the installed
+    /// AppImage.
+    pub async fn compare_file(
+        &self,
+        app: &AppRecord,
+        candidate: &Available,
+        on_progress: impl FnMut(DownloadProgress),
+    ) -> Result<Comparison, UpdateError> {
+        candidate.validate(app)?;
+        verify_installed_image_async(app).await?;
+        let request = self.comparison_request(app, candidate)?;
+        let sha256 = download::compare(self, candidate, request, on_progress).await?;
+        verify_installed_image_async(app).await?;
+        Ok(if sha256.eq_ignore_ascii_case(&app.sha256) {
+            Comparison::SameFile
+        } else {
+            Comparison::DifferentFile
+        })
+    }
+
+    fn comparison_request(
+        &self,
+        app: &AppRecord,
+        candidate: &Available,
+    ) -> Result<RequestBuilder, UpdateError> {
+        let Some(asset_id) = candidate.asset_id else {
+            return self.get(&candidate.url);
+        };
+        let (owner, repo) = match classify(app) {
+            Support::Supported(
+                Source::GithubReleases { owner, repo, .. }
+                | Source::GithubDirect { owner, repo, .. }
+                | Source::GithubAsset { owner, repo, .. },
+            ) => (owner, repo),
+            _ => return Err(UpdateError::UnknownSource),
+        };
+        let url = self.api_url(&[
+            "repos",
+            &owner,
+            &repo,
+            "releases",
+            "assets",
+            &asset_id.to_string(),
+        ])?;
+        Ok(self.github_request(url, "application/octet-stream"))
     }
 
     fn api_url(&self, segments: &[&str]) -> Result<Url, UpdateError> {
@@ -248,15 +330,18 @@ impl Client {
         Ok(url)
     }
 
-    async fn github_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, UpdateError> {
-        let mut request = self
-            .http
-            .get(url)
-            .timeout(Duration::from_secs(30))
-            .header(header::ACCEPT, "application/vnd.github+json");
+    fn github_request(&self, url: Url, accept: &'static str) -> RequestBuilder {
+        let mut request = self.http.get(url).header(header::ACCEPT, accept);
         if let Some(value) = &self.authorization {
             request = request.header(header::AUTHORIZATION, value);
         }
+        request
+    }
+
+    async fn github_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, UpdateError> {
+        let request = self
+            .github_request(url, "application/vnd.github+json")
+            .timeout(Duration::from_secs(30));
         let mut response = request.send().await?.error_for_status()?;
         let too_large = || UpdateError::GithubResponseTooLarge {
             limit: MAX_GITHUB_JSON,
@@ -313,7 +398,7 @@ impl Client {
         app: &AppRecord,
         release: &Release,
         selection: AssetPattern<'_>,
-    ) -> Result<Option<Available>, UpdateError> {
+    ) -> Result<CheckOutcome, UpdateError> {
         let tag_version = strip_v(release.tag_name.trim());
         let version = selection.release_version.unwrap_or(tag_version);
         let matches_full_tag = || {
@@ -326,7 +411,7 @@ impl Client {
         let new_version = (!version.is_empty()).then(|| version.to_owned());
         let Some(asset) = selection.find(&release.assets, app.arch) else {
             return if matches_full_tag() || matching_versions(&app.version, &new_version) {
-                Ok(None)
+                Ok(CheckOutcome::UpToDate)
             } else {
                 Err(UpdateError::NoAsset(selection.pattern.into()))
             };
@@ -348,7 +433,7 @@ impl Client {
                 .map(Checksum::Sha1);
         }
         if checksum.is_none() && matches_full_tag() {
-            return Ok(None);
+            return Ok(CheckOutcome::UpToDate);
         }
         let update = Available {
             app_id: app.id.clone(),
@@ -356,13 +441,14 @@ impl Client {
             new_version,
             url: asset.browser_download_url.clone(),
             filename: Some(asset.name.clone()),
+            asset_id: asset.id,
             size: asset.size,
             checksum,
             zsync_url,
             source_label: String::new(),
             installed: Box::new(InstalledIdentity::from_record(app)),
         };
-        different_content(app, update).await
+        check_content(app, update).await
     }
 
     async fn github_sha256(&self, assets: &[Asset], asset: &Asset) -> Option<Checksum> {
@@ -414,7 +500,7 @@ impl Client {
         &self,
         app: &AppRecord,
         url: String,
-    ) -> Result<Option<Available>, UpdateError> {
+    ) -> Result<CheckOutcome, UpdateError> {
         let bytes = self.read_zsync_header(&url).await?;
         let header = zsync::Header::parse(&bytes)?;
         // Like zsync2, resolve against the configured URL. Hosts such as
@@ -432,13 +518,14 @@ impl Client {
                 .get("Filename")
                 .filter(|name| super::valid_image_filename(Path::new(name)))
                 .map(str::to_owned),
+            asset_id: None,
             size: header.length(),
             checksum: header.sha1().map(Checksum::Sha1),
             zsync_url: Some(url),
             source_label: format!("zsync · {}", base.host_str().unwrap_or_default()),
             installed: Box::new(InstalledIdentity::from_record(app)),
         };
-        different_content(app, update).await
+        check_content(app, update).await
     }
 
     pub(super) fn get(&self, url: &str) -> Result<RequestBuilder, UpdateError> {
@@ -483,6 +570,50 @@ fn check_installed_image(path: &Path) -> Result<(), UpdateError> {
         }
         Err(error) => Err(error.into()),
     }
+}
+
+async fn verify_installed_image_async(app: &AppRecord) -> Result<(), UpdateError> {
+    let path = app.path.clone();
+    let expected = app.sha256.clone();
+    let id = app.id.clone();
+    tokio::task::spawn_blocking(move || verify_installed_image(&path, &expected, &id)).await?
+}
+
+fn verify_installed_image(
+    path: &Path,
+    expected_sha256: &str,
+    app_id: &str,
+) -> Result<(), UpdateError> {
+    let missing = || UpdateError::MissingImage {
+        observed_at: Instant::now(),
+    };
+    let read_error = |error| {
+        if crate::fsutil::path_is_missing(&error) {
+            missing()
+        } else {
+            error.into()
+        }
+    };
+    let file = crate::fsutil::open_regular_follow(path)
+        .map_err(read_error)?
+        .ok_or_else(missing)?;
+    let before = file_metadata(&file.metadata()?);
+    let digest = appimage::sha256_at(&file)?;
+    let after = std::fs::metadata(path).map_err(read_error)?;
+    if digest != expected_sha256 || file_metadata(&after) != before {
+        return Err(UpdateError::AppChanged(app_id.to_owned()));
+    }
+    Ok(())
+}
+
+fn file_metadata(meta: &std::fs::Metadata) -> (u64, u64, u64, i64, i64) {
+    (
+        meta.dev(),
+        meta.ino(),
+        meta.len(),
+        meta.ctime(),
+        meta.ctime_nsec(),
+    )
 }
 
 pub(super) fn secure_request_url(url: &str) -> Result<Url, UpdateError> {
@@ -637,39 +768,78 @@ pub(super) fn same_version(a: &str, b: &str) -> bool {
     if a == b {
         return true;
     }
-    fn parts(version: &str) -> Option<(Vec<&str>, &str)> {
-        let end = version
-            .find(|c: char| !c.is_ascii_digit() && c != '.')
-            .unwrap_or(version.len());
-        let mut numbers = version[..end].split('.').collect::<Vec<_>>();
-        if numbers.contains(&"") {
-            return None;
-        }
-        for number in &mut numbers {
-            *number = number.trim_start_matches('0');
-        }
-        while numbers.last() == Some(&"") {
-            numbers.pop();
-        }
-        Some((numbers, &version[end..]))
-    }
-    parts(a).zip(parts(b)).is_some_and(|(a, b)| a == b)
+    version_parts(a)
+        .zip(version_parts(b))
+        .is_some_and(|(a, b)| a == b)
 }
 
-async fn different_content(
-    app: &AppRecord,
-    update: Available,
-) -> Result<Option<Available>, UpdateError> {
-    let equal = match &update.checksum {
-        Some(Checksum::Sha256(hash)) => hash.eq_ignore_ascii_case(&app.sha256),
+pub(super) fn comparable_versions(current: &Option<String>, next: &Option<String>) -> bool {
+    current
+        .as_deref()
+        .zip(next.as_deref())
+        .is_some_and(|(a, b)| version_parts(a).is_some() && version_parts(b).is_some())
+}
+
+fn version_parts(version: &str) -> Option<(Vec<&str>, &str)> {
+    let version = strip_v(version.trim());
+    let end = version
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(version.len());
+    let head = &version[..end];
+    let tail = &version[end..];
+    let mut numbers = head.split('.').collect::<Vec<_>>();
+    if numbers.contains(&"") {
+        return None;
+    }
+    if !valid_version_shape(&numbers, head, tail) {
+        return None;
+    }
+    for number in &mut numbers {
+        *number = number.trim_start_matches('0');
+    }
+    while numbers.last() == Some(&"") {
+        numbers.pop();
+    }
+    Some((numbers, tail))
+}
+
+fn valid_version_shape(numbers: &[&str], head: &str, tail: &str) -> bool {
+    if numbers.len() == 1 {
+        if head.len() > 4 {
+            return false;
+        }
+        return tail.is_empty()
+            || tail
+                .strip_prefix(['-', '+', '~'])
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));
+    }
+    tail.is_empty()
+        || tail.starts_with(['-', '+', '~'])
+        || tail.starts_with(|c: char| c.is_ascii_alphabetic())
+}
+
+async fn check_content(app: &AppRecord, update: Available) -> Result<CheckOutcome, UpdateError> {
+    match &update.checksum {
+        Some(Checksum::Sha256(hash)) => Ok(if hash.eq_ignore_ascii_case(&app.sha256) {
+            CheckOutcome::UpToDate
+        } else {
+            CheckOutcome::Available(Box::new(update))
+        }),
         Some(Checksum::Sha1(hash)) => {
             let path = app.path.clone();
             let local = tokio::task::spawn_blocking(move || sha1_file(&path)).await??;
-            hash.eq_ignore_ascii_case(&local)
+            Ok(if hash.eq_ignore_ascii_case(&local) {
+                CheckOutcome::UpToDate
+            } else {
+                CheckOutcome::Available(Box::new(update))
+            })
         }
-        None => matching_versions(&app.version, &update.new_version),
-    };
-    Ok((!equal).then_some(update))
+        None if matching_versions(&app.version, &update.new_version) => Ok(CheckOutcome::UpToDate),
+        None if comparable_versions(&app.version, &update.new_version) => {
+            Ok(CheckOutcome::Available(Box::new(update)))
+        }
+        None => Ok(CheckOutcome::NeedsVerification(Box::new(update))),
+    }
 }
 
 fn sha1_file(path: &Path) -> io::Result<String> {

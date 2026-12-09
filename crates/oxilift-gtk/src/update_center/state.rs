@@ -5,16 +5,22 @@ use std::time::Instant;
 
 use oxilift_core::library::AppRecord;
 use oxilift_core::updates::{
-    FailureReason, GithubSuggestion, InstalledIdentity, JobState, SuggestionIdentity,
+    Available, Comparison, FailureReason, GithubSuggestion, InstalledIdentity, JobState,
+    SuggestionIdentity, UpdateError,
 };
 
 use super::check::{installed_apps, CheckFailure, Found};
+use super::check_message::CheckMessage;
+use super::compare::{CompareState, ComparedRelease, Unverified};
 use super::pending::{merge, newly_found, Pending};
 
 #[derive(Debug, Default)]
 pub struct State {
     /// By app id.
     pub pending: BTreeMap<String, Pending>,
+    /// Releases needing an on-demand file comparison, by app id.
+    pub unverified: BTreeMap<String, Unverified>,
+    pub(super) compared: BTreeMap<String, ComparedRelease>,
     /// Unix seconds of the last finished check.
     pub last_checked: Option<u64>,
     /// Apps it checked (those with an update source).
@@ -82,6 +88,14 @@ impl State {
                         .is_none_or(|a| a.still_applies(app))
             })
         });
+        self.unverified.retain(|id, entry| {
+            apps.get(id.as_str())
+                .is_some_and(|app| entry.available.still_applies(app))
+        });
+        self.compared.retain(|id, entry| {
+            apps.get(id.as_str())
+                .is_some_and(|app| entry.release.still_applies(app))
+        });
         let failures_before = self.failures.len();
         self.failures.retain(|id, failure| {
             apps.get(id.as_str())
@@ -124,7 +138,11 @@ impl State {
     }
 
     pub(super) fn set_job_state(&mut self, app_id: String, state: JobState) {
+        let comparison = self.unverified.remove(&app_id);
         let pending = self.pending.entry(app_id).or_default();
+        if pending.available.is_none() {
+            pending.available = comparison.map(|entry| entry.available);
+        }
         if state == JobState::Queued {
             // A new download: drop the previous attempt's results.
             pending.verified = None;
@@ -134,10 +152,12 @@ impl State {
         self.discard_inactive_updates_for_missing_images();
     }
 
-    fn discard_inactive_updates_for_missing_images(&mut self) {
+    pub(super) fn discard_inactive_updates_for_missing_images(&mut self) {
         if !self.missing_images.is_empty() {
             self.pending
                 .retain(|id, pending| pending.in_flight() || !self.missing_images.contains(id));
+            self.unverified
+                .retain(|id, entry| entry.is_comparing() || !self.missing_images.contains(id));
         }
     }
 
@@ -163,16 +183,10 @@ impl State {
         now: u64,
         waiting_retries: &HashSet<String>,
     ) -> Vec<String> {
-        let stale: HashSet<_> = std::mem::take(&mut self.changed_during_check)
-            .into_iter()
-            .filter(|id| self.installed.get(id) != found.examined.get(id))
-            .collect();
-        found.available.retain(|id, _| {
-            !stale.contains(id)
-                && !waiting_retries.contains(id)
-                && !self.missing_images.contains(id)
-        });
+        let stale = self.stale_during_check(&found);
+        self.filter_found(&mut found, &stale, waiting_retries);
         let discarded_failures = self.discard_stale_failures(&mut found, &stale);
+        self.apply_cached_comparisons(&mut found, waiting_retries);
         self.last_checked = Some(now);
         self.checked = if stale.is_empty() && !discarded_failures {
             found.checked
@@ -185,7 +199,123 @@ impl State {
         merge(&mut self.pending, found.available, |id| {
             !stale.contains(id) && (waiting_retries.contains(id) || self.failures.contains_key(id))
         });
+        self.merge_unverified(found.unverified);
         new
+    }
+
+    fn merge_unverified(&mut self, found: BTreeMap<String, Available>) {
+        self.unverified.retain(|id, entry| {
+            !self.pending.contains_key(id)
+                && (found.contains_key(id) || (entry.is_active() && self.failures.contains_key(id)))
+        });
+        for (id, available) in found {
+            self.upsert_unverified(id, available);
+        }
+    }
+
+    fn upsert_unverified(&mut self, id: String, available: Available) {
+        if self.pending.contains_key(&id) {
+            return;
+        }
+        match self.unverified.get_mut(&id) {
+            Some(existing) if existing.available == available => existing.clear_error(),
+            _ => {
+                self.unverified.insert(id, Unverified::new(available));
+            }
+        }
+    }
+
+    fn stale_during_check(&mut self, found: &Found) -> HashSet<String> {
+        std::mem::take(&mut self.changed_during_check)
+            .into_iter()
+            .filter(|id| self.installed.get(id) != found.examined.get(id))
+            .collect()
+    }
+
+    fn filter_found(
+        &self,
+        found: &mut Found,
+        stale: &HashSet<String>,
+        waiting_retries: &HashSet<String>,
+    ) {
+        let keep = |id: &String| {
+            !stale.contains(id)
+                && !waiting_retries.contains(id)
+                && !self.missing_images.contains(id)
+        };
+        found.available.retain(|id, _| keep(id));
+        found.unverified.retain(|id, _| keep(id));
+    }
+
+    fn apply_cached_comparisons(&mut self, found: &mut Found, waiting_retries: &HashSet<String>) {
+        for (id, candidate) in std::mem::take(&mut found.unverified) {
+            let matched = candidate
+                .asset_id
+                .and_then(|_| self.compared.get(&id).filter(|c| c.release == candidate));
+            match matched {
+                Some(compared) if compared.same_file => {}
+                Some(_) => {
+                    found.available.insert(id, candidate);
+                }
+                None => {
+                    self.compared.remove(&id);
+                    found.unverified.insert(id, candidate);
+                }
+            }
+        }
+        self.compared
+            .retain(|id, compared| compared.stays_relevant(id, found, waiting_retries));
+    }
+
+    pub(super) fn apply_comparison(
+        &mut self,
+        app_id: &str,
+        candidate: Available,
+        result: Result<Comparison, UpdateError>,
+    ) -> Option<bool> {
+        let active = self
+            .unverified
+            .get(app_id)
+            .is_some_and(|entry| entry.is_comparing() && entry.available == candidate);
+        if !active {
+            return None;
+        }
+        if self.missing_images.contains(app_id) {
+            self.unverified.remove(app_id);
+            return None;
+        }
+        match result {
+            Ok(Comparison::SameFile) => {
+                self.unverified.remove(app_id);
+                self.remember_comparison(app_id, candidate, true);
+                Some(true)
+            }
+            Ok(Comparison::DifferentFile) => {
+                self.unverified.remove(app_id);
+                self.remember_comparison(app_id, candidate.clone(), false);
+                let pending = self.pending.entry(app_id.to_owned()).or_default();
+                if !pending.in_flight() {
+                    pending.found(candidate);
+                }
+                Some(false)
+            }
+            Err(error) => {
+                if let Some(entry) = self.unverified.get_mut(app_id) {
+                    entry.state = CompareState::Failed(CheckMessage::from(&error));
+                    entry.progress = None;
+                }
+                None
+            }
+        }
+    }
+
+    fn remember_comparison(&mut self, app_id: &str, release: Available, same_file: bool) {
+        if release.asset_id.is_some() {
+            self.compared
+                .insert(app_id.to_owned(), ComparedRelease { release, same_file });
+        } else {
+            self.compared.remove(app_id);
+        }
     }
 
     fn discard_stale_failures(&mut self, found: &mut Found, stale: &HashSet<String>) -> bool {

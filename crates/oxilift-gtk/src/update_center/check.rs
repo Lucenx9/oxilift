@@ -19,6 +19,7 @@ use crate::backend::lock;
 #[derive(Default)]
 pub(super) struct Found {
     pub(super) available: BTreeMap<String, Available>,
+    pub(super) unverified: BTreeMap<String, Available>,
     pub(super) failures: BTreeMap<String, CheckFailure>,
     /// Apps with an update source that were checked.
     pub(super) checked: usize,
@@ -78,6 +79,9 @@ impl Found {
             Ok(CheckOutcome::Available(a)) => {
                 self.available.insert(app.id, *a);
             }
+            Ok(CheckOutcome::NeedsVerification(a)) => {
+                self.unverified.insert(app.id, *a);
+            }
             Ok(CheckOutcome::UpToDate) => {}
             Err(error) => {
                 let failure = CheckFailure::new(&app, &error);
@@ -111,6 +115,9 @@ pub(super) async fn check_all(client: Client, library: Arc<Mutex<Library>>) -> F
     }
     found
         .available
+        .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
+    found
+        .unverified
         .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
     found.failures.retain(|id, failure| {
         library

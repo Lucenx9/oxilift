@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     check::{installed_apps, CheckFailure},
-    Pending, State,
+    compare::ComparedRelease,
+    Pending, State, Unverified,
 };
 use crate::backend::lock;
 
@@ -26,6 +27,10 @@ pub(super) struct LastCheck {
     #[serde(default)]
     pub(super) checked: usize,
     pub(super) available: BTreeMap<String, Available>,
+    #[serde(default)]
+    pub(super) unverified: BTreeMap<String, Available>,
+    #[serde(default)]
+    pub(super) compared: BTreeMap<String, ComparedRelease>,
     // Older caches stored only the message in `failures` and cannot say
     // which installation those errors describe.
     #[serde(default, rename = "check_failures")]
@@ -78,6 +83,12 @@ impl LastCheck {
                 .iter()
                 .filter_map(|(id, p)| Some((id.clone(), p.available.clone()?)))
                 .collect(),
+            unverified: state
+                .unverified
+                .iter()
+                .map(|(id, u)| (id.clone(), u.available.clone()))
+                .collect(),
+            compared: state.compared.clone(),
             failures: state.failures.clone(),
             examined: state.examined.clone(),
             blocked_releases: state
@@ -103,20 +114,62 @@ impl LastCheck {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let library = lock(library);
-        let before = (last.available.len(), last.failures.len());
+        let before = (
+            last.available.len(),
+            last.unverified.len(),
+            last.failures.len(),
+        );
         last.available
             .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
+        last.unverified
+            .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
+        last.compared.retain(|id, c| {
+            c.release.asset_id.is_some()
+                && library.get(id).is_some_and(|r| c.release.still_applies(r))
+        });
         last.failures.retain(|id, failure| {
             library
                 .get(id)
                 .is_some_and(|app| failure.still_applies(app))
         });
+        let after = (
+            last.available.len(),
+            last.unverified.len(),
+            last.failures.len(),
+        );
+        last.reclassify_legacy_unverified();
         let same_installations =
             !last.examined.is_empty() && last.examined == installed_apps(library.apps().iter());
-        if !same_installations || before != (last.available.len(), last.failures.len()) {
+        if !same_installations || before != after {
             last.checked = 0;
         }
         last
+    }
+
+    /// Moves pre-upgrade checksumless entries with incomparable versions out of
+    /// available/blocked updates so the user gets Compare file right away.
+    fn reclassify_legacy_unverified(&mut self) {
+        let legacy: Vec<String> = self
+            .available
+            .iter()
+            .filter(|(id, available)| {
+                self.blocked_releases
+                    .get(*id)
+                    .is_none_or(|reason| *reason == FailureReason::NoChecksum)
+                    && available.needs_verification()
+                    && !self
+                        .compared
+                        .get(*id)
+                        .is_some_and(|c| !c.same_file && c.release == **available)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in legacy {
+            if let Some(available) = self.available.remove(&id) {
+                self.blocked_releases.remove(&id);
+                self.unverified.insert(id, available);
+            }
+        }
     }
 
     pub(super) fn restore(self, installed: HashMap<String, InstalledIdentity>) -> State {
@@ -140,12 +193,19 @@ impl LastCheck {
                 )
             })
             .collect();
+        let unverified = self
+            .unverified
+            .into_iter()
+            .map(|(id, available)| (id, Unverified::new(available)))
+            .collect();
         State {
             last_checked: self.at,
             checked: self.checked,
             failures: self.failures,
             examined: self.examined,
             pending,
+            unverified,
+            compared: self.compared,
             installed,
             ..State::default()
         }

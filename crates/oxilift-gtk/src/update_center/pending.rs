@@ -63,7 +63,7 @@ impl Pending {
 
     /// Takes a check's find; a release that failed for good gets another
     /// try only once the publisher changes it.
-    fn found(&mut self, available: Available) {
+    pub(super) fn found(&mut self, available: Available) {
         let changed = self.available.as_ref() != Some(&available);
         if changed && self.permanently_failed() {
             self.job = None;

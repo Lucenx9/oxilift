@@ -43,6 +43,7 @@ pub struct UpdatesPage {
     update_all: gtk::Button,
     available: Section,
     activity: Section,
+    verify: Section,
     failed: Section,
     manual: Manual,
     history: history::Pane,
@@ -109,6 +110,7 @@ impl UpdatesPage {
         let available = section("", None, Some(&update_all));
         available.title.add_css_class("ox-updates-title");
         let activity = section(&gettext("Update activity"), None, None);
+        let verify = section("", None, None);
         let failed = section("", Some("dialog-warning-symbolic"), None);
         failed.list.remove_css_class("ox-panel");
         failed.list.add_css_class("ox-update-check-errors");
@@ -120,6 +122,7 @@ impl UpdatesPage {
         body.append(&status);
         body.append(&available.root);
         body.append(&activity.root);
+        body.append(&verify.root);
         body.append(&failed.root);
         body.append(&manual.toggle);
         body.append(history.widget());
@@ -140,6 +143,7 @@ impl UpdatesPage {
             update_all,
             available,
             activity,
+            verify,
             failed,
             manual,
             history,
@@ -198,12 +202,17 @@ impl UpdatesPage {
         match change {
             Change::Progress(id) => {
                 let state = self.center.state();
-                if let (Some(live), Some(p)) = (self.rows.borrow().get(id), state.pending.get(id)) {
-                    live.set_progress(p);
+                let progress = state
+                    .pending
+                    .get(id)
+                    .and_then(|p| p.progress)
+                    .or_else(|| state.unverified.get(id).and_then(|u| u.progress));
+                if let (Some(live), Some(p)) = (self.rows.borrow().get(id), progress) {
+                    live.set_progress(&p);
                 }
             }
             Change::List | Change::Installed(_) => self.render(),
-            Change::Found(_) | Change::Failed(..) => {}
+            Change::Found(_) | Change::Failed(..) | Change::Compared { .. } => {}
         }
     }
 
@@ -276,6 +285,7 @@ impl UpdatesPage {
         let bulk_focused = self.update_all.is_focus();
         clear(&self.available.list);
         clear(&self.activity.list);
+        clear(&self.verify.list);
         let state = self.center.state();
         let mut summary = AvailableSummary::default();
         let mut rows = self.rows.borrow_mut();
@@ -294,6 +304,7 @@ impl UpdatesPage {
             section.list.append(live.widget());
             rows.insert(id.clone(), live);
         }
+        self.render_unverified(&state, &mut rows);
         let has_activity = self.activity.list.first_child().is_some();
         let empty = rows.is_empty();
         self.activity.root.set_visible(has_activity);
@@ -309,6 +320,23 @@ impl UpdatesPage {
 
         drop(rows);
         self.restore_update_focus(focused, bulk_focused && summary.count == 0);
+    }
+
+    fn render_unverified(&self, state: &State, rows: &mut HashMap<String, rows::Live>) {
+        let mut count = 0usize;
+        for (id, item) in &state.unverified {
+            let Some(entry) = self.entry(id) else {
+                continue;
+            };
+            let live = rows::unverified(&entry, item, self);
+            self.verify.list.append(live.widget());
+            rows.insert(id.clone(), live);
+            count += 1;
+        }
+        self.verify
+            .title
+            .set_text(&plural("Release to check", "Releases to check", count));
+        self.verify.root.set_visible(count > 0);
     }
 
     fn restore_update_focus(

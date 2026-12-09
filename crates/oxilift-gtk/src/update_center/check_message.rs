@@ -41,8 +41,10 @@ impl From<&UpdateError> for CheckMessage {
             E::NoChecksum => Reason::Failure(FailureReason::NoChecksum),
             E::ChecksumMismatch { .. } => Reason::Failure(FailureReason::ChecksumMismatch),
             E::SizeMismatch { .. } => Reason::Failure(FailureReason::SizeMismatch),
+            E::ImageTooLarge { .. } => Reason::Failure(FailureReason::ImageTooLarge),
             E::WrongArchitecture { .. } => Reason::Failure(FailureReason::WrongArchitecture),
             E::InvalidRange(_) => Reason::Failure(FailureReason::InvalidDownload),
+            E::DownloadReadTimeout => Reason::Failure(FailureReason::Timeout),
             E::HttpTimeout(error) => {
                 host(error).map_or(Reason::Failure(FailureReason::Timeout), Reason::Timeout)
             }
@@ -78,7 +80,7 @@ impl CheckMessage {
         )
     }
 
-    pub(super) fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self {
             Self::Text(text) => text.clone(),
             Self::Reason(reason) => match reason {

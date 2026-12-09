@@ -1,6 +1,7 @@
 use super::{
-    asset_arch, classify, published_sha256, source, Asset, AssetPattern, Available, Client,
-    InstalledIdentity, Release, Source, Support, Tag, UpdateError, ARCH_ALIASES,
+    asset_arch, classify, file_metadata, published_sha256, source, Asset, AssetPattern,
+    CheckOutcome, Client, InstalledIdentity, Release, Source, Support, Tag, UpdateError,
+    ARCH_ALIASES,
 };
 use crate::appimage::{self, Arch};
 use crate::library::{AppRecord, Library, LibraryError};
@@ -9,8 +10,6 @@ use reqwest::{header, StatusCode};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::fs::Metadata;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -92,16 +91,6 @@ impl GithubSuggestion {
         })?;
         Ok(())
     }
-}
-
-fn file_metadata(meta: &Metadata) -> (u64, u64, u64, i64, i64) {
-    (
-        meta.dev(),
-        meta.ino(),
-        meta.len(),
-        meta.ctime(),
-        meta.ctime_nsec(),
-    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -239,7 +228,7 @@ impl Client {
         app: &AppRecord,
         (owner, repo): (&str, &str),
         template: &str,
-    ) -> Result<Option<Available>, UpdateError> {
+    ) -> Result<CheckOutcome, UpdateError> {
         let release = self.release(owner, repo, &Tag::Latest).await?;
         let filename = source::asset_filename(template, &release.tag_name)
             .ok_or_else(|| UpdateError::NoAsset(template.into()))?;
@@ -248,8 +237,9 @@ impl Client {
             with_zsync: false,
             release_version: source::release_version(&release.tag_name),
         };
-        let Some(mut update) = self.github_update(app, &release, selection).await? else {
-            return Ok(None);
+        let mut outcome = self.github_update(app, &release, selection).await?;
+        let Some(update) = outcome.candidate_mut() else {
+            return Ok(outcome);
         };
         if asset_arch(&filename).is_none() {
             let actual =
@@ -266,7 +256,7 @@ impl Client {
             }
         }
         update.source_label = format!("GitHub · {owner}/{repo}");
-        Ok(Some(update))
+        Ok(outcome)
     }
 
     async fn search_suggestion(
