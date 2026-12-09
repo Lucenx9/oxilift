@@ -314,6 +314,10 @@ desktop started just before the update (outside the library lock) still
 finds its file. *Previous versions to keep* therefore starts at 1; a config
 with 0 is treated as 1.
 
+Reinstalling a release can leave several kept paths for the same SHA-256.
+Rollback tries another recorded copy when it cannot read or verify the
+preferred copy, so a missing or replaced file does not hide an intact copy.
+
 ## D38 — The AppImage's GTK launch hook is trimmed
 linuxdeploy's GTK plugin writes `GDK_BACKEND=x11` (a workaround for older
 GTK on Wayland) and `GTK_THEME=Adwaita:<variant>` into the launch hook. The
