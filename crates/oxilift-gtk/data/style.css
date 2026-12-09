@@ -319,7 +319,7 @@ box.ox-tabs > button {
 }
 .ox-tabs > button:hover { color: @ox_text; background: alpha(@ox_text, 0.05); }
 .ox-tabs > button:checked { color: @ox_text; box-shadow: inset 0 -2px 0 @ox_accent_text; }
-.ox-tabs > button:active { background-color: alpha(@ox_text, 0.10); transform: none; }
+.ox-tabs > button:active { color: @ox_text; background-color: alpha(@ox_text, 0.10); transform: none; }
 /* Inside the tab, so the ring doesn't cross the divider or underline. */
 .ox-tabs > button:focus-visible { outline-offset: -2px; }
 /* The padding gives the ring room; the first label still lines up with the content. */
