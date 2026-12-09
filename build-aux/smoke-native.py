@@ -23,6 +23,22 @@ def wait_for(predicate, description):
     return result
 
 
+def wait_for_accessible(predicate, description):
+    from gi.repository import GLib
+
+    def probe():
+        try:
+            return predicate()
+        except GLib.Error as error:
+            # A redraw can remove an accessible while AT-SPI is reading it.
+            missing_accessible = 'No such interface “org.a11y.atspi.Accessible”'
+            if error.domain == "atspi_error" and error.message.startswith(missing_accessible):
+                return False
+            raise
+
+    return wait_for(probe, description)
+
+
 def isolate_desktop(root, prefix):
     for kind in ("CACHE", "CONFIG", "DATA", "STATE"):
         directory = root / kind.lower()
@@ -93,24 +109,24 @@ def check_running_status(window, desktop, atspi):
     running = subprocess.Popen(["sleep", "30"], env={**os.environ, "APPIMAGE": str(image)})
     try:
         subprocess.run(["xdotool", "key", "F5"], check=True)
-        wait_for(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
-                 "the Library to show First as running")
+        wait_for_accessible(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
+                            "the Library to show First as running")
         activate_button(desktop, atspi, "Details for First")
         click_named(window, desktop, atspi, "Versions 1")
-        wait_for(lambda: "In use" in accessible_names(desktop, atspi.Role.LABEL),
-                 "the Details version to show First as in use")
+        wait_for_accessible(lambda: "In use" in accessible_names(desktop, atspi.Role.LABEL),
+                            "the Details version to show First as in use")
         launch = named_button(desktop, atspi, "Launch")
         tab_to(launch, desktop, atspi)
     finally:
         running.terminate()
         running.wait(timeout=5)
-    wait_for(lambda: "In use" not in accessible_names(desktop, atspi.Role.LABEL),
-             "the Details version to stop showing First as in use")
+    wait_for_accessible(lambda: "In use" not in accessible_names(desktop, atspi.Role.LABEL),
+                        "the Details version to stop showing First as in use")
     wait_for(lambda: has_focus(launch, atspi), "Launch to keep keyboard focus when First exits")
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     library_search(desktop, atspi)
-    wait_for(lambda: "Running" not in accessible_names(desktop, atspi.Role.LABEL),
-             "the Library to stop showing First as running after it exits")
+    wait_for_accessible(lambda: "Running" not in accessible_names(desktop, atspi.Role.LABEL),
+                        "the Library to stop showing First as running after it exits")
     image.unlink()
 
 
@@ -419,30 +435,21 @@ def oxilift_window():
 
 
 def check_menu_status(desktop, atspi):
-    from gi.repository import GLib
-
     def first_has_status(status):
-        try:
-            return any(
-                {"First", status} <= set(accessible_names(row, atspi.Role.LABEL))
-                for row in accessibles(desktop)
-                if row.get_role() == atspi.Role.TABLE_ROW
-            )
-        except GLib.Error as error:
-            # A Library refresh can remove a row while AT-SPI is reading it.
-            missing_accessible = 'No such interface “org.a11y.atspi.Accessible”'
-            if error.domain == "atspi_error" and error.message.startswith(missing_accessible):
-                return False
-            raise
+        return any(
+            {"First", status} <= set(accessible_names(row, atspi.Role.LABEL))
+            for row in accessibles(desktop)
+            if row.get_role() == atspi.Role.TABLE_ROW
+        )
 
-    wait_for(lambda: first_has_status("Outside app menu"), "First outside the app menu")
+    wait_for_accessible(lambda: first_has_status("Outside app menu"), "First outside the app menu")
     directory = Path(os.environ["XDG_DATA_HOME"]) / "applications"
     directory.mkdir(exist_ok=True)
     entry = directory / "oxilift-first.desktop"
     entry.write_text("[Desktop Entry]\nType=Application\nName=First\nExec=/usr/bin/true\n", encoding="utf-8")
-    wait_for(lambda: first_has_status("In app menu"), "First to detect the new menu entry")
+    wait_for_accessible(lambda: first_has_status("In app menu"), "First to detect the new menu entry")
     entry.unlink()
-    wait_for(lambda: first_has_status("Outside app menu"), "First to detect the removed menu entry")
+    wait_for_accessible(lambda: first_has_status("Outside app menu"), "First to detect the removed menu entry")
 
 
 def launch_native(handler):
