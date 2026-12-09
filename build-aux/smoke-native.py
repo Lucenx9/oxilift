@@ -270,7 +270,7 @@ def activate_button(desktop, atspi, name):
 
 
 def check_settings_license(window, desktop, atspi):
-    click_named(window, desktop, atspi, "Legal")
+    click_named(window, desktop, atspi, "About Oxilift")
     activate_button(desktop, atspi, "View license")
     wait_for(
         lambda: "Oxilift license" in accessible_names(desktop, atspi.Role.TEXT),
