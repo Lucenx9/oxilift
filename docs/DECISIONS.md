@@ -416,7 +416,10 @@ libadwaita floors and the package command. The installer names a
 command only when that package manager is installed, so systems without it,
 such as Fedora Silverblue without `dnf`, and unknown distributions get the
 floors alone.
-A rerun reports "up to date" only after the active binary starts.
+A rerun reports "up to date" only after the active binary starts and the
+release's app icon and metainfo are present. If either asset is missing
+from the active release, the installer can restore it from the published
+archive for that version.
 
 Icons and metainfo are links into the active release. The desktop entry is
 a regular file staged before `current` switches and renamed into place after
