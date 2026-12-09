@@ -79,6 +79,24 @@ pub fn set_executable(path: &Path) -> io::Result<()> {
     std::fs::set_permissions(path, perms)
 }
 
+/// Adds owner execute permission to an open file when it needs it.
+pub(crate) fn ensure_executable(file: &std::fs::File) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let metadata = file.metadata()?;
+    let mut permissions = metadata.permissions();
+    let execute_mask = if metadata.uid() == rustix::process::geteuid().as_raw() {
+        0o100
+    } else {
+        0o111
+    };
+    if permissions.mode() & execute_mask == 0 {
+        permissions.set_mode(permissions.mode() | 0o100);
+        file.set_permissions(permissions)?;
+    }
+    Ok(())
+}
+
 /// Total size of a file or directory tree; symlinks are not followed.
 pub fn disk_usage(path: &Path) -> u64 {
     let Ok(meta) = std::fs::symlink_metadata(path) else {

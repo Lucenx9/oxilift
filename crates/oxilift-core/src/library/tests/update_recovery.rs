@@ -7,6 +7,7 @@ use super::*;
 
 const WORKER_HOME: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_HOME";
 const WORKER_SOURCE: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_SOURCE";
+const WORKER_LOCATE: &str = "OXILIFT_TEST_INTERRUPT_LOCATE";
 const CHECKPOINT: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_CHECKPOINT";
 const UPDATE: &str = "Obsidian-2.0.AppImage";
 const ID: &str = "md.obsidian.Obsidian";
@@ -224,6 +225,42 @@ fn recovery_leaves_a_path_collision_retryable_without_blocking_startup() {
 }
 
 #[test]
+fn interrupted_locate_recovers_the_recorded_path_and_keeps_the_selected_file() {
+    for (checkpoint, committed) in [("before-save", false), ("after-save", true)] {
+        let env = env();
+        let paths = &env.paths;
+        let (mut original, _) = make_update(&env);
+        let moved = env.downloads.join("Moved.AppImage");
+        std::fs::rename(&original.path, &moved).unwrap();
+        let status = worker(paths, checkpoint, &moved)
+            .env(WORKER_LOCATE, "1")
+            .status()
+            .unwrap();
+        assert_eq!(
+            status.signal(),
+            Some(rustix::process::Signal::KILL.as_raw())
+        );
+        let command = paths.bin_dir.join(original.command_name());
+        std::fs::remove_file(&command).unwrap();
+        std::fs::write(&command, b"command installed independently").unwrap();
+
+        let mut library = open_test_library(paths).unwrap();
+        if !committed {
+            assert_eq!(library.get(ID), Some(&original));
+            assert_eq!(paths.launcher(ID).read_link().unwrap(), original.path);
+            assert_eq!(appimage::sha256_file(&moved).unwrap(), original.sha256);
+            library.locate_appimage(&original, &moved).unwrap();
+        }
+        original.path = moved;
+        assert_current_installation(&library, &original);
+        assert_eq!(
+            std::fs::read(&command).unwrap(),
+            b"command installed independently"
+        );
+    }
+}
+
+#[test]
 fn updater_process() {
     let Some(home) = std::env::var_os(WORKER_HOME) else {
         return;
@@ -231,9 +268,14 @@ fn updater_process() {
     let paths = Paths::under(&PathBuf::from(home));
     let source = std::env::var_os(WORKER_SOURCE)
         .map_or_else(|| paths.staging_dir().join(UPDATE), PathBuf::from);
-    let image = appimage::inspect(&source).unwrap();
     let mut library = open_test_library(&paths).unwrap();
-    library.install_update(ID, &image, 1).unwrap();
+    if std::env::var_os(WORKER_LOCATE).is_some() {
+        let installed = library.get(ID).unwrap().clone();
+        library.locate_appimage(&installed, &source).unwrap();
+    } else {
+        let image = appimage::inspect(&source).unwrap();
+        library.install_update(ID, &image, 1).unwrap();
+    }
     panic!("expected the updater process to be interrupted");
 }
 
@@ -283,16 +325,7 @@ fn interrupt_child(paths: &Paths, checkpoint: &str) {
 }
 
 fn interrupt_child_from(paths: &Paths, checkpoint: &str, source: &std::path::Path) {
-    let status = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "library::tests::update_recovery::updater_process",
-        ])
-        .env(WORKER_HOME, &paths.home)
-        .env(WORKER_SOURCE, source)
-        .env(CHECKPOINT, checkpoint)
-        .status()
-        .unwrap();
+    let status = worker(paths, checkpoint, source).status().unwrap();
     assert_eq!(
         status.signal(),
         Some(rustix::process::Signal::KILL.as_raw())
@@ -301,4 +334,17 @@ fn interrupt_child_from(paths: &Paths, checkpoint: &str, source: &std::path::Pat
         paths.launcher(ID).read_link().unwrap(),
         paths.apps_dir.join(UPDATE)
     );
+}
+
+fn worker(paths: &Paths, checkpoint: &str, source: &std::path::Path) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--exact",
+            "library::tests::update_recovery::updater_process",
+        ])
+        .env(WORKER_HOME, &paths.home)
+        .env(WORKER_SOURCE, source)
+        .env(CHECKPOINT, checkpoint);
+    command
 }

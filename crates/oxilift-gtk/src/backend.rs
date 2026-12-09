@@ -472,6 +472,11 @@ impl Backend {
             .await
     }
 
+    pub async fn locate_appimage(&self, record: AppRecord, path: PathBuf) -> Result<()> {
+        let library = self.library.clone();
+        blocking(move || Ok(lock(&library).locate_appimage(&record, &path)?)).await?
+    }
+
     /// Everything removing `id` would delete; user data pre-ticked per settings.
     pub async fn removal_plan(&self, id: &str) -> Result<RemovalPlan> {
         let library = self.library.clone();

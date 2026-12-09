@@ -705,12 +705,16 @@ mod tests {
                 "1.1.1",
                 "Ready to import",
                 "File missing",
+                "Locate…",
                 "Launch",
                 "Import",
             ],
         );
         settings.set_gtk_font_name(Some("Sans 32"));
-        assert_smallest_rows_fit(&selection, &["1.1.1", "File missing", "Launch", "Import"]);
+        assert_smallest_rows_fit(
+            &selection,
+            &["1.1.1", "File missing", "Locate…", "Launch", "Import"],
+        );
     }
 
     fn assert_scaled_columns_fit(selection: &gtk::SingleSelection) {

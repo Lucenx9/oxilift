@@ -29,6 +29,7 @@ pub(crate) use source_dialog::source_dialog;
 pub enum DetailsAction {
     Back,
     Launch(Entry),
+    Locate(Entry),
     Remove(Entry),
     EditSource(Entry),
     /// Start this app's update and show the Updates page.
@@ -306,7 +307,17 @@ impl DetailsPage {
     /// removal cards in place so their controls retain focus.
     /// Only `launch` rebuilds the launch editor, dropping any draft.
     fn render(&self, ctx: &parts::Ctx, full: bool, launch: bool) {
+        let primary_focused =
+            self.hero
+                .root()
+                .and_then(|root| root.focus())
+                .is_some_and(|widget| {
+                    widget.is_ancestor(&self.hero) && widget.widget_name() == hero::PRIMARY_ACTION
+                });
         fill_box(&self.hero, hero::hero(ctx, &self.hero));
+        if primary_focused {
+            self.hero.child_focus(gtk::DirectionType::TabForward);
+        }
         if launch {
             let (widget, form) = launch_tab::editor(ctx);
             fill_box(&self.launch, [widget]);
@@ -486,12 +497,7 @@ fn reveal(widget: &impl IsA<gtk::Widget>, path: &std::path::Path, emit: Emit) {
     let window = widget.as_ref().root().and_downcast::<gtk::Window>();
     launcher.open_containing_folder(window.as_ref(), gio::Cancellable::NONE, move |r| {
         let Err(e) = r else { return };
-        if e.matches(gio::IOErrorEnum::Cancelled)
-            || matches!(
-                e.kind(),
-                Some(gtk::DialogError::Cancelled | gtk::DialogError::Dismissed)
-            )
-        {
+        if crate::widgets::dialog_cancelled(&e) {
             return;
         }
         tracing::warn!("cannot open file manager: {e}");

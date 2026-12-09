@@ -329,6 +329,14 @@ pub fn now() -> u64 {
         .unwrap_or(0)
 }
 
+pub fn dialog_cancelled(error: &gtk::glib::Error) -> bool {
+    error.matches(gtk::gio::IOErrorEnum::Cancelled)
+        || matches!(
+            error.kind(),
+            Some(gtk::DialogError::Cancelled | gtk::DialogError::Dismissed)
+        )
+}
+
 /// An error for a toast: library errors the user can act on in their
 /// language, anything else as its chain.
 pub fn error_text(e: &anyhow::Error) -> String {

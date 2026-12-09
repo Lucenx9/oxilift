@@ -615,7 +615,7 @@ impl FileStamp {
         }
     }
 
-    fn target(path: &Path) -> Option<Self> {
+    pub(super) fn target(path: &Path) -> Option<Self> {
         use rustix::fs::{statat, AtFlags, CWD};
         statat(CWD, path, AtFlags::empty())
             .ok()
