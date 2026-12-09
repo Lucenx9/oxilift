@@ -131,10 +131,13 @@ and rollback. The updater records the result in atomic, bounded JSON history.
 
 For the legacy MD4 control format, the updater uses a rolling checksum to find
 reusable blocks in the installed file. It coalesces adjacent missing blocks and
-sends one HTTP Range request per span. It verifies the reconstructed SHA-1 and
-any published asset checksum before installation. Errors discard the partial
-image and restart with a full download. History counts payload bytes received
-during both attempts and marks successful delta transfers.
+sends one HTTP Range request per span. It falls back to a full download when
+there are more than 256 spans, or when multiple spans reuse less than 5% of the
+image, to avoid excessive requests for little bandwidth savings. It verifies
+the reconstructed SHA-1 and any published asset checksum before installation.
+Errors discard the partial image and restart with a full download. History
+counts payload bytes received during both attempts and marks successful delta
+transfers.
 
 ## D17 — List and grid activation launch the selected app
 
@@ -173,15 +176,18 @@ previous image at its original path for external launches. The library
 restores placement and integration on a save failure and prunes older,
 inactive versions only after the new record is saved.
 
-Before placing an updater download, the library writes a pending update
-record with the versions selected for pruning. The updater stages its verified
-source before placement. If the process stops before `library.json` is saved,
-the library restores the saved app's metadata and integration on open, and
-the updater can resume from staging. Recovery uses the installed path and
-digest to choose the saved version. An integration error leaves the recovery
-record in place for another attempt while the library opens. If the new record
-was saved, recovery removes the obsolete PATH link and prunes verified,
-inactive versions. A version that started running before cleanup stays tracked.
+Before placing an updater download, the library writes a per-app pending update
+record with the versions selected for pruning (legacy global receipts remain
+recoverable on open). The updater stages its verified source before placement.
+If the process stops before `library.json` is saved, the library restores the
+saved app's metadata and integration on open, and the updater can resume from
+staging. Recovery uses the installed path and digest to choose the saved
+version. An integration error leaves that app's recovery record in place for
+another attempt while the library opens and other apps remain unaffected;
+removing, rolling back, or reinstalling the app clears its stale record. If the
+new record was saved, recovery removes the obsolete PATH link and prunes
+verified, inactive versions. A version that started running before cleanup stays
+tracked.
 
 ## D24 — Track verified bytes and enforce the checksum policy at apply
 
@@ -304,7 +310,8 @@ filled in order, so translations keep placeholder order), `plural`/`ngettext`,
 (context, where one English word needs two translations, e.g. a filter
 "Unmanaged" vs a status "Unmanaged"). Core error messages stay English
 (`thiserror`); the UI maps the error kinds people act on to translatable
-text (`widgets::error_text`, `widgets::update_error_text`).
+text (`widgets::error_text`, `widgets::update_failure_text`,
+`check_message::check_error_text`).
 
 ## D36 — The header's search field can shrink
 The original 260 px search field, the window controls and *Add AppImage*

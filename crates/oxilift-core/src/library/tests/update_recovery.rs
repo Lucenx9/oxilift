@@ -8,6 +8,7 @@ use super::*;
 const WORKER_HOME: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_HOME";
 const WORKER_SOURCE: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_SOURCE";
 const WORKER_LOCATE: &str = "OXILIFT_TEST_INTERRUPT_LOCATE";
+const WORKER_REINSTALL: &str = "OXILIFT_TEST_INTERRUPT_REINSTALL";
 const CHECKPOINT: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_CHECKPOINT";
 const UPDATE: &str = "Obsidian-2.0.AppImage";
 const ID: &str = "md.obsidian.Obsidian";
@@ -261,6 +262,127 @@ fn interrupted_locate_recovers_the_recorded_path_and_keeps_the_selected_file() {
 }
 
 #[test]
+fn unresolved_pending_update_does_not_block_other_apps_and_clears_on_removal() {
+    let env = env();
+    let paths = &env.paths;
+    let (old_a, _) = make_update(&env);
+    let id_b = "org.kde.krita";
+    {
+        let mut library = open_test_library(paths).unwrap();
+        let b1 = env.downloads.join("Krita-1.0.AppImage");
+        Fixture::app(id_b, "Krita", "1.0").write_to(&b1).unwrap();
+        library
+            .install(&appimage::inspect(&b1).unwrap(), &InstallOptions::default())
+            .unwrap();
+    }
+    interrupt_child(paths, "before-save");
+    let command = paths.bin_dir.join("obsidian");
+    std::fs::remove_file(&command).unwrap();
+    std::fs::write(&command, b"other program").unwrap();
+
+    let mut library = open_test_library(paths).unwrap();
+    assert_eq!(library.get(ID), Some(&old_a));
+
+    // App B can still update even while App A's pending update waits on a PATH collision.
+    let b2 = env.downloads.join("Krita-2.0.AppImage");
+    Fixture::app(id_b, "Krita", "2.0").write_to(&b2).unwrap();
+    let b2_info = appimage::inspect(&b2).unwrap();
+    library.install_update(id_b, &b2_info, 1).unwrap();
+    assert_eq!(library.get(id_b).unwrap().version.as_deref(), Some("2.0"));
+
+    // Removing App A clears its stale pending receipt immediately instead of wedging future installs.
+    let plan = library.removal_plan(ID, false).unwrap();
+    library.remove(&plan).unwrap();
+    assert!(library.get(ID).is_none());
+    assert!(
+        !paths.state_dir().join("pending-updates").join(ID).exists(),
+        "removal should clear the stale pending receipt right away"
+    );
+    std::fs::remove_file(&command).unwrap();
+
+    // A malformed legacy receipt cannot block per-app updates.
+    let legacy = paths.state_dir().join("pending-update/record.json");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::write(&legacy, b"{not valid json").unwrap();
+
+    let a_new = fixture(&env, "Obsidian-3.0.AppImage", "3.0");
+    library.install(&a_new, &InstallOptions::default()).unwrap();
+    let a_next = fixture(&env, "Obsidian-3.1.AppImage", "3.1");
+    library.install_update(ID, &a_next, 1).unwrap();
+    assert_eq!(library.get(ID).unwrap().version.as_deref(), Some("3.1"));
+    assert!(
+        legacy.is_file(),
+        "unreadable legacy receipt stays for diagnosis"
+    );
+}
+
+#[test]
+fn reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
+    let env = env();
+    let paths = &env.paths;
+    make_update(&env);
+    let pending = paths.state_dir().join("pending-updates").join(ID);
+    let write_broken_receipt = || {
+        std::fs::create_dir_all(&pending).unwrap();
+        std::fs::write(pending.join("record.json"), b"{not valid json").unwrap();
+    };
+    write_broken_receipt();
+
+    let mut library = open_test_library(paths).unwrap();
+    let replacement = fixture(&env, "Obsidian-3.0.AppImage", "3.0");
+    library
+        .install(&replacement, &InstallOptions::default())
+        .unwrap();
+    assert!(!pending.exists());
+
+    write_broken_receipt();
+    let plan = library.removal_plan(ID, false).unwrap();
+    library.remove(&plan).unwrap();
+    assert!(library.get(ID).is_none());
+    assert!(!pending.exists());
+
+    // Simulate the receipt still being present after the removal was saved.
+    write_broken_receipt();
+    drop(library);
+    assert!(open_test_library(paths).unwrap().get(ID).is_none());
+    assert!(!pending.exists());
+}
+
+#[test]
+fn crash_after_reinstall_clears_superseded_pending_update() {
+    let env = env();
+    let paths = &env.paths;
+    make_update(&env);
+    interrupt_child(paths, "before-save");
+    let command = paths.bin_dir.join("obsidian");
+    std::fs::remove_file(&command).unwrap();
+    std::fs::write(&command, b"other program").unwrap();
+
+    // Reinstalling over an unresolved pending update and crashing right after
+    // saving library.json must not wedge the app on reopen.
+    let replacement = env.downloads.join("Obsidian-3.0.AppImage");
+    Fixture::app(ID, "Obsidian", "3.0")
+        .write_to(&replacement)
+        .unwrap();
+    let status = worker(paths, "after-save", &replacement)
+        .env(WORKER_REINSTALL, "1")
+        .status()
+        .unwrap();
+    assert_eq!(
+        status.signal(),
+        Some(rustix::process::Signal::KILL.as_raw())
+    );
+
+    let mut library = open_test_library(paths).unwrap();
+    assert_eq!(library.get(ID).unwrap().version.as_deref(), Some("3.0"));
+    assert!(!paths.state_dir().join("pending-updates").join(ID).exists());
+
+    let next = fixture(&env, "Obsidian-3.1.AppImage", "3.1");
+    library.install_update(ID, &next, 1).unwrap();
+    assert_eq!(library.get(ID).unwrap().version.as_deref(), Some("3.1"));
+}
+
+#[test]
 fn updater_process() {
     let Some(home) = std::env::var_os(WORKER_HOME) else {
         return;
@@ -272,6 +394,19 @@ fn updater_process() {
     if std::env::var_os(WORKER_LOCATE).is_some() {
         let installed = library.get(ID).unwrap().clone();
         library.locate_appimage(&installed, &source).unwrap();
+    } else if std::env::var_os(WORKER_REINSTALL).is_some() {
+        let image = appimage::inspect(&source).unwrap();
+        let mut settings = AppSettings::default();
+        settings.integration.add_to_path = false;
+        library
+            .install(
+                &image,
+                &InstallOptions {
+                    settings: Some(settings),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
     } else {
         let image = appimage::inspect(&source).unwrap();
         library.install_update(ID, &image, 1).unwrap();

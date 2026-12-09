@@ -94,6 +94,8 @@ pub struct ImportPage {
     queue: RefCell<VecDeque<PathBuf>>,
     /// (files finished or skipped, files in this batch)
     progress: Cell<(usize, usize)>,
+    /// Bumped whenever the active inspection changes so stale workers cannot overwrite the screen.
+    inspect_generation: Cell<u64>,
     screen: RefCell<Screen>,
     /// The review on screen and its Install button, shown again when an
     /// install fails for a reason other than the file changing.
@@ -131,6 +133,7 @@ impl ImportPage {
                 drop_hint: RefCell::new(drop_hint),
                 queue: RefCell::new(VecDeque::new()),
                 progress: Cell::new((0, 0)),
+                inspect_generation: Cell::new(0),
                 screen: RefCell::new(Screen::Choose),
                 review: RefCell::default(),
                 next_button: RefCell::default(),
@@ -175,6 +178,8 @@ impl ImportPage {
         if !view.set_destination(&backend, &folder, exact_match) {
             return;
         }
+        let generation = self.inspect_generation.get();
+        let weak = self.weak.clone();
         view.primary.set_sensitive(false);
         glib::spawn_future_local(async move {
             let target = folder.clone();
@@ -186,7 +191,10 @@ impl ImportPage {
             })
             .await
             .unwrap_or((exact_match, None));
-            if backend.apps_dir() == folder {
+            let still_current = weak
+                .upgrade()
+                .is_some_and(|page| page.inspect_generation.get() == generation);
+            if still_current && backend.apps_dir() == folder {
                 view.set_destination(&backend, &folder, in_place);
                 view.set_free_space(free);
                 view.primary.set_sensitive(true);
@@ -406,12 +414,19 @@ impl ImportPage {
     /// Takes the next queued file, or goes back to the start.
     fn next(&self) {
         let Some(path) = self.queue.borrow_mut().pop_front() else {
+            self.bump_inspect_generation();
             self.progress.set((0, 0));
             self.review.borrow_mut().take();
             self.show(Screen::Choose);
             return;
         };
         self.inspect(path);
+    }
+
+    fn bump_inspect_generation(&self) -> u64 {
+        let next = self.inspect_generation.get().wrapping_add(1);
+        self.inspect_generation.set(next);
+        next
     }
 
     /// Counts the current file as finished and moves on.
@@ -437,23 +452,34 @@ impl ImportPage {
     }
 
     fn inspect(&self, path: PathBuf) {
+        let generation = self.bump_inspect_generation();
         self.review.borrow_mut().take();
         self.show(Screen::Reading(path.clone()));
         let Some(page) = self.weak.upgrade() else {
             return;
         };
         glib::spawn_future_local(async move {
-            match page.backend.inspect(path.clone()).await {
-                Ok(inspected) => page.show_review(path, inspected).await,
+            let result = page.backend.inspect(path.clone()).await;
+            if page.inspect_generation.get() != generation {
+                return;
+            }
+            match result {
+                Ok(inspected) => page.show_review(path, inspected, generation).await,
                 Err(e) => page.show(Screen::Error(path, Rc::new(e))),
             }
         });
     }
 
-    async fn show_review(&self, path: PathBuf, inspected: Inspected) {
+    async fn show_review(&self, path: PathBuf, inspected: Inspected, generation: u64) {
         let Some(keep_both) = review::choose_conflict(&self.root, &inspected).await else {
-            return self.cancel();
+            if self.inspect_generation.get() == generation {
+                self.cancel();
+            }
+            return;
         };
+        if self.inspect_generation.get() != generation {
+            return;
+        }
         let installed = inspected
             .existing
             .as_ref()

@@ -53,7 +53,7 @@ pub fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     }
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
-        Err(e) if e.raw_os_error() == Some(18) => {
+        Err(e) if e.raw_os_error() == Some(Errno::XDEV.raw_os_error()) => {
             copy_file(from, to)?;
             std::fs::remove_file(from)
         }
@@ -61,12 +61,18 @@ pub fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// Copies through a temp file and renames into place.
+/// Copies a regular file (following symlinks) through a temp file and renames into place.
 pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     let dir = parent(to)?;
     std::fs::create_dir_all(dir)?;
-    let tmp = tempfile::NamedTempFile::new_in(dir)?;
-    std::fs::copy(from, tmp.path())?;
+    let mut src = open_regular_follow(from)?.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "source is not a regular file")
+    })?;
+    let permissions = src.metadata()?.permissions();
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    io::copy(&mut src, tmp.as_file_mut())?;
+    tmp.as_file().set_permissions(permissions)?;
+    tmp.as_file().sync_all()?;
     tmp.persist(to).map_err(|e| e.error)?;
     Ok(())
 }
@@ -99,15 +105,27 @@ pub(crate) fn ensure_executable(file: &std::fs::File) -> io::Result<()> {
 
 /// Total size of a file or directory tree; symlinks are not followed.
 pub fn disk_usage(path: &Path) -> u64 {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if !meta.is_dir() {
-        return meta.len();
+    let mut total = 0u64;
+    let mut visited = std::collections::HashSet::new();
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(meta) = std::fs::symlink_metadata(&current) else {
+            continue;
+        };
+        if !meta.is_dir() {
+            total = total.saturating_add(meta.len());
+            continue;
+        }
+        if !visited.insert((meta.dev(), meta.ino())) {
+            continue;
+        }
+        if let Ok(entries) = std::fs::read_dir(&current) {
+            for entry in entries.flatten() {
+                stack.push(entry.path());
+            }
+        }
     }
-    std::fs::read_dir(path)
-        .map(|entries| entries.flatten().map(|e| disk_usage(&e.path())).sum())
-        .unwrap_or(0)
+    total
 }
 
 /// Device and inode of the directory, following symlinks.
@@ -333,5 +351,22 @@ mod tests {
         remove_path(&dir.path().join("c")).unwrap();
         remove_path(&dir.path().join("nope")).unwrap();
         assert!(!moved.exists());
+    }
+
+    #[test]
+    fn copy_file_rejects_non_regular_source_and_follows_file_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let subdir = dir.path().join("subdir");
+        std::fs::create_dir(&subdir).unwrap();
+        let err = copy_file(&subdir, &dir.path().join("out")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+
+        let real = dir.path().join("real.bin");
+        let link = dir.path().join("link.bin");
+        let copied = dir.path().join("copied.bin");
+        std::fs::write(&real, b"hello").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        copy_file(&link, &copied).unwrap();
+        assert_eq!(std::fs::read(&copied).unwrap(), b"hello");
     }
 }

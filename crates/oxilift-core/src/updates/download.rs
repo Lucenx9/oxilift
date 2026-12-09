@@ -293,12 +293,9 @@ impl Verified {
     }
 
     pub fn revalidate(&self) -> Result<(), UpdateError> {
-        let meta = std::fs::symlink_metadata(&self.path)?;
-        if !meta.is_file() {
-            return Err(io::Error::other("verified AppImage is no longer a regular file").into());
-        }
-        check_image_size(meta.len())?;
-        self.verify_digest(&appimage::sha256_file(&self.path)?)
+        let file = fsutil::open_regular(&self.path)?;
+        check_image_size(file.metadata()?.len())?;
+        self.verify_digest(&appimage::sha256_at(&file)?)
     }
 
     pub fn stage(&mut self, staging: &Path) -> Result<(), UpdateError> {
@@ -439,6 +436,17 @@ impl Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revalidate_rejects_symlink_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.AppImage");
+        let staged = dir.path().join("staged.AppImage");
+        std::fs::write(&real, b"payload").unwrap();
+        std::os::unix::fs::symlink(&real, &staged).unwrap();
+        let verified = Verified::from_stage(staged, appimage::sha256_file(&real).unwrap(), None);
+        assert!(matches!(verified.revalidate(), Err(UpdateError::Io(_))));
+    }
 
     #[test]
     fn streaming_budget_applies_without_a_declared_length() {

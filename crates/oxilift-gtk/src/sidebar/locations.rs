@@ -1,7 +1,9 @@
 //! The Locations list: folders that hold AppImages. Activating one filters
 //! the library; that folder's row stays marked while the filter applies.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use adw::prelude::*;
 
@@ -11,6 +13,8 @@ use crate::widgets::{hbox, label};
 
 pub(super) struct Locations {
     pub(super) list: gtk::ListBox,
+    paths: Rc<RefCell<Vec<PathBuf>>>,
+    active: RefCell<Option<PathBuf>>,
 }
 
 impl Locations {
@@ -19,13 +23,22 @@ impl Locations {
         // Marked with `.active`, not list selection: arrow keys would
         // select rows without filtering anything.
         list.set_selection_mode(gtk::SelectionMode::None);
+        let paths = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
         let act = on_action.clone();
+        let row_paths = paths.clone();
         list.connect_row_activated(move |_, row| {
-            if let Some(p) = row.widget_name().strip_prefix("loc:") {
-                act(SidebarAction::Location(PathBuf::from(p)));
+            let path = usize::try_from(row.index())
+                .ok()
+                .and_then(|i| row_paths.borrow().get(i).cloned());
+            if let Some(dir) = path {
+                act(SidebarAction::Location(dir));
             }
         });
-        Self { list }
+        Self {
+            list,
+            paths,
+            active: RefCell::new(None),
+        }
     }
 
     /// Rebuilds the rows, keeping keyboard focus and the mark on the same
@@ -35,32 +48,40 @@ impl Locations {
         locations: &[(PathBuf, usize)],
         display: &impl Fn(&Path) -> String,
     ) -> bool {
-        let focused = self.list.focus_child().map(|r| r.widget_name());
-        let active = self.rows().find(|r| r.has_css_class("active"));
-        let active = active.map(|r| r.widget_name());
+        let focused = self
+            .list
+            .focus_child()
+            .and_then(|child| child.downcast::<gtk::ListBoxRow>().ok())
+            .and_then(|row| usize::try_from(row.index()).ok())
+            .and_then(|i| self.paths.borrow().get(i).cloned());
+        let active = self.active.borrow().clone();
         while let Some(row) = self.list.row_at_index(0) {
             self.list.remove(&row);
         }
+        *self.paths.borrow_mut() = locations.iter().map(|(dir, _)| dir.clone()).collect();
         for (dir, n) in locations {
-            let row = row(&display(dir), dir, *n);
+            let row = row(&display(dir), *n);
             self.list.append(&row);
-            if focused.as_ref() == Some(&row.widget_name()) {
+            if focused.as_ref() == Some(dir) {
                 row.grab_focus();
             }
         }
-        active.is_some() && !self.mark(active.as_deref())
+        active.is_some() && !self.mark_dir(active.as_deref())
     }
 
     /// Marks the row of `dir` (`None`: no folder filters the library).
     /// True if a row matched.
     pub(super) fn mark_dir(&self, dir: Option<&Path>) -> bool {
-        self.mark(dir.map(row_name).as_deref())
+        let matched = self.apply_mark(dir);
+        *self.active.borrow_mut() = dir.filter(|_| matched).map(Path::to_path_buf);
+        matched
     }
 
-    fn mark(&self, name: Option<&str>) -> bool {
+    fn apply_mark(&self, dir: Option<&Path>) -> bool {
+        let paths = self.paths.borrow();
         let mut any = false;
-        for row in self.rows() {
-            let on = name == Some(row.widget_name().as_str());
+        for (i, row) in self.rows().enumerate() {
+            let on = dir.is_some() && paths.get(i).map(PathBuf::as_path) == dir;
             mark_active(&row, on);
             any |= on;
         }
@@ -72,13 +93,8 @@ impl Locations {
     }
 }
 
-fn row_name(dir: &Path) -> String {
-    format!("loc:{}", dir.display())
-}
-
-fn row(shown: &str, dir: &Path, n: usize) -> gtk::ListBoxRow {
+fn row(shown: &str, n: usize) -> gtk::ListBoxRow {
     let row = gtk::ListBoxRow::new();
-    row.set_widget_name(&row_name(dir));
     let b = hbox(10);
     b.append(&gtk::Image::from_icon_name("folder-symbolic"));
     let name = label(shown, &["ox-mono"]);

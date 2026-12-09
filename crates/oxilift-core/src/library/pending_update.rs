@@ -19,6 +19,10 @@ pub(super) struct PendingUpdate {
     pruned: Vec<KeptVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous_launcher: Option<PreviousLauncher>,
+    /// Set right before a non-updater install or rollback commits a replacement
+    /// record so a crash in the `after-save` gap clears this superseded receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    superseded_by: Option<AppRecord>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -63,6 +67,7 @@ impl PendingUpdate {
             source: source.to_owned(),
             pruned: cleanup.pruned.to_vec(),
             previous_launcher: None,
+            superseded_by: None,
             had_metadata: exists(&paths.app_meta_dir(&previous.id))
                 .map_err(LibraryError::io("checking metadata before update"))?,
         }
@@ -82,40 +87,71 @@ impl PendingUpdate {
             source: next.path.clone(),
             pruned: Vec::new(),
             previous_launcher: Some(previous_launcher),
+            superseded_by: None,
             had_metadata: false,
         }
         .write_receipt(paths)
     }
 
     fn write_receipt(self, paths: &Paths) -> Result<Self> {
-        let bytes = serde_json::to_vec(&self).map_err(io::Error::other);
-        bytes
-            .and_then(|bytes| fsutil::write_atomic(&receipt(paths), &bytes))
+        self.save(&app_receipt(paths, &self.previous.id))
             .map_err(LibraryError::io("recording pending update"))?;
         Ok(self)
     }
 
-    pub(super) fn metadata_backup(paths: &Paths) -> PathBuf {
-        directory(paths).join("previous-metadata")
+    fn save(&self, path: &Path) -> io::Result<()> {
+        fsutil::write_atomic(path, &serde_json::to_vec(self)?)
+    }
+
+    pub(super) fn metadata_backup(paths: &Paths, id: &str) -> PathBuf {
+        app_directory(paths, id).join("previous-metadata")
     }
 
     pub(super) fn finish_after_error(&self, paths: &Paths) {
         // A failed metadata restore leaves its backup for the next recovery.
-        if matches!(exists(&Self::metadata_backup(paths)), Ok(false)) {
+        if matches!(
+            exists(&Self::metadata_backup(paths, &self.previous.id)),
+            Ok(false)
+        ) {
             self.finish(paths);
         }
     }
 
     pub(super) fn finish(&self, paths: &Paths) {
-        if let Err(error) = clear(paths) {
-            tracing::warn!(%error, "could not clear pending update");
+        if let Err(error) = clear_app(paths, &self.previous.id) {
+            tracing::warn!(%error, app_id = %self.previous.id, "could not clear pending update");
         }
     }
 
-    fn restore_metadata(&self, paths: &Paths) -> io::Result<()> {
+    pub(super) fn mark_superseded(paths: &Paths, replacement: &AppRecord) -> Result<()> {
+        for path in [app_receipt(paths, &replacement.id), legacy_receipt(paths)] {
+            let Some(mut pending) = read_recoverable_receipt(&path, &replacement.id) else {
+                continue;
+            };
+            pending.superseded_by = Some(replacement.clone());
+            pending
+                .save(&path)
+                .map_err(LibraryError::io("updating pending update"))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn clear_for(paths: &Paths, id: &str) {
+        if let Err(error) = clear_app(paths, id) {
+            tracing::warn!(%error, app_id = %id, "could not clear pending update");
+        }
+        if let Ok(Some(legacy)) = read_receipt(&legacy_receipt(paths)) {
+            if legacy.previous.id == id {
+                if let Err(error) = clear_legacy(paths) {
+                    tracing::warn!(%error, app_id = %id, "could not clear legacy pending update");
+                }
+            }
+        }
+    }
+
+    fn restore_metadata(&self, paths: &Paths, backup: &Path) -> io::Result<()> {
         let metadata = paths.app_meta_dir(&self.previous.id);
-        let backup = Self::metadata_backup(paths);
-        if exists(&backup)? {
+        if exists(backup)? {
             fsutil::remove_path(&metadata)?;
             fs::rename(backup, metadata)?;
         } else if !self.had_metadata {
@@ -124,11 +160,11 @@ impl PendingUpdate {
         Ok(())
     }
 
-    fn restore_install(&self, paths: &Paths, app: &AppRecord) -> io::Result<()> {
+    fn restore_install(&self, paths: &Paths, app: &AppRecord, backup: &Path) -> io::Result<()> {
         if let Some(previous) = &self.previous_launcher {
             return previous.restore(&paths.launcher(&app.id));
         }
-        self.restore_metadata(paths)?;
+        self.restore_metadata(paths, backup)?;
         let integration = integration::apply(paths, app);
         integration::remove_obsolete_command(paths, Some(&self.next), app)?;
         self.discard_uncommitted_image()?;
@@ -148,23 +184,68 @@ impl PendingUpdate {
 }
 
 impl Library {
-    pub(super) fn recover_update(&mut self) -> Result<()> {
-        let bytes = match fs::read(receipt(&self.paths)) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(LibraryError::io("reading pending update")(error)),
-        };
-        let pending: PendingUpdate = serde_json::from_slice(&bytes)
-            .map_err(io::Error::other)
-            .map_err(LibraryError::io("reading pending update"))?;
-        self.reconcile_update(&pending)?;
-        clear(&self.paths).map_err(LibraryError::io("clearing pending update"))
+    pub(super) fn recover_updates(&mut self) -> Result<()> {
+        let mut first_error = self.recover_legacy_update().err();
+        if let Some(error) = &first_error {
+            tracing::warn!(%error, "could not finish legacy pending update recovery");
+        }
+        let dirs = pending_app_dirs(&self.paths)?;
+        for dir in dirs {
+            if let Err(error) = self.recover_dir(&dir) {
+                tracing::warn!(%error, path = %dir.display(), "could not finish pending update recovery");
+                first_error.get_or_insert(error);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
     }
 
-    fn reconcile_update(&mut self, pending: &PendingUpdate) -> Result<()> {
-        let app = self
-            .get(&pending.previous.id)
-            .ok_or_else(|| LibraryError::Changed(pending.previous.name.clone()))?;
+    pub(super) fn recover_update_for(&mut self, id: &str) -> Result<()> {
+        if let Some(legacy) = read_recoverable_receipt(&legacy_receipt(&self.paths), id) {
+            self.recover_legacy_receipt(&legacy)?;
+        }
+        let dir = app_directory(&self.paths, id);
+        self.recover_dir(&dir)
+    }
+
+    fn recover_legacy_update(&mut self) -> Result<()> {
+        let Some(pending) = read_receipt(&legacy_receipt(&self.paths))? else {
+            return Ok(());
+        };
+        self.recover_legacy_receipt(&pending)
+    }
+
+    fn recover_legacy_receipt(&mut self, pending: &PendingUpdate) -> Result<()> {
+        self.reconcile_update(pending, &legacy_metadata_backup(&self.paths))?;
+        clear_legacy(&self.paths).map_err(LibraryError::io("clearing pending update"))
+    }
+
+    fn recover_dir(&mut self, dir: &Path) -> Result<()> {
+        // A committed removal can leave a receipt behind even if it is unreadable.
+        if dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|id| self.get(id).is_none())
+        {
+            return fsutil::remove_path(dir).map_err(LibraryError::io("clearing pending update"));
+        }
+        let Some(pending) = read_receipt(&dir.join("record.json"))? else {
+            return Ok(());
+        };
+        self.reconcile_update(&pending, &dir.join("previous-metadata"))?;
+        fsutil::remove_path(dir).map_err(LibraryError::io("clearing pending update"))
+    }
+
+    fn reconcile_update(&mut self, pending: &PendingUpdate, backup: &Path) -> Result<()> {
+        let Some(app) = self.get(&pending.previous.id) else {
+            return Ok(());
+        };
+        if pending
+            .superseded_by
+            .as_ref()
+            .is_some_and(|replacement| same_record(app, replacement))
+        {
+            return Ok(());
+        }
         if same_install(app, &pending.next) {
             return self.clean_committed_install(
                 Some(&pending.previous),
@@ -174,7 +255,7 @@ impl Library {
         }
         if same_install(app, &pending.previous) {
             return pending
-                .restore_install(&self.paths, app)
+                .restore_install(&self.paths, app, backup)
                 .map_err(LibraryError::io("recovering pending update"));
         }
         Err(LibraryError::Changed(app.name.clone()))
@@ -242,23 +323,82 @@ fn same_install(app: &AppRecord, saved: &AppRecord) -> bool {
     app.path == saved.path && app.sha256 == saved.sha256
 }
 
+fn same_record(app: &AppRecord, saved: &AppRecord) -> bool {
+    same_install(app, saved) && app.settings == saved.settings
+}
+
+fn read_recoverable_receipt(path: &Path, id: &str) -> Option<PendingUpdate> {
+    read_receipt(path)
+        .inspect_err(|error| {
+            tracing::warn!(%error, app_id = %id, path = %path.display(), "ignoring unreadable pending update");
+        })
+        .ok()
+        .flatten()
+        .filter(|pending| pending.previous.id == id)
+}
+
 fn matches_digest(path: &Path, sha256: &str) -> bool {
     fsutil::open_regular(path)
         .and_then(|file| appimage::sha256_at(&file))
         .is_ok_and(|hash| hash == sha256)
 }
 
-fn clear(paths: &Paths) -> io::Result<()> {
-    fsutil::remove_path(&PendingUpdate::metadata_backup(paths))?;
-    fsutil::remove_file(&receipt(paths))
+fn pending_app_dirs(paths: &Paths) -> Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(directory(paths)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(LibraryError::io("reading pending updates")(error)),
+    };
+    Ok(entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect())
+}
+
+fn read_receipt(path: &Path) -> Result<Option<PendingUpdate>> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(LibraryError::io("reading pending update")(error)),
+    };
+    let pending: PendingUpdate = serde_json::from_slice(&bytes)
+        .map_err(io::Error::other)
+        .map_err(LibraryError::io("reading pending update"))?;
+    Ok(Some(pending))
+}
+
+fn clear_app(paths: &Paths, id: &str) -> io::Result<()> {
+    fsutil::remove_path(&app_directory(paths, id))
+}
+
+fn clear_legacy(paths: &Paths) -> io::Result<()> {
+    fsutil::remove_path(&legacy_metadata_backup(paths))?;
+    fsutil::remove_file(&legacy_receipt(paths))
 }
 
 fn directory(paths: &Paths) -> PathBuf {
+    paths.state_dir().join("pending-updates")
+}
+
+fn app_directory(paths: &Paths, id: &str) -> PathBuf {
+    directory(paths).join(id)
+}
+
+fn app_receipt(paths: &Paths, id: &str) -> PathBuf {
+    app_directory(paths, id).join("record.json")
+}
+
+fn legacy_directory(paths: &Paths) -> PathBuf {
     paths.state_dir().join("pending-update")
 }
 
-fn receipt(paths: &Paths) -> PathBuf {
-    directory(paths).join("record.json")
+fn legacy_receipt(paths: &Paths) -> PathBuf {
+    legacy_directory(paths).join("record.json")
+}
+
+fn legacy_metadata_backup(paths: &Paths) -> PathBuf {
+    legacy_directory(paths).join("previous-metadata")
 }
 
 fn exists(path: &Path) -> io::Result<bool> {

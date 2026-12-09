@@ -7,9 +7,13 @@ use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
 
 use super::{check_image_size, temporary_file, Hash, Meter, Transfer, Verified};
+use crate::updates::client::secure_request_url;
 use crate::updates::engine::JobState;
 use crate::updates::zsync::{self, Control};
 use crate::updates::{Checksum, UpdateError};
+
+/// Cap HTTP Range fan-out so heavily fragmented releases fall back to a full download.
+const MAX_DELTA_RANGES: usize = 256;
 
 pub(super) async fn download(
     dir: &Path,
@@ -42,6 +46,11 @@ pub(super) async fn download(
             "installed file contains no reusable blocks",
         ));
     }
+    if is_too_fragmented(&reused, control.length) {
+        return Err(UpdateError::Zsync(
+            "delta download is too fragmented to beat a full transfer",
+        ));
+    }
 
     let mut output = tokio::fs::File::from_std(output);
     let mut meter = Meter::new(Some(control.length), reused.saved);
@@ -66,7 +75,13 @@ pub(super) async fn download(
     )
 }
 
+fn is_too_fragmented(reused: &zsync::Reused, length: u64) -> bool {
+    let ranges = reused.missing.len();
+    ranges > MAX_DELTA_RANGES || (ranges > 1 && reused.saved.saturating_mul(20) < length)
+}
+
 async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control, UpdateError> {
+    let base = secure_request_url(url)?;
     let request = transfer.client.get(url)?.send();
     let mut response = transfer.read(request).await?.error_for_status()?;
     if response
@@ -78,11 +93,11 @@ async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control
     let mut bytes = Vec::new();
     let mut header_seen = false;
     while let Some(chunk) = transfer.read(response.chunk()).await? {
-        let header_bytes = &chunk[..chunk
-            .len()
-            .min(zsync::MAX_HEADER.saturating_sub(bytes.len()))];
+        let scanned = bytes.len().min(zsync::MAX_HEADER);
+        let header_bytes = &chunk[..chunk.len().min(zsync::MAX_HEADER - scanned)];
         bytes.extend_from_slice(header_bytes);
-        if !header_seen && zsync::header_end(&bytes[..bytes.len().min(zsync::MAX_HEADER)]).is_some()
+        if !header_seen
+            && zsync::header_end(&bytes[..bytes.len().min(zsync::MAX_HEADER)], scanned).is_some()
         {
             let header = zsync::Header::parse(&bytes)?;
             transfer.control_checksum = header.sha1().map(Checksum::Sha1);
@@ -97,7 +112,7 @@ async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control
         }
         bytes.extend_from_slice(tail);
     }
-    Control::parse(bytes, response.url())
+    Control::parse(bytes, &base)
 }
 
 async fn download_range(

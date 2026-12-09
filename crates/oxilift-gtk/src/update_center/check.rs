@@ -199,3 +199,16 @@ pub(super) fn is_due(interval: CheckInterval, last_checked: Option<u64>, now: u6
     };
     last_checked.is_none_or(|t| now.saturating_sub(t) >= every)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn periodic_checks() {
+        assert!(!is_due(CheckInterval::Never, None, 10));
+        assert!(is_due(CheckInterval::Daily, None, 10));
+        assert!(!is_due(CheckInterval::Hourly, Some(1000), 1000 + 3599));
+        assert!(is_due(CheckInterval::Hourly, Some(1000), 1000 + 3600));
+    }
+}
