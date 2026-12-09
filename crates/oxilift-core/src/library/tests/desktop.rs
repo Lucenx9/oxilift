@@ -229,3 +229,109 @@ fn template_without_main_group_still_produces_valid_desktop_entry() {
     );
     assert_eq!(parsed.main("X-Oxilift-AppId"), Some(rec.id.as_str()));
 }
+
+#[test]
+fn menu_entry_launches_through_exec_not_dbus() {
+    let env = env();
+    let path = env.downloads.join("Foo.AppImage");
+    Fixture::default()
+        .file(
+            "org.example.Foo.desktop",
+            b"[Desktop Entry]\nType=Application\nName=Foo\nExec=AppRun\nDBusActivatable=true\n",
+        )
+        .file("AppRun", b"\x7fELF")
+        .write_to(&path)
+        .unwrap();
+    let info = appimage::inspect(&path).unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let rec = lib.install(&info, &InstallOptions::default()).unwrap();
+
+    let desktop = std::fs::read_to_string(env.paths.desktop_file(&rec.id)).unwrap();
+    assert_eq!(DesktopFile::parse(&desktop).main("DBusActivatable"), None);
+}
+
+#[test]
+fn settings_change_reintegrates() {
+    let env = env();
+    let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(&info, &InstallOptions::default()).unwrap();
+    let id = "md.obsidian.Obsidian";
+
+    lib.update_settings(id, |s| {
+        s.integration.mime_handlers = false;
+        s.integration.add_to_path = true;
+        s.launch.env = vec![("GDK_SCALE".into(), "2".into())];
+        s.menu_name = Some("Notes".into());
+    })
+    .unwrap();
+    let d = DesktopFile::parse(&std::fs::read_to_string(env.paths.desktop_file(id)).unwrap());
+    assert_eq!(d.main("MimeType"), None);
+    assert_eq!(d.main("Name"), Some("Notes"));
+    assert!(d.main("Exec").unwrap().starts_with("env GDK_SCALE=2 "));
+    let link = env.paths.bin_dir.join("obsidian");
+    assert_eq!(std::fs::read_link(&link).unwrap(), env.paths.launcher(id));
+
+    lib.update_settings(id, |s| s.integration = Integration::NONE)
+        .unwrap();
+    assert!(!env.paths.desktop_file(id).exists());
+    assert!(link.symlink_metadata().is_err());
+    assert!(integration::artifacts(&env.paths, lib.get(id).unwrap())
+        .iter()
+        .all(|p| !p.starts_with(env.paths.hicolor_dir())));
+}
+
+#[test]
+fn path_link_never_clobbers_foreign_files() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    lib.install(
+        &fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4"),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(&env.paths.bin_dir).unwrap();
+    std::fs::write(env.paths.bin_dir.join("obsidian"), b"#!/bin/sh\n").unwrap();
+    let err = lib.update_settings("md.obsidian.Obsidian", |s| s.integration.add_to_path = true);
+    assert!(matches!(err, Err(LibraryError::Io { .. })));
+    assert!(
+        !lib.get("md.obsidian.Obsidian")
+            .unwrap()
+            .settings
+            .integration
+            .add_to_path
+    );
+    assert_eq!(
+        std::fs::read(env.paths.bin_dir.join("obsidian")).unwrap(),
+        b"#!/bin/sh\n"
+    );
+}
+
+#[test]
+fn update_renames_the_path_command_after_installing() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let mut settings = AppSettings::default();
+    settings.integration.add_to_path = true;
+    let opts = InstallOptions {
+        settings: Some(settings),
+        ..Default::default()
+    };
+    lib.install(&old, &opts).unwrap();
+    let command = env.paths.bin_dir.join("obsidian");
+    let mut new = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    new.name = "Obsidian Editor".into();
+
+    lib.install_update(&new.app_id, &new, 2).unwrap();
+
+    assert!(command.symlink_metadata().is_err());
+    let renamed = env.paths.bin_dir.join("obsidian-editor");
+    assert_eq!(
+        renamed.read_link().unwrap(),
+        env.paths.launcher(&old.app_id)
+    );
+    let plan = lib.removal_plan(&old.app_id, false).unwrap();
+    lib.remove(&plan).unwrap();
+    assert!(renamed.symlink_metadata().is_err());
+}

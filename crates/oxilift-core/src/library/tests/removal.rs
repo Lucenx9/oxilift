@@ -568,3 +568,173 @@ fn a_removal_plan_is_stale_after_an_update() {
     assert!(matches!(err, LibraryError::Changed(_)), "{err}");
     assert!(lib.get(&id).is_some(), "nothing was removed");
 }
+
+#[test]
+fn removal_preserves_a_path_command_replaced_after_review() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&image, &InstallOptions::default()).unwrap();
+    lib.update_settings(&image.app_id, |settings| {
+        settings.integration.add_to_path = true
+    })
+    .unwrap();
+    let command = env.paths.bin_dir.join("obsidian");
+    let plan = lib.removal_plan(&image.app_id, false).unwrap();
+    assert!(plan.items.iter().any(|item| item.path == command));
+    std::fs::remove_file(&command).unwrap();
+    std::fs::write(&command, b"replacement command").unwrap();
+
+    lib.remove(&plan).unwrap();
+
+    assert_eq!(std::fs::read(&command).unwrap(), b"replacement command");
+    assert!(lib.get(&image.app_id).is_none());
+}
+
+#[test]
+fn recovery_reconciles_kept_versions_even_if_the_path_command_is_occupied() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&image, &InstallOptions::default()).unwrap();
+    lib.update_settings(&image.app_id, |settings| {
+        settings.integration.add_to_path = true
+    })
+    .unwrap();
+    lib.install_update(
+        "md.obsidian.Obsidian",
+        &fixture(&env, "Obsidian-2.0.AppImage", "2.0"),
+        1,
+    )
+    .unwrap();
+    lib.apps[0].removing = true;
+    lib.save().unwrap();
+    std::fs::remove_file(&lib.apps[0].versions[0].path).unwrap();
+    let command = env.paths.bin_dir.join("obsidian");
+    std::fs::remove_file(&command).unwrap();
+    std::fs::write(&command, b"replacement command").unwrap();
+
+    let lib = Library::open(env.paths).unwrap();
+
+    let record = lib.get(&image.app_id).unwrap();
+    assert!(record.versions.is_empty());
+    assert!(record.removing, "desktop recovery can be retried later");
+    assert_eq!(std::fs::read(&command).unwrap(), b"replacement command");
+}
+
+#[test]
+fn removal_does_not_offer_data_containing_another_managed_image() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let app = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&app, &InstallOptions::default()).unwrap();
+    let data = env.paths.config_home.join("obsidian");
+    lib.set_apps_dir(data.join("AppImages"));
+    let other = env.downloads.join("Other.AppImage");
+    Fixture::app("org.example.Other", "Other", "1.0")
+        .write_to(&other)
+        .unwrap();
+    lib.install(
+        &appimage::inspect(&other).unwrap(),
+        &InstallOptions::default(),
+    )
+    .unwrap();
+    lib.set_apps_dir(env.paths.apps_dir.clone());
+
+    let plan = lib.removal_plan(&app.app_id, true).unwrap();
+
+    assert!(!plan.items.iter().any(|item| item.path == data));
+}
+
+#[test]
+fn removal_protects_data_containing_an_intermediate_appimage_symlink() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let app = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    lib.install(&app, &InstallOptions::default()).unwrap();
+    let data = env.paths.config_home.join("obsidian");
+    std::fs::create_dir_all(&data).unwrap();
+    let other = env.downloads.join("Other.AppImage");
+    Fixture::app("org.example.Other", "Other", "1.0")
+        .write_to(&other)
+        .unwrap();
+    let bridge = data.join("downloads");
+    std::os::unix::fs::symlink(&env.downloads, &bridge).unwrap();
+    let alias = env.downloads.join("alias.AppImage");
+    std::os::unix::fs::symlink(bridge.join("Other.AppImage"), &alias).unwrap();
+    let launcher = env.paths.apps_dir.join("Other.AppImage");
+    std::os::unix::fs::symlink(alias, &launcher).unwrap();
+    lib.install(
+        &appimage::inspect(&launcher).unwrap(),
+        &InstallOptions {
+            mode: InstallMode::InPlace,
+            ..InstallOptions::default()
+        },
+    )
+    .unwrap();
+
+    let plan = lib.removal_plan(&app.app_id, true).unwrap();
+
+    assert!(!plan.items.iter().any(|item| item.path == data));
+}
+
+#[test]
+fn removal_allows_an_installed_app_to_update_itself() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let id = "md.obsidian.Obsidian";
+    let write_image = |path: &std::path::Path, version| {
+        Fixture::app(id, "Obsidian", version)
+            .file("resources/app-update.yml", b"provider: generic\n")
+            .write_to(path)
+            .unwrap();
+    };
+    let source = env.downloads.join("Obsidian.AppImage");
+    write_image(&source, "1.0");
+    let record = lib
+        .install(
+            &appimage::inspect(&source).unwrap(),
+            &InstallOptions::default(),
+        )
+        .unwrap()
+        .clone();
+    assert!(record.self_updating);
+    Fixture::app("org.example.Other", "Other", "1.0")
+        .write_to(&record.path)
+        .unwrap();
+    let unrelated = lib.removal_plan(id, false).unwrap();
+    assert!(matches!(
+        lib.remove(&unrelated),
+        Err(LibraryError::Changed(_))
+    ));
+    write_image(&record.path, "2.0");
+    let plan = lib.removal_plan(id, false).unwrap();
+
+    lib.remove(&plan).unwrap();
+
+    assert!(lib.get(id).is_none());
+    assert!(!record.path.exists());
+}
+
+#[test]
+fn interrupted_removal_of_an_already_missing_image_can_be_retried() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let record = lib
+        .install(&image, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    std::fs::remove_file(&record.path).unwrap();
+    lib.apps[0].removing = true;
+    lib.apps[0].removal_started_without_image = true;
+    lib.save().unwrap();
+
+    let mut reopened = Library::open(env.paths.clone()).unwrap();
+    assert!(reopened.get(&record.id).is_some());
+    let plan = reopened.removal_plan(&record.id, false).unwrap();
+    reopened.remove(&plan).unwrap();
+
+    assert!(reopened.get(&record.id).is_none());
+    assert!(!env.paths.desktop_file(&record.id).exists());
+}
