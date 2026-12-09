@@ -25,7 +25,7 @@ See the [installation guide](#installing) for system requirements and other ways
   <img src="docs/screenshots/import-demo.gif" alt="Oxilift filters the library to find Upscayl, shows its AppImage details and SHA-256 checksum, then installs it and opens its overview.">
 </picture>
 
-<sub>Importing Upscayl from Downloads into the app menu. The demo and screenshots use a sample library on <a href="https://github.com/Lucenx9/oxilift/commit/c1126286a21d4dc69e4354807d6297ce7c347ed7">commit c112628</a>.</sub>
+<sub>Importing Upscayl from Downloads into the app menu. <a href="https://oxilift.github.io/#import-demo">Watch the video with playback controls</a>. The demo and screenshots use a sample library on <a href="https://github.com/Lucenx9/oxilift/commit/a65a049a7b8259e2ae8396000388771382c3d38b">commit a65a049</a>.</sub>
 
 <details>
 <summary>Screenshots</summary>
@@ -36,7 +36,7 @@ See the [installation guide](#installing) for system requirements and other ways
 </p>
 <p align="center">
   <img src="docs/screenshots/import-light.png" width="49%" alt="Upscayl import review with the destination folder and desktop integration choices">
-  <img src="docs/screenshots/details-dark.png" width="49%" alt="Installed Upscayl overview with its app menu entry, file and update source">
+  <img src="docs/screenshots/details-dark.png" width="49%" alt="Upscayl overview showing desktop integration, the GitHub update source and checksum policy">
 </p>
 <p align="center">
   <img src="docs/screenshots/updates-dark.png" width="49%" alt="Updates available for Obsidian and Krita in the sample library">
@@ -51,8 +51,8 @@ See the [installation guide](#installing) for system requirements and other ways
 - **Watched folders** surface AppImages that are ready to import. The library shows which apps are in the app menu and which have updates available.
 - **Desktop integration**: menu entry, icon, URL scheme handlers, optional PATH entry.
 - **Updates** from embedded update info (GitHub Releases, zsync delta updates), with batch updates, staging while the app runs, checksum verification and history.
-- **Honest sources**: apps that update themselves, or have no known source, are shown as such — with a detected match when one exists.
-- **Rollback** to kept previous versions.
+- **Update sources** identify apps that manage their own updates. For an AppImage without update information, review a suggested GitHub match or paste the publisher’s repository or release URL.
+- **App overview** shows desktop integration and the update source. Open the Versions tab to roll back to a kept version after closing the app.
 - **Import review** reads the AppImage without running it. Check its type, system compatibility, SHA-256 checksum and signature presence, then choose how to store the file and integrate it with your desktop.
 - **Launch options**: arguments and environment variables per app.
 - **Clean removal** with itemized cleanup.
@@ -110,7 +110,8 @@ When it is ready, hover over or Tab to **Restart to update** next to Settings
 to read the release notes. Use the arrow keys to scroll. Activate the button
 to reopen Oxilift immediately. You can turn off
 automatic updates under **Update Oxilift automatically**. These controls are
-available for installations created by `setup.sh`. Running the install command
+available for installations created by `setup.sh`. To check immediately, choose
+**Settings → Updates → Oxilift updates → Check now**. Running the install command
 again also updates Oxilift, or repairs a damaged installation.
 
 To go back to the previous version after an update, turn off
