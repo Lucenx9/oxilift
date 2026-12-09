@@ -25,13 +25,13 @@ See the [installation guide](#installing) for system requirements and other ways
   <img src="docs/screenshots/import-demo.gif" alt="Oxilift filters the library to find Upscayl, shows its AppImage details and SHA-256 checksum, then installs it and opens its overview.">
 </picture>
 
-<sub>Importing Upscayl from Downloads into the app menu. <a href="https://oxilift.github.io/#import-demo">Watch the video with playback controls</a>. The demo and screenshots use a sample library on <a href="https://github.com/Lucenx9/oxilift/commit/a65a049a7b8259e2ae8396000388771382c3d38b">commit a65a049</a>.</sub>
+<sub>Importing Upscayl from Downloads into the app menu. <a href="https://oxilift.github.io/#import-demo">Watch the video with playback controls</a>. Captured in Oxilift 0.1.2 with a sample library at <a href="https://github.com/Lucenx9/oxilift/commit/df181d79d93edeb0c9083a77beb45adee58d28f1">commit df181d7</a>.</sub>
 
 <details>
 <summary>Screenshots</summary>
 
 <p align="center">
-  <img src="docs/screenshots/library-dark.png" width="49%" alt="Dark library list showing installed versions and available updates">
+  <img src="docs/screenshots/library-dark.png" width="49%" alt="Dark library list with installed versions and a Locate action for a moved AppImage">
   <img src="docs/screenshots/library-light.png" width="49%" alt="Light library grid with Launch, Details and Import actions">
 </p>
 <p align="center">
@@ -39,7 +39,7 @@ See the [installation guide](#installing) for system requirements and other ways
   <img src="docs/screenshots/details-dark.png" width="49%" alt="Upscayl overview showing desktop integration, the GitHub update source and checksum policy">
 </p>
 <p align="center">
-  <img src="docs/screenshots/updates-dark.png" width="49%" alt="Updates available for Obsidian and Krita in the sample library">
+  <img src="docs/screenshots/updates-dark.png" width="49%" alt="Obsidian and Krita updates, with a separate Compare file action for FreeCAD">
   <img src="docs/screenshots/settings-light.png" width="49%" alt="Language choices in Appearance settings">
 </p>
 
@@ -48,6 +48,7 @@ See the [installation guide](#installing) for system requirements and other ways
 ## Features
 
 - **Library** of installed AppImages with search, filters, list and grid views, and drag-and-drop install.
+- **Moved AppImages** can be reconnected to their existing library entry. Choose **Locate…** and select the original file in its new folder.
 - **Watched folders** surface AppImages that are ready to import. The library shows which apps are in the app menu and which have updates available.
 - **Desktop integration**: menu entry, icon, URL scheme handlers, optional PATH entry.
 - **Updates** from embedded update info (GitHub Releases, zsync delta updates), with batch updates, staging while the app runs, checksum verification and history.
