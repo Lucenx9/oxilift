@@ -37,17 +37,17 @@ pub(super) fn version(entry: &Entry, compact: bool) -> gtk::Box {
 }
 
 pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
-    let status_label = |text: &str, classes: &[&str]| {
+    let status_label = |text: &str, classes: &[&str], max_lines: i32| {
         if compact {
             let label = wrapped(text, classes);
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            // Reserve another line for very large text while keeping smaller rows short.
+            // Allow one line per 10 pt, up to the limit for this label.
             label
                 .settings()
                 .bind_property("gtk-font-name", &label, "lines")
                 .transform_to(move |binding, _: Option<glib::GString>| {
                     let settings = binding.source()?.downcast::<gtk::Settings>().ok()?;
-                    Some(1 + i32::from(text_scale(&settings) >= 2.0))
+                    Some((text_scale(&settings) as i32).clamp(1, max_lines))
                 })
                 .sync_create()
                 .build();
@@ -71,13 +71,14 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
         Status::NotIntegrated => gettext("Outside app menu"),
         Status::Unmanaged => gettext("Ready to import"),
     };
-    let description = status_label(&description, &["ox-label", "ox-muted"]);
+    let description = status_label(&description, &["ox-label", "ox-muted"], 2);
     menu.append(&description);
     status.append(&menu);
     if entry.missing {
         let missing = status_label(
             &gettext("File missing"),
             &["ox-label", "ox-library-missing"],
+            3,
         );
         missing.set_tooltip_text(Some(&fill(
             "Not found at {}",
