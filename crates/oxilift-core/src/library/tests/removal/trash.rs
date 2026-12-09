@@ -74,11 +74,14 @@ fn a_linked_trash_directory_leaves_selected_files_and_the_record_intact_for_retr
 
 #[test]
 fn a_missing_image_can_be_forgotten_even_when_trash_is_unavailable() {
-    for parent_is_file in [false, true] {
+    for (parent_is_file, looped) in [(false, false), (true, false), (false, true)] {
         let env = env();
         let mut lib = Library::open(env.paths.clone()).unwrap();
         let app = install(&env, &mut lib, "Gone.AppImage");
         fs::remove_file(&app.path).unwrap();
+        if looped {
+            symlink(&app.path, &app.path).unwrap();
+        }
         if parent_is_file {
             fs::remove_dir(&env.paths.apps_dir).unwrap();
             fs::write(&env.paths.apps_dir, b"unrelated file").unwrap();
