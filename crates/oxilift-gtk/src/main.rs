@@ -60,7 +60,11 @@ fn print_desktop_entry(executable: &std::path::Path) -> gtk::glib::ExitCode {
         return gtk::glib::ExitCode::FAILURE;
     }
     let mut entry = DesktopFile::parse(include_str!("../data/io.github.lucenx9.Oxilift.desktop"));
-    let exec = integration::rewrite_exec("oxilift %F", executable, &LaunchOptions::default());
+    let Some(template) = entry.main("Exec") else {
+        eprintln!("Oxilift's bundled desktop entry is missing Exec");
+        return gtk::glib::ExitCode::FAILURE;
+    };
+    let exec = integration::rewrite_exec(template, executable, &LaunchOptions::default());
     entry.set(MAIN_GROUP, "Exec", &exec);
     print!("{entry}");
     gtk::glib::ExitCode::SUCCESS

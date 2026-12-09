@@ -36,6 +36,7 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - A release available to install appears alongside the current version. **In app menu**, **Outside app menu**, and **Ready to import** describe management and integration. **File missing** appears beside the relevant integration state.
 - Both views label **Launch** and **Details** explicitly. **Locate…** replaces **Launch** for a missing AppImage. Press Enter on its row to open the same file picker. Files outside Oxilift’s management offer **Import** and can still be launched.
 - Drag & drop anywhere in the window → full-content drop zone overlay (dashed copper border) showing file name and size.
+- If an AppImage opened from another app or dropped into the window has no local path, a toast asks for a copy stored on this device. Local files in the same batch still open.
 
 ### 2. Application details
 - Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu. File metadata stays on one line. The narrow layout also keeps the name to one line. Tooltips show the full text when it abbreviates.

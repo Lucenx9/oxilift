@@ -677,7 +677,14 @@ impl Ui {
 
     /// Files opened with Oxilift or dropped on it, handled as Settings →
     /// *New AppImages* says.
-    pub fn open(self: &Rc<Self>, paths: Vec<PathBuf>) {
+    pub fn open(self: &Rc<Self>, files: &[gio::File]) -> bool {
+        let paths: Vec<_> = files.iter().filter_map(gio::File::path).collect();
+        if paths.len() < files.len() {
+            self.toast(&gettext("Choose an AppImage stored on this device."));
+        }
+        if paths.is_empty() {
+            return false;
+        }
         let on_new = self.backend.config.borrow().integration.on_new;
         match on_new {
             NewAppBehavior::Ask => self.import(paths),
@@ -730,6 +737,7 @@ impl Ui {
                 });
             }
         }
+        true
     }
 
     /// Every way in (Add, drop, open-with, Adopt) goes through the import
@@ -1041,14 +1049,10 @@ impl Ui {
         }
         target.connect_drop(move |_, value, _, _| {
             show(false);
-            let paths: Vec<PathBuf> = value
-                .get::<gdk::FileList>()
-                .map(|l| l.files().iter().filter_map(|f| f.path()).collect())
-                .unwrap_or_default();
-            if let Some(ui) = weak.upgrade() {
-                ui.open(paths);
-            }
-            true
+            let Ok(files) = value.get::<gdk::FileList>() else {
+                return false;
+            };
+            weak.upgrade().is_some_and(|ui| ui.open(&files.files()))
         });
         self.window.add_controller(target);
     }
