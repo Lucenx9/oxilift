@@ -90,12 +90,20 @@ pub(super) fn status(entry: &Entry, compact: bool) -> gtk::Widget {
 }
 
 pub(super) fn launch(entry: &Entry, emit: &Emit) -> gtk::Widget {
+    if entry.missing {
+        let button = action_button(
+            &gettext("Locate…"),
+            &fill("Locate AppImage for {}", &[&entry.name]),
+        );
+        button.set_widget_name(LAUNCH);
+        super::chrome::connect_emit(&button, emit, Action::Locate(entry.clone()));
+        return button.upcast();
+    }
     let button = action_button(&gettext("Launch"), &fill("Launch {}", &[&entry.name]));
     let content = hbox(4);
     content.append(&gtk::Image::from_icon_name("media-playback-start-symbolic"));
     content.append(&label(&gettext("Launch"), &[]));
     button.set_child(Some(&content));
-    button.set_sensitive(!entry.missing);
     button.set_widget_name(LAUNCH);
     super::chrome::connect_emit(&button, emit, Action::Launch(entry.clone()));
     button.upcast()

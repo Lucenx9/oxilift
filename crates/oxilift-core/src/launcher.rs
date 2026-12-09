@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -110,17 +109,7 @@ fn prepare_unmanaged(path: &Path) -> io::Result<Option<std::fs::File>> {
     if !crate::appimage::has_appimage_magic(&file) {
         return Ok(None);
     }
-    let metadata = file.metadata()?;
-    let mut permissions = metadata.permissions();
-    let execute_mask = if metadata.uid() == rustix::process::geteuid().as_raw() {
-        0o100
-    } else {
-        0o111
-    };
-    if permissions.mode() & execute_mask == 0 {
-        permissions.set_mode(permissions.mode() | 0o100);
-        file.set_permissions(permissions)?;
-    }
+    crate::fsutil::ensure_executable(&file)?;
     Ok(Some(file))
 }
 
@@ -239,6 +228,8 @@ fn process_matches<'a, T: 'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     #[test]

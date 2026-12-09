@@ -192,7 +192,7 @@ impl Library {
         })
     }
 
-    fn save_record(&mut self, record: AppRecord) -> Result<usize> {
+    pub(super) fn save_record(&mut self, record: AppRecord) -> Result<usize> {
         let idx = self
             .apps
             .iter()

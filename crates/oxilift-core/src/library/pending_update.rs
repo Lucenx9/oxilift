@@ -17,6 +17,31 @@ pub(super) struct PendingUpdate {
     had_metadata: bool,
     #[serde(default)]
     pruned: Vec<KeptVersion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_launcher: Option<PreviousLauncher>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) enum PreviousLauncher {
+    Missing,
+    Link(PathBuf),
+}
+
+impl PreviousLauncher {
+    pub(super) fn read(path: &Path) -> io::Result<Self> {
+        match path.read_link() {
+            Ok(target) => Ok(Self::Link(target)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::Missing),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(super) fn restore(&self, path: &Path) -> io::Result<()> {
+        match self {
+            Self::Missing => fsutil::remove_file(path),
+            Self::Link(target) => fsutil::symlink_atomic(target, path),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -32,19 +57,42 @@ impl PendingUpdate {
         source: &Path,
         cleanup: InstallCleanup<'_>,
     ) -> Result<Self> {
-        let record = Self {
+        Self {
             previous: previous.clone(),
             next: cleanup.current.clone(),
             source: source.to_owned(),
             pruned: cleanup.pruned.to_vec(),
+            previous_launcher: None,
             had_metadata: exists(&paths.app_meta_dir(&previous.id))
                 .map_err(LibraryError::io("checking metadata before update"))?,
-        };
-        let bytes = serde_json::to_vec(&record).map_err(io::Error::other);
+        }
+        .write_receipt(paths)
+    }
+
+    pub(super) fn begin_reconnect(
+        paths: &Paths,
+        previous: &AppRecord,
+        next: &AppRecord,
+        previous_launcher: PreviousLauncher,
+    ) -> Result<Self> {
+        Self {
+            previous: previous.clone(),
+            next: next.clone(),
+            // The file stays at its selected path throughout recovery.
+            source: next.path.clone(),
+            pruned: Vec::new(),
+            previous_launcher: Some(previous_launcher),
+            had_metadata: false,
+        }
+        .write_receipt(paths)
+    }
+
+    fn write_receipt(self, paths: &Paths) -> Result<Self> {
+        let bytes = serde_json::to_vec(&self).map_err(io::Error::other);
         bytes
             .and_then(|bytes| fsutil::write_atomic(&receipt(paths), &bytes))
             .map_err(LibraryError::io("recording pending update"))?;
-        Ok(record)
+        Ok(self)
     }
 
     pub(super) fn metadata_backup(paths: &Paths) -> PathBuf {
@@ -77,6 +125,9 @@ impl PendingUpdate {
     }
 
     fn restore_install(&self, paths: &Paths, app: &AppRecord) -> io::Result<()> {
+        if let Some(previous) = &self.previous_launcher {
+            return previous.restore(&paths.launcher(&app.id));
+        }
         self.restore_metadata(paths)?;
         let integration = integration::apply(paths, app);
         integration::remove_obsolete_command(paths, Some(&self.next), app)?;

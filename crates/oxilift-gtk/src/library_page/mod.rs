@@ -105,6 +105,7 @@ impl Sort {
 #[derive(Debug, Clone)]
 pub enum Action {
     Launch(Entry),
+    Locate(Entry),
     Details(Entry),
     Remove(Entry),
     Add,

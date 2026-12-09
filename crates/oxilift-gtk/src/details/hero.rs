@@ -9,6 +9,8 @@ use crate::backend::Status;
 use crate::i18n::{fill, gettext};
 use crate::widgets::{self, hbox, vbox};
 
+pub(super) const PRIMARY_ACTION: &str = "details-primary-action";
+
 pub(super) fn hero(ctx: &Ctx, layout: &gtk::Box) -> Vec<gtk::Widget> {
     let r = &ctx.record;
     let identity = hbox(16);
@@ -37,7 +39,7 @@ pub(super) fn hero(ctx: &Ctx, layout: &gtk::Box) -> Vec<gtk::Widget> {
     actions.add_css_class("ox-hero-actions");
     actions.set_halign(gtk::Align::End);
     actions.set_valign(gtk::Align::Center);
-    actions.append(&launch_button(ctx));
+    actions.append(&primary_button(ctx));
     if let Some(next) = &ctx.entry.update {
         let update = gtk::Button::new();
         let title = fill("Update to {}", &[next]);
@@ -46,7 +48,11 @@ pub(super) fn hero(ctx: &Ctx, layout: &gtk::Box) -> Vec<gtk::Widget> {
         update.set_child(Some(&text));
         update.set_tooltip_text(Some(&title));
         update.update_property(&[gtk::accessible::Property::Label(&title)]);
-        update.add_css_class("suggested-action");
+        update.add_css_class(if ctx.entry.missing {
+            "ox-outline"
+        } else {
+            "suggested-action"
+        });
         update.add_css_class("text-button");
         let emit = ctx.emit.clone();
         let id = ctx.record.id.clone();
@@ -104,11 +110,24 @@ fn state_chip(ctx: &Ctx) -> gtk::Widget {
     state.upcast()
 }
 
-fn launch_button(ctx: &Ctx) -> gtk::Widget {
+fn primary_button(ctx: &Ctx) -> gtk::Widget {
+    let b = gtk::Button::new();
+    b.set_widget_name(PRIMARY_ACTION);
+    if ctx.entry.missing {
+        let title = gettext("Locate AppImage…");
+        let text = widgets::ellipsized(&title, &[]);
+        text.set_max_width_chars(22);
+        b.set_child(Some(&text));
+        b.set_tooltip_text(Some(&title));
+        b.update_property(&[gtk::accessible::Property::Label(&title)]);
+        b.add_css_class("suggested-action");
+        let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
+        b.connect_clicked(move |_| emit(DetailsAction::Locate(entry.clone())));
+        return b.upcast();
+    }
     let content = hbox(7);
     content.append(&gtk::Image::from_icon_name("media-playback-start-symbolic"));
     content.append(&gtk::Label::new(Some(&gettext("Launch"))));
-    let b = gtk::Button::new();
     b.set_child(Some(&content));
     b.add_css_class(if ctx.entry.update.is_some() {
         "ox-outline"
@@ -116,7 +135,6 @@ fn launch_button(ctx: &Ctx) -> gtk::Widget {
         "suggested-action"
     });
     b.set_tooltip_text(Some(&fill("Launch {}", &[&ctx.record.name])));
-    b.set_sensitive(!ctx.entry.missing);
     let (emit, entry) = (ctx.emit.clone(), ctx.entry.clone());
     b.connect_clicked(move |_| emit(DetailsAction::Launch(entry.clone())));
     b.upcast()

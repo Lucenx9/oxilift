@@ -1,4 +1,205 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
+
+#[test]
+fn locating_a_moved_image_preserves_the_installation() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let id = &current.app_id;
+    lib.install_update(id, &current, 2).unwrap();
+    lib.update_settings(id, |settings| {
+        settings.integration.add_to_path = true;
+        settings.menu_name = Some("Notes".into());
+        settings.launch.args.push("--safe-mode".into());
+        settings.update_source = Some("zsync|https://example.com/notes.zsync".into());
+    })
+    .unwrap();
+    lib.mark_launched(id).unwrap();
+    let mut expected = lib.get(id).unwrap().clone();
+    let desktop = std::fs::read(env.paths.desktop_file(id)).unwrap();
+    let moved = env.downloads.join("Renamed Notes.AppImage");
+    std::fs::rename(&expected.path, &moved).unwrap();
+    std::fs::set_permissions(&moved, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    lib.locate_appimage(&expected, &moved).unwrap();
+
+    assert!(!expected.path.exists());
+    expected.path = moved;
+    assert_current_installation(&lib, &expected);
+    assert_eq!(
+        expected.path.metadata().unwrap().permissions().mode() & 0o777,
+        0o744
+    );
+    assert_eq!(std::fs::read(env.paths.desktop_file(id)).unwrap(), desktop);
+    assert_eq!(
+        env.paths
+            .bin_dir
+            .join(expected.command_name())
+            .read_link()
+            .unwrap(),
+        env.paths.launcher(id)
+    );
+}
+
+#[test]
+fn locating_a_missing_image_rejects_other_bytes_and_stale_requests() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let installed = lib
+        .install(&current, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let wrong = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");
+    let moved = env.downloads.join("Renamed.AppImage");
+    std::fs::rename(&installed.path, &moved).unwrap();
+
+    assert!(matches!(
+        lib.locate_appimage(&installed, &wrong.path),
+        Err(LibraryError::ImageMismatch)
+    ));
+    assert_eq!(lib.get(&installed.id), Some(&installed));
+    let launcher = env.paths.launcher(&installed.id);
+    assert_eq!(launcher.read_link().unwrap(), installed.path);
+
+    std::fs::copy(&moved, &installed.path).unwrap();
+    assert!(matches!(
+        lib.locate_appimage(&installed, &moved),
+        Err(LibraryError::ImagePresent)
+    ));
+    assert_current_installation(&lib, &installed);
+
+    std::fs::remove_file(&installed.path).unwrap();
+    lib.locate_appimage(&installed, &moved).unwrap();
+    assert!(matches!(
+        lib.locate_appimage(&installed, &wrong.path),
+        Err(LibraryError::Changed(_))
+    ));
+    assert_current_installation(
+        &lib,
+        &AppRecord {
+            path: moved,
+            ..installed
+        },
+    );
+}
+
+#[test]
+fn failed_locate_save_restores_the_launcher_and_can_retry() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let mut installed = lib
+        .install(&current, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let moved = env.downloads.join("Moved.AppImage");
+    std::fs::rename(&installed.path, &moved).unwrap();
+    let state = env.paths.library_file();
+    let backup = state.with_extension("backup");
+    std::fs::rename(&state, &backup).unwrap();
+    std::fs::create_dir(&state).unwrap();
+
+    assert!(matches!(
+        lib.locate_appimage(&installed, &moved),
+        Err(LibraryError::Io { .. })
+    ));
+    assert_eq!(lib.get(&installed.id), Some(&installed));
+    assert_eq!(
+        env.paths.launcher(&installed.id).read_link().unwrap(),
+        installed.path
+    );
+    assert_eq!(appimage::sha256_file(&moved).unwrap(), installed.sha256);
+
+    std::fs::remove_dir(&state).unwrap();
+    std::fs::rename(&backup, &state).unwrap();
+    lib.locate_appimage(&installed, &moved).unwrap();
+    installed.path = moved;
+    assert_current_installation(&lib, &installed);
+}
+
+#[test]
+fn removing_a_reconnected_symlink_preserves_its_target() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    let installed = lib
+        .install(&image, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let moved = env.downloads.join("Moved.AppImage");
+    std::fs::rename(&installed.path, &moved).unwrap();
+    let link = env.paths.apps_dir.join("Notes.AppImage");
+    let target = std::path::Path::new("../Downloads/Moved.AppImage");
+    std::os::unix::fs::symlink(target, &link).unwrap();
+
+    lib.locate_appimage(&installed, &link).unwrap();
+    let id = &installed.id;
+    assert_eq!(lib.get(id).unwrap().path, link);
+    lib.remove(&lib.removal_plan(id, false).unwrap()).unwrap();
+
+    let trashed = env.paths.data_home.join("Trash/files/Notes.AppImage");
+    assert_eq!(trashed.read_link().unwrap(), target);
+    assert_eq!(appimage::sha256_file(&moved).unwrap(), installed.sha256);
+}
+
+#[test]
+fn locating_a_missing_image_keeps_the_launcher_from_pointing_back_to_itself() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Notes.AppImage", "1.0");
+    let installed = lib
+        .install(&image, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let moved = env.downloads.join("Moved.AppImage");
+    std::fs::rename(&installed.path, &moved).unwrap();
+    let launcher = env.paths.launcher(&installed.id);
+    fsutil::symlink_atomic(&moved, &launcher).unwrap();
+    let alias = env.downloads.join("Alias.AppImage");
+    std::os::unix::fs::symlink(&launcher, &alias).unwrap();
+
+    assert!(matches!(
+        lib.locate_appimage(&installed, &alias),
+        Err(LibraryError::Changed(_))
+    ));
+    assert_eq!(lib.get(&installed.id), Some(&installed));
+    assert_eq!(launcher.read_link().unwrap(), moved);
+    assert_eq!(appimage::sha256_file(&alias).unwrap(), installed.sha256);
+}
+
+#[test]
+fn locating_a_missing_image_does_not_claim_a_kept_path() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let image = fixture(&env, "Notes.AppImage", "1.0");
+    let first = lib
+        .install(&image, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let copy = env.downloads.join("Another copy.AppImage");
+    std::fs::copy(&first.path, &copy).unwrap();
+    let current = lib
+        .install(
+            &appimage::inspect(&copy).unwrap(),
+            &InstallOptions::default(),
+        )
+        .unwrap()
+        .clone();
+    std::fs::remove_file(&current.path).unwrap();
+    let kept = &current.versions[0];
+    assert_eq!(kept.sha256, current.sha256);
+
+    assert!(matches!(
+        lib.locate_appimage(&current, &kept.path),
+        Err(LibraryError::ImageManaged)
+    ));
+    assert_eq!(lib.get(&current.id), Some(&current));
+    assert!(kept.path.is_file());
+}
 
 #[test]
 fn adopting_an_alias_keeps_the_file_it_points_to() {

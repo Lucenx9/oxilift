@@ -56,6 +56,16 @@ returning; integration is idempotent (`integration::apply` converges to the swit
 `Library::install` refuses to replace a running app (`LibraryError::Running`); the
 updates module stages instead.
 
+Locating a missing AppImage uses the recorded SHA-256, so a renamed file
+still matches even if its package has no desktop ID. The library keeps the
+selected file in place and updates the existing record and stable launcher.
+If the selection is a symlink, the library records that link so later removal
+leaves its target in place.
+It adds owner execute permission to the verified file if needed. Settings and
+kept versions retain their original records. The update receipt
+also covers this path change if Oxilift exits between switching the launcher
+and saving the library. Recovery restores only the launcher.
+
 ## D9 — User-data detection is heuristic and opt-in
 The removal plan lists existing `~/.config|.local/share|.cache/<name|id>` and
 `~/.<name>` folders, unticked unless *Remove app data* is enabled in Settings.

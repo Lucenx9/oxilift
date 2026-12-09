@@ -34,11 +34,12 @@ Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources
 - The list shows name, version, source and size, status, last use, and actions. The grid shares the same version, status and actions and uses two columns in the narrow layout. The full path is available on the name tooltip.
 - At the tightest text-scaled breakpoint, the list places status under the version to leave room for the name and action labels. The status has a tooltip and the missing-file warning can wrap. The grid uses one column whenever two cards would exceed the available width.
 - A release available to install appears alongside the current version. **In app menu**, **Outside app menu**, and **Ready to import** describe management and integration. **File missing** appears beside the relevant integration state.
-- Both views label **Launch** and **Details** explicitly. Files outside Oxilift’s management offer **Import** and can still be launched.
+- Both views label **Launch** and **Details** explicitly. **Locate…** replaces **Launch** for a missing AppImage. Press Enter on its row to open the same file picker. Files outside Oxilift’s management offer **Import** and can still be launched.
 - Drag & drop anywhere in the window → full-content drop zone overlay (dashed copper border) showing file name and size.
 
 ### 2. Application details
 - Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu. File metadata stays on one line. The narrow layout also keeps the name to one line. Tooltips show the full text when it abbreviates.
+- When the file is missing, **Locate AppImage…** opens the same picker as the Library. Selecting a file verifies it and reconnects the app in its new location. Cancellation leaves the app as it was. A failed check explains the problem and keeps the action available.
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview keeps desktop integration switches and the update source visible. A summary links to Versions when a previous file is available to restore and to Launch options when custom arguments or environment variables are set.
 - Versions shows available, current, and kept versions with **Roll back**. Files & data holds the path, SHA-256, app ID, data folders, installed files, and **Remove…**. The app’s **More actions** menu also offers **Remove…**.

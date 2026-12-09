@@ -2115,10 +2115,6 @@ msgstr "{} 不受 Oxilift 管理。請在檔案管理員中刪除其檔案。"
 msgid "Couldn’t remove {}: {}"
 msgstr "無法移除 {}：{}"
 
-#: crates/oxilift-gtk/src/window.rs:571
-msgid "{} isn’t at {}. Move it back, or remove it from Oxilift."
-msgstr "{} 不在 {}。請將其移回原處，或從 Oxilift 中移除。"
-
 #: crates/oxilift-gtk/src/window.rs:579
 msgid "Launching {}…"
 msgstr "正在啟動 {}…"
@@ -2199,3 +2195,48 @@ msgstr "可還原至版本 {}"
 #: crates/oxilift-gtk/src/details/overview.rs:192
 msgid "A previous version is available to restore"
 msgstr "有一個舊版本可供還原"
+
+#: crates/oxilift-gtk/src/library_page/rows.rs:95
+msgid "Locate…"
+msgstr "尋找…"
+
+#: crates/oxilift-gtk/src/details/hero.rs:117
+msgid "Locate AppImage…"
+msgstr "尋找 AppImage…"
+
+#: crates/oxilift-gtk/src/library_page/rows.rs:96
+#: crates/oxilift-gtk/src/window/locate.rs:23
+msgid "Locate AppImage for {}"
+msgstr "尋找 {} 的 AppImage"
+
+#: crates/oxilift-gtk/src/window/locate.rs:44
+msgid "Checking AppImage…"
+msgstr "正在檢查 AppImage…"
+
+#: crates/oxilift-gtk/src/window/locate.rs:52
+msgid "Reconnected {}."
+msgstr "已重新連結 {}。"
+
+#: crates/oxilift-gtk/src/window/locate.rs:40
+msgid "Choose an AppImage stored on this device."
+msgstr "請選擇儲存在此裝置上的 AppImage。"
+
+#: crates/oxilift-gtk/src/window/locate.rs:30
+msgid "Couldn’t open the file chooser: {}"
+msgstr "無法開啟檔案選擇器：{}"
+
+#: crates/oxilift-gtk/src/window/locate.rs:75
+msgid "This file is different. Choose the original AppImage."
+msgstr "此檔案與記錄不符。請選擇原本的 AppImage。"
+
+#: crates/oxilift-gtk/src/window/locate.rs:78
+msgid "The AppImage is already at its recorded location."
+msgstr "AppImage 已在記錄的位置。"
+
+#: crates/oxilift-gtk/src/window/locate.rs:84
+msgid "Couldn’t reconnect the AppImage: {}"
+msgstr "無法重新連結 AppImage：{}"
+
+#: crates/oxilift-gtk/src/window/locate.rs:81
+msgid "Oxilift already manages this file. Choose the original AppImage."
+msgstr "Oxilift 已在管理此檔案。請選擇原本的 AppImage。"

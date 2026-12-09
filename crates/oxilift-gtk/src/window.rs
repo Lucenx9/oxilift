@@ -3,6 +3,7 @@
 //! `Ui` is the coordinator: screens emit actions, `Ui` runs them through the
 //! backend and refreshes the screens with the result.
 
+mod locate;
 mod pages;
 mod running;
 use pages::Pages;
@@ -44,6 +45,7 @@ pub struct Ui {
     reload_error: RefCell<Option<anyhow::Error>>,
     reload_generation: std::cell::Cell<u64>,
     reload_in_progress: std::cell::Cell<bool>,
+    locating_appimage: std::cell::Cell<bool>,
     folders: FolderWatch,
 }
 
@@ -157,6 +159,7 @@ impl Ui {
                 reload_error: RefCell::default(),
                 reload_generation: std::cell::Cell::new(0),
                 reload_in_progress: std::cell::Cell::new(false),
+                locating_appimage: std::cell::Cell::new(false),
                 folders: FolderWatch::default(),
             };
             ui.report_save_failures(weak.clone());
@@ -544,6 +547,7 @@ impl Ui {
         match action {
             DetailsAction::Back => self.navigate(self.details_origin.get()),
             DetailsAction::Launch(entry) => self.launch(entry),
+            DetailsAction::Locate(entry) => self.locate_appimage(entry),
             DetailsAction::Remove(entry) => self.confirm_remove(entry),
             DetailsAction::EditSource(entry) => self.edit_source(entry, false),
             DetailsAction::Update(id) => {
@@ -600,6 +604,7 @@ impl Ui {
         use library_page::Action;
         match action {
             Action::Launch(entry) => self.launch(entry),
+            Action::Locate(entry) => self.locate_appimage(entry),
             Action::Add => self.choose_files(false),
             Action::Adopt(paths) => self.import(paths),
             Action::Reload => self.reload(),
@@ -619,12 +624,9 @@ impl Ui {
     }
 
     fn launch(self: &Rc<Self>, entry: Entry) {
-        // Enter on a row reaches here even though its Launch button is off.
+        // Enter or a double click on a missing row uses its primary action.
         if entry.missing {
-            self.toast(&fill(
-                "{} isn’t at {}. Move it back, or remove it from Oxilift.",
-                &[&entry.name, &self.backend.display(&entry.path)],
-            ));
+            self.locate_appimage(entry);
             return;
         }
         let ui = self.clone();

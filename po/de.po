@@ -2202,12 +2202,6 @@ msgstr ""
 msgid "Couldn’t remove {}: {}"
 msgstr "{} konnte nicht entfernt werden: {}"
 
-#: crates/oxilift-gtk/src/window.rs:571
-msgid "{} isn’t at {}. Move it back, or remove it from Oxilift."
-msgstr ""
-"{} befindet sich nicht in {}. Verschieben Sie es zurück oder entfernen Sie "
-"es aus Oxilift."
-
 #: crates/oxilift-gtk/src/window.rs:579
 msgid "Launching {}…"
 msgstr "{} wird gestartet …"
@@ -2289,3 +2283,48 @@ msgstr "Version {} kann wiederhergestellt werden"
 #: crates/oxilift-gtk/src/details/overview.rs:192
 msgid "A previous version is available to restore"
 msgstr "Eine frühere Version kann wiederhergestellt werden"
+
+#: crates/oxilift-gtk/src/library_page/rows.rs:95
+msgid "Locate…"
+msgstr "Suchen…"
+
+#: crates/oxilift-gtk/src/details/hero.rs:117
+msgid "Locate AppImage…"
+msgstr "AppImage suchen…"
+
+#: crates/oxilift-gtk/src/library_page/rows.rs:96
+#: crates/oxilift-gtk/src/window/locate.rs:23
+msgid "Locate AppImage for {}"
+msgstr "AppImage für {} suchen"
+
+#: crates/oxilift-gtk/src/window/locate.rs:44
+msgid "Checking AppImage…"
+msgstr "AppImage wird geprüft…"
+
+#: crates/oxilift-gtk/src/window/locate.rs:52
+msgid "Reconnected {}."
+msgstr "{} wurde neu verknüpft."
+
+#: crates/oxilift-gtk/src/window/locate.rs:40
+msgid "Choose an AppImage stored on this device."
+msgstr "Wählen Sie ein AppImage auf diesem Gerät aus."
+
+#: crates/oxilift-gtk/src/window/locate.rs:30
+msgid "Couldn’t open the file chooser: {}"
+msgstr "Die Dateiauswahl konnte nicht geöffnet werden: {}"
+
+#: crates/oxilift-gtk/src/window/locate.rs:75
+msgid "This file is different. Choose the original AppImage."
+msgstr "Diese Datei weicht ab. Wählen Sie das ursprüngliche AppImage aus."
+
+#: crates/oxilift-gtk/src/window/locate.rs:78
+msgid "The AppImage is already at its recorded location."
+msgstr "Das AppImage befindet sich bereits am gespeicherten Ort."
+
+#: crates/oxilift-gtk/src/window/locate.rs:84
+msgid "Couldn’t reconnect the AppImage: {}"
+msgstr "Das AppImage konnte nicht neu verknüpft werden: {}"
+
+#: crates/oxilift-gtk/src/window/locate.rs:81
+msgid "Oxilift already manages this file. Choose the original AppImage."
+msgstr "Oxilift verwaltet diese Datei bereits. Wählen Sie das ursprüngliche AppImage aus."

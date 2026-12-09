@@ -7,6 +7,7 @@
 
 mod identity;
 mod install;
+mod locate;
 mod pending_update;
 mod record;
 mod removal;
@@ -51,6 +52,12 @@ pub enum LibraryError {
     Ambiguous(String),
     #[error("{0} changed since it was reviewed; review it again")]
     Changed(String),
+    #[error("the installed AppImage is already at its recorded path")]
+    ImagePresent,
+    #[error("the selected file does not match the installed AppImage")]
+    ImageMismatch,
+    #[error("the selected AppImage is already managed by Oxilift")]
+    ImageManaged,
     #[error(transparent)]
     Inspect(#[from] InspectError),
 }
