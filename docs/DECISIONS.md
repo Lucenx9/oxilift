@@ -444,8 +444,10 @@ and it fails only when neither exists.
 When a release publishes a SHA-256 or SHA-1 digest, discovery compares content
 identity first and ignores differing version label formats. When no digest is
 published, matching version/tag labels are treated as up to date. Matching
-ignores a leading `v` and normalizes equivalent numeric versions. If the
-labels differ and are not both structured numeric
+ignores a leading `v` and normalizes equivalent numeric versions. Filename
+fallbacks keep conventional `alpha`, `beta`, and `rc` suffixes so an
+architecture suffix can be discarded without collapsing a prerelease into
+its stable version. If the labels differ and are not both structured numeric
 versions (for example a commit hash like `e99485e` against tag `v1.1.0`, or a
 missing version), discovery returns `NeedsVerification` instead of claiming an
 available update.

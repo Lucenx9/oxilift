@@ -447,7 +447,7 @@ pub fn sanitize_id(raw: &str) -> String {
 
 /// Best-effort `(name, version)` from a file name like
 /// `Obsidian-1.7.4.AppImage`. Only that extension is dropped: `Tool-1.2.3`
-/// has none.
+/// has none. Keep conventional prerelease suffixes such as `-rc.1`.
 pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
     let stem = name
         .len()
@@ -465,10 +465,9 @@ pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
             } else {
                 name
             };
-            (
-                name,
-                Some(parts[i].trim_start_matches(['v', 'V']).to_owned()),
-            )
+            let mut version = parts[i].trim_start_matches(['v', 'V']).to_owned();
+            append_prerelease(&mut version, &parts[i + 1..]);
+            (name, Some(version))
         }
     }
 }
@@ -476,6 +475,35 @@ pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
 fn looks_like_version(s: &str) -> bool {
     let s = s.trim_start_matches(['v', 'V']);
     s.contains('.') && s.chars().next().is_some_and(|c| c.is_ascii_digit())
+}
+
+fn append_prerelease(version: &mut String, parts: &[&str]) {
+    let Some((&part, remaining)) = parts.split_first() else {
+        return;
+    };
+    let Some(suffix) = ["alpha", "beta", "rc"].into_iter().find_map(|label| {
+        let (prefix, suffix) = part.split_at_checked(label.len())?;
+        prefix.eq_ignore_ascii_case(label).then_some(suffix)
+    }) else {
+        return;
+    };
+    if !suffix.is_empty() && !prerelease_number(suffix.strip_prefix('.').unwrap_or(suffix)) {
+        return;
+    }
+    version.push('-');
+    version.push_str(part);
+    if let Some(number) = remaining
+        .first()
+        .filter(|number| suffix.is_empty() && prerelease_number(number))
+    {
+        version.push('-');
+        version.push_str(number);
+    }
+}
+
+fn prerelease_number(s: &str) -> bool {
+    s.split('.')
+        .all(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn name_from_filename(name: &str) -> String {

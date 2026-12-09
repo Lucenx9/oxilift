@@ -429,7 +429,7 @@ fn release_asset_template(filename: &str, tag: &str) -> Option<String> {
     if !source::asset_template_is_valid(filename) {
         return None;
     }
-    let Some(version) = appimage::version_from_filename(filename) else {
+    let Some(version) = filename_template_version(filename) else {
         return Some(filename.to_owned());
     };
     if source::release_version(tag) != Some(version.as_str()) {
@@ -452,7 +452,7 @@ fn evidence(app: &AppRecord, asset: &Asset, template: &str, repo: &str) -> Optio
     if installed == asset.name {
         return Some(Evidence::InstalledFilename);
     }
-    if let Some(version) = appimage::version_from_filename(installed) {
+    if let Some(version) = filename_template_version(installed) {
         return (source::asset_filename(template, &version).as_deref() == Some(installed))
             .then_some(Evidence::InstalledFilename);
     }
@@ -460,6 +460,15 @@ fn evidence(app: &AppRecord, asset: &Asset, template: &str, repo: &str) -> Optio
         return None;
     }
     (filename_key(installed)? == product && asset_key == product).then_some(Evidence::Name)
+}
+
+fn filename_template_version(filename: &str) -> Option<String> {
+    let mut version = appimage::version_from_filename(filename)?;
+    // Replace the numeric tag only. A channel suffix stays fixed in the template.
+    if let Some(separator) = version.find('-') {
+        version.truncate(separator);
+    }
+    Some(version)
 }
 
 fn asset_product(template: &str) -> Option<(String, bool)> {
