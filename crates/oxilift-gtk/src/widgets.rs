@@ -120,15 +120,17 @@ pub fn text_scale(settings: &gtk::Settings) -> f64 {
     (points / 10.0).max(1.0)
 }
 
-pub fn width_breakpoint(max_width: f64, settings: &gtk::Settings) -> adw::Breakpoint {
-    width_breakpoint_with_text_allowance(max_width, 240.0, settings)
+pub fn width_breakpoint(max_width: f64, owner: &impl IsA<gtk::Widget>) -> adw::Breakpoint {
+    width_breakpoint_with_text_allowance(max_width, 240.0, owner)
 }
 
 pub fn width_breakpoint_with_text_allowance(
     max_width: f64,
     text_allowance: f64,
-    settings: &gtk::Settings,
+    owner: &impl IsA<gtk::Widget>,
 ) -> adw::Breakpoint {
+    let owner = owner.as_ref();
+    let settings = owner.settings();
     let condition = move |settings: &gtk::Settings| {
         let allowance = (text_scale(settings) - 1.0) * text_allowance;
         adw::BreakpointCondition::new_length(
@@ -137,15 +139,17 @@ pub fn width_breakpoint_with_text_allowance(
             adw::LengthUnit::Sp,
         )
     };
-    let breakpoint = adw::Breakpoint::new(condition(settings));
+    let breakpoint = adw::Breakpoint::new(condition(&settings));
     let weak = breakpoint.downgrade();
+    let weak_owner = owner.downgrade();
     let handler = settings.connect_gtk_font_name_notify(move |settings| {
-        if let Some(breakpoint) = weak.upgrade() {
+        if let Some((_owner, breakpoint)) = weak_owner.upgrade().zip(weak.upgrade()) {
             breakpoint.set_condition(Some(&condition(settings)));
         }
     });
     let settings = settings.downgrade();
-    breakpoint.add_weak_ref_notify_local(move || {
+    // A breakpoint can outlive the widget whose layout it controls.
+    owner.add_weak_ref_notify_local(move || {
         if let Some(settings) = settings.upgrade() {
             settings.disconnect(handler);
         }

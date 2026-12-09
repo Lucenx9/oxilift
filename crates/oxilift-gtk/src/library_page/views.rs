@@ -696,7 +696,7 @@ mod tests {
         }));
         assert_wide_columns_share_space(&selection);
         settings.set_gtk_font_name(Some("Sans 18"));
-        assert_library_fits_at_the_compact_breakpoint(&settings);
+        assert_library_fits_at_the_compact_breakpoint();
         settings.set_gtk_font_name(Some("Sans 24"));
         assert_smallest_rows_fit(
             &selection,
@@ -781,7 +781,7 @@ mod tests {
         window.close();
     }
 
-    fn assert_library_fits_at_the_compact_breakpoint(settings: &gtk::Settings) {
+    fn assert_library_fits_at_the_compact_breakpoint() {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         store.append(&glib::BoxedAnyObject::new(Entry {
             record: None,
@@ -816,7 +816,7 @@ mod tests {
             .content(&content)
             .build();
         window.add_css_class("oxilift");
-        let breakpoint = super::super::secondary_columns_breakpoint(settings);
+        let breakpoint = super::super::secondary_columns_breakpoint(&window);
         for column in &columns.secondary {
             breakpoint.add_setter(column, "visible", Some(&false.to_value()));
         }

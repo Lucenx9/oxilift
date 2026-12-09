@@ -225,10 +225,9 @@ fn adaptive_panel(
     page.append(&footer.bar);
     let adaptive = adw::BreakpointBin::new();
     adaptive.set_size_request(460, 120);
-    let settings = columns.settings();
-    let narrow = widgets::width_breakpoint(720.0, &settings);
+    let narrow = widgets::width_breakpoint(720.0, &adaptive);
     // The disk summary wraps, so reserve the two-row footer for larger labels.
-    let tight = widgets::width_breakpoint_with_text_allowance(460.0, 180.0, &settings);
+    let tight = widgets::width_breakpoint_with_text_allowance(460.0, 180.0, &adaptive);
     for breakpoint in [&narrow, &tight] {
         breakpoint.add_setter(
             columns,
