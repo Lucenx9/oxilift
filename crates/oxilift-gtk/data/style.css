@@ -82,7 +82,9 @@ entry, spinbutton, dropdown > button { min-height: 30px; border-radius: 7px; }
 .ox-settings-search { background: @ox_surface; border: 1px solid @ox_border_strong; border-radius: 8px; }
 .ox-search-box { background: @ox_surface; border: 1px solid @ox_border_strong; border-radius: 8px; padding-right: 7px; }
 .ox-search-box:dir(rtl) { padding-right: 0; padding-left: 7px; }
-.ox-search-box:focus-within { outline: 2px solid @ox_accent_text; outline-offset: -1px; }
+.ox-search-box:focus-within, .ox-settings-search:focus-within {
+  outline: 2px solid @ox_accent_text; outline-offset: -1px;
+}
 .ox-search-box > .ox-search { min-width: 112px; min-height: 34px; background: none; box-shadow: none; outline: none; }
 /* The libadwaita placeholder opacity lowers contrast on Oxilift surfaces. */
 entry > text > placeholder { color: @ox_text_subtle; opacity: 1; }
@@ -317,7 +319,7 @@ box.ox-tabs > button {
 }
 .ox-tabs > button:hover { color: @ox_text; background: alpha(@ox_text, 0.05); }
 .ox-tabs > button:checked { color: @ox_text; box-shadow: inset 0 -2px 0 @ox_accent_text; }
-.ox-tabs > button:active { transform: none; }
+.ox-tabs > button:active { background-color: alpha(@ox_text, 0.10); transform: none; }
 /* Inside the tab, so the ring doesn't cross the divider or underline. */
 .ox-tabs > button:focus-visible { outline-offset: -2px; }
 /* The padding gives the ring room; the first label still lines up with the content. */
