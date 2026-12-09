@@ -526,10 +526,12 @@ pub(super) fn advanced(ctx: &C) -> Section {
             let emit = c.emit.clone();
             launcher.launch(window.as_ref(), gio::Cancellable::NONE, move |r| {
                 if let Err(e) = r {
-                    emit(SettingsAction::Toast(crate::i18n::fill(
-                        "Couldn’t open the config file: {}",
-                        &[e.message()],
-                    )));
+                    if !crate::widgets::dialog_cancelled(&e) {
+                        emit(SettingsAction::Toast(crate::i18n::fill(
+                            "Couldn’t open the config file: {}",
+                            &[e.message()],
+                        )));
+                    }
                 }
             });
         });

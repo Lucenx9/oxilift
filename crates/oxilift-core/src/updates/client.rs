@@ -1,4 +1,5 @@
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -279,13 +280,41 @@ impl Client {
     ) -> Result<Comparison, UpdateError> {
         candidate.validate(app)?;
         verify_installed_image_async(app).await?;
-        let sha256 = download::compare(self, candidate, on_progress).await?;
+        let request = self.comparison_request(app, candidate)?;
+        let sha256 = download::compare(self, candidate, request, on_progress).await?;
         verify_installed_image_async(app).await?;
         Ok(if sha256.eq_ignore_ascii_case(&app.sha256) {
             Comparison::SameFile
         } else {
             Comparison::DifferentFile
         })
+    }
+
+    fn comparison_request(
+        &self,
+        app: &AppRecord,
+        candidate: &Available,
+    ) -> Result<RequestBuilder, UpdateError> {
+        let Some(asset_id) = candidate.asset_id else {
+            return self.get(&candidate.url);
+        };
+        let (owner, repo) = match classify(app) {
+            Support::Supported(
+                Source::GithubReleases { owner, repo, .. }
+                | Source::GithubDirect { owner, repo, .. }
+                | Source::GithubAsset { owner, repo, .. },
+            ) => (owner, repo),
+            _ => return Err(UpdateError::UnknownSource),
+        };
+        let url = self.api_url(&[
+            "repos",
+            &owner,
+            &repo,
+            "releases",
+            "assets",
+            &asset_id.to_string(),
+        ])?;
+        Ok(self.github_request(url, "application/octet-stream"))
     }
 
     fn api_url(&self, segments: &[&str]) -> Result<Url, UpdateError> {
@@ -301,15 +330,18 @@ impl Client {
         Ok(url)
     }
 
-    async fn github_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, UpdateError> {
-        let mut request = self
-            .http
-            .get(url)
-            .timeout(Duration::from_secs(30))
-            .header(header::ACCEPT, "application/vnd.github+json");
+    fn github_request(&self, url: Url, accept: &'static str) -> RequestBuilder {
+        let mut request = self.http.get(url).header(header::ACCEPT, accept);
         if let Some(value) = &self.authorization {
             request = request.header(header::AUTHORIZATION, value);
         }
+        request
+    }
+
+    async fn github_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, UpdateError> {
+        let request = self
+            .github_request(url, "application/vnd.github+json")
+            .timeout(Duration::from_secs(30));
         let mut response = request.send().await?.error_for_status()?;
         let too_large = || UpdateError::GithubResponseTooLarge {
             limit: MAX_GITHUB_JSON,
@@ -513,11 +545,10 @@ impl Client {
         let mut response = self.metadata_request(url).await?;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await? {
-            let start = bytes.len().saturating_sub(3);
-            let take = chunk.len().min(zsync::MAX_HEADER - bytes.len());
+            let scanned = bytes.len();
+            let take = chunk.len().min(zsync::MAX_HEADER - scanned);
             bytes.extend_from_slice(&chunk[..take]);
-            let tail = &bytes[start..];
-            if tail.windows(2).any(|w| w == b"\n\n") || tail.windows(4).any(|w| w == b"\r\n\r\n") {
+            if zsync::header_end(&bytes, scanned).is_some() {
                 return Ok(bytes);
             }
             if bytes.len() == zsync::MAX_HEADER {
@@ -553,23 +584,39 @@ fn verify_installed_image(
     expected_sha256: &str,
     app_id: &str,
 ) -> Result<(), UpdateError> {
-    check_installed_image(path)?;
-    let actual = match appimage::sha256_file(path) {
-        Ok(hash) => hash,
-        Err(error) if crate::fsutil::path_is_missing(&error) => {
-            return Err(UpdateError::MissingImage {
-                observed_at: Instant::now(),
-            });
-        }
-        Err(error) => return Err(error.into()),
+    let missing = || UpdateError::MissingImage {
+        observed_at: Instant::now(),
     };
-    if actual != expected_sha256 {
+    let read_error = |error| {
+        if crate::fsutil::path_is_missing(&error) {
+            missing()
+        } else {
+            error.into()
+        }
+    };
+    let file = crate::fsutil::open_regular_follow(path)
+        .map_err(read_error)?
+        .ok_or_else(missing)?;
+    let before = file_metadata(&file.metadata()?);
+    let digest = appimage::sha256_at(&file)?;
+    let after = std::fs::metadata(path).map_err(read_error)?;
+    if digest != expected_sha256 || file_metadata(&after) != before {
         return Err(UpdateError::AppChanged(app_id.to_owned()));
     }
     Ok(())
 }
 
-fn secure_request_url(url: &str) -> Result<Url, UpdateError> {
+fn file_metadata(meta: &std::fs::Metadata) -> (u64, u64, u64, i64, i64) {
+    (
+        meta.dev(),
+        meta.ino(),
+        meta.len(),
+        meta.ctime(),
+        meta.ctime_nsec(),
+    )
+}
+
+pub(super) fn secure_request_url(url: &str) -> Result<Url, UpdateError> {
     Url::parse(url)
         .ok()
         .filter(source::secure_url)

@@ -6,7 +6,7 @@ use super::{client::valid_hash, download::check_image_size, source::secure_url, 
 
 mod seed;
 
-pub(super) use seed::reuse;
+pub(super) use seed::{reuse, Reused};
 
 pub(super) const MAX_HEADER: usize = 64 * 1024;
 pub(super) const MAX_CONTROL: usize = 32 * 1024 * 1024;
@@ -21,7 +21,7 @@ impl<'a> Header<'a> {
     }
 
     fn split(bytes: &'a [u8]) -> Result<(Self, usize), UpdateError> {
-        let end = header_end(&bytes[..bytes.len().min(MAX_HEADER)])
+        let end = header_end(&bytes[..bytes.len().min(MAX_HEADER)], 0)
             .ok_or(UpdateError::Zsync("missing header terminator"))?;
         let text = std::str::from_utf8(&bytes[..end])
             .map_err(|_| UpdateError::Zsync("header is not UTF-8"))?;
@@ -59,15 +59,28 @@ impl<'a> Header<'a> {
     }
 }
 
-pub(super) fn header_end(bytes: &[u8]) -> Option<usize> {
-    let mut end = 0;
-    for line in bytes.split_inclusive(|&byte| byte == b'\n') {
-        end += line.len();
-        if matches!(line, b"\n" | b"\r\n") {
-            return Some(end);
+pub(super) fn header_end(bytes: &[u8], scanned: usize) -> Option<usize> {
+    bytes[scanned..]
+        .iter()
+        .enumerate()
+        .map(|(offset, byte)| (scanned + offset, *byte))
+        .find_map(|(index, byte)| {
+            let blank = matches!(
+                &bytes[..index],
+                [] | [b'\r'] | [.., b'\n'] | [.., b'\n', b'\r']
+            );
+            (byte == b'\n' && blank).then_some(index + 1)
+        })
+}
+
+#[test]
+fn header_terminator_can_span_chunks() {
+    for header in [b"zsync: 0.6\n\n".as_slice(), b"zsync: 0.6\r\n\r\n"] {
+        for end in 1..header.len() {
+            assert_eq!(header_end(&header[..end], end - 1), None);
         }
+        assert_eq!(header_end(header, header.len() - 1), Some(header.len()));
     }
-    None
 }
 
 /// The legacy format stores consecutive fixed-width block records after the header.

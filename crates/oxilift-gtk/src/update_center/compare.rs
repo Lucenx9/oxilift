@@ -2,6 +2,7 @@
 //! for releases without a published checksum and with incomparable versions.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use oxilift_core::library::Library;
@@ -18,7 +19,9 @@ use crate::backend::lock;
 pub(super) enum CompareState {
     #[default]
     Idle,
-    Queued,
+    Queued {
+        retry_update: bool,
+    },
     Comparing,
     Failed(CheckMessage),
 }
@@ -42,7 +45,14 @@ impl Unverified {
     }
 
     pub fn is_queued(&self) -> bool {
-        matches!(self.state, CompareState::Queued)
+        self.queued_retry().is_some()
+    }
+
+    pub(super) fn queued_retry(&self) -> Option<bool> {
+        match self.state {
+            CompareState::Queued { retry_update } => Some(retry_update),
+            _ => None,
+        }
     }
 
     pub fn is_comparing(&self) -> bool {
@@ -61,7 +71,7 @@ impl Unverified {
     }
 
     pub(super) fn is_active(&self) -> bool {
-        matches!(self.state, CompareState::Queued | CompareState::Comparing)
+        self.is_queued() || self.is_comparing()
     }
 
     pub(super) fn clear_error(&mut self) {
@@ -110,11 +120,10 @@ pub(super) struct CompareRequest {
     pub(super) app_id: String,
     pub(super) generation: u64,
     pub(super) candidate: Available,
+    pub(super) retry_update: bool,
 }
 
-/// Runs `Client::compare_file` and re-validates the live library record and
-/// installed file after the transfer so a mid-download replacement cannot be
-/// saved as an already-installed decision.
+/// Compares the installed file, then ensures the live library still describes it.
 pub(super) async fn run_comparison(
     client: Client,
     library: Arc<Mutex<Library>>,
@@ -130,7 +139,7 @@ pub(super) async fn run_comparison(
             let _ = tx.send(CompareMessage::Progress(progress));
         })
         .await?;
-    tokio::task::spawn_blocking(move || verify_live_installation(&library, &request))
+    tokio::task::spawn_blocking(move || verify_live_installation(&library, &request, &app.path))
         .await
         .map_err(UpdateError::Worker)??;
     Ok(outcome)
@@ -139,16 +148,13 @@ pub(super) async fn run_comparison(
 fn verify_live_installation(
     library: &Mutex<Library>,
     request: &CompareRequest,
+    compared_path: &Path,
 ) -> Result<(), UpdateError> {
     let library = lock(library);
     let live = library
         .get(&request.app_id)
         .ok_or_else(|| UpdateError::AppChanged(request.app_id.clone()))?;
-    if !request.candidate.still_applies(live) {
-        return Err(UpdateError::AppChanged(request.app_id.clone()));
-    }
-    let disk_sha = oxilift_core::appimage::sha256_file(&live.path)?;
-    if disk_sha != live.sha256 {
+    if live.path != compared_path || !request.candidate.still_applies(live) {
         return Err(UpdateError::AppChanged(request.app_id.clone()));
     }
     Ok(())
@@ -162,7 +168,7 @@ mod tests {
     use oxilift_core::paths::Paths;
 
     use super::*;
-    use crate::update_center::cache::LastCheck;
+    use crate::update_center::cache::{CheckSaver, LastCheck};
     use crate::update_center::check::installed_apps;
     use crate::update_center::{State, UpdateCenter};
 
@@ -225,7 +231,7 @@ mod tests {
         let cache = root.path().join("last-check.json");
         std::fs::write(
             &cache,
-            serde_json::to_vec(&LastCheck::from_state(&state)).unwrap(),
+            serde_json::to_vec(&CheckSaver::default().snapshot(&state)).unwrap(),
         )
         .unwrap();
         oxilift_core::fsutil::write_atomic(
@@ -336,10 +342,17 @@ mod tests {
         .unwrap();
         let library = Mutex::new(Library::open(paths).unwrap());
 
-        let restored = LastCheck::load(&cache, &library).restore(installed);
+        let mut restored = LastCheck::load(&cache, &library).restore(installed);
         assert!(restored.pending.is_empty());
         assert!(restored.unverified.contains_key(&app.id));
         assert_eq!(restored.checked, 1);
+
+        restored.set_job_state(app.id.clone(), oxilift_core::updates::JobState::Verifying);
+        assert!(restored.unverified.is_empty());
+        assert_eq!(
+            restored.pending[&app.id].available.as_ref(),
+            Some(&example_github_unverified(None))
+        );
     }
 
     #[test]
@@ -363,6 +376,14 @@ mod tests {
 
                 center.cancel_compare("example");
                 assert!(!center.state().unverified["example"].is_queued());
+
+                center.resume_retries(HashSet::from(["example".into()]));
+                assert_eq!(
+                    center.state().unverified["example"].queued_retry(),
+                    Some(true)
+                );
+                center.cancel_compare("example");
+                assert_eq!(center.state().unverified["example"].queued_retry(), None);
             })
             .unwrap();
     }

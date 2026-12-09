@@ -50,7 +50,7 @@ impl Library {
         info: &AppImageInfo,
         keep_versions: u32,
     ) -> Result<()> {
-        self.recover_update()?;
+        self.recover_update_for(id)?;
         let (current, ambiguous) = self.import_match(info);
         if ambiguous || current.is_none_or(|app| app.id != id) {
             return Err(LibraryError::Changed(id.to_owned()));
@@ -134,6 +134,9 @@ impl Library {
             }
         };
         placement.finish();
+        if pending.is_none() {
+            PendingUpdate::clear_for(&self.paths, id);
+        }
         self.finish_install(old.as_ref(), cleanup, pending);
         Ok(&self.apps[idx])
     }
@@ -146,7 +149,7 @@ impl Library {
     ) -> std::result::Result<usize, FailedSave> {
         let metadata = MetadataBackup::take(
             self.paths.app_meta_dir(&record.id),
-            pending.map(|_| PendingUpdate::metadata_backup(&self.paths)),
+            pending.map(|_| PendingUpdate::metadata_backup(&self.paths, &record.id)),
         )
         .map_err(LibraryError::io("saving app metadata"))
         .map_err(|error| FailedSave {
@@ -176,6 +179,9 @@ impl Library {
                 .map_err(LibraryError::io(format!("integrating {}", record.name)))
             })
             .and_then(|()| {
+                if pending.is_none() {
+                    PendingUpdate::mark_superseded(&self.paths, record)?;
+                }
                 #[cfg(test)]
                 super::tests::interrupt_update("before-save");
                 let idx = self.save_record(record.clone())?;

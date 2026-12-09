@@ -364,23 +364,30 @@ impl UpdatesPage {
     }
 
     fn render_sources(&self) {
-        let mut buttons = self.source_buttons.borrow_mut();
-        let focused = buttons
+        let focused = self
+            .source_buttons
+            .borrow()
             .iter()
             .find(|(_, button)| button.is_focus())
             .map(|(key, _)| key.clone());
-        buttons.clear();
+        let mut buttons = SourceButtons::new();
         self.render_failed(&mut buttons);
         self.render_manual(&mut buttons);
-        if let Some(key) = focused {
+        let had_focus = focused.is_some();
+        let target = focused.and_then(|key| {
             // A refreshed suggestion can replace the old action for this app.
-            let restored = buttons
+            buttons
                 .get(&key)
                 .or_else(|| buttons.get(&(key.0, SourceAction::Edit)))
-                .is_some_and(|button| button.grab_focus());
-            if !restored {
+                .cloned()
+        });
+        *self.source_buttons.borrow_mut() = buttons;
+        if let Some(button) = target {
+            if !button.grab_focus() {
                 self.check.button.grab_focus();
             }
+        } else if had_focus {
+            self.check.button.grab_focus();
         }
     }
 

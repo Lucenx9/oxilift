@@ -64,7 +64,7 @@ pub enum UpdatePolicy {
     Automatic,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Updates {
     pub check: CheckInterval,
@@ -78,6 +78,24 @@ pub struct Updates {
     pub require_checksum: bool,
     /// Optional GitHub token to raise API rate limits.
     pub github_token: Option<String>,
+}
+
+impl std::fmt::Debug for Updates {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Updates")
+            .field("check", &self.check)
+            .field("policy", &self.policy)
+            .field("auto_update_oxilift", &self.auto_update_oxilift)
+            .field("delta", &self.delta)
+            .field("skip_metered", &self.skip_metered)
+            .field("concurrency", &self.concurrency)
+            .field("require_checksum", &self.require_checksum)
+            .field(
+                "github_token",
+                &self.github_token.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,6 +330,15 @@ mod tests {
         assert!(cfg.updates.auto_update_oxilift);
         assert!(cfg.updates.delta);
         assert_eq!(cfg.storage.keep_versions, 2);
+    }
+
+    #[test]
+    fn debug_redacts_github_token() {
+        let mut cfg = Config::default();
+        cfg.updates.github_token = Some("ghp_super_secret_token_12345".into());
+        let formatted = format!("{cfg:?}");
+        assert!(!formatted.contains("ghp_super_secret_token_12345"));
+        assert!(formatted.contains("<redacted>"));
     }
 
     #[test]

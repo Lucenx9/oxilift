@@ -3,7 +3,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use reqwest::Url;
+use reqwest::{header, Url};
 use sha1::{Digest, Sha1};
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncWriteExt;
@@ -76,18 +76,23 @@ impl<'a> Transfer<'a> {
 pub(super) async fn compare(
     client: &Client,
     available: &Available,
+    request: reqwest::RequestBuilder,
     mut on_progress: impl FnMut(DownloadProgress),
 ) -> Result<String, UpdateError> {
     if let Some(size) = available.size {
         check_image_size(size)?;
     }
-    let mut response = read_with_timeout(
-        client.download_read_timeout,
-        client.get(&available.url)?.send(),
-    )
-    .await?
-    .error_for_status()?;
-    if response.status() != reqwest::StatusCode::OK {
+    let mut response = read_with_timeout(client.download_read_timeout, request.send())
+        .await?
+        .error_for_status()?;
+    let content_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next());
+    let json_response =
+        content_type.is_some_and(|kind| kind == "application/json" || kind.ends_with("+json"));
+    if response.status() != reqwest::StatusCode::OK || json_response {
         return Err(UpdateError::InvalidRange(
             "server did not return the complete file",
         ));
@@ -341,12 +346,9 @@ impl Verified {
     }
 
     pub fn revalidate(&self) -> Result<(), UpdateError> {
-        let meta = std::fs::symlink_metadata(&self.path)?;
-        if !meta.is_file() {
-            return Err(io::Error::other("verified AppImage is no longer a regular file").into());
-        }
-        check_image_size(meta.len())?;
-        self.verify_digest(&appimage::sha256_file(&self.path)?)
+        let file = fsutil::open_regular(&self.path)?;
+        check_image_size(file.metadata()?.len())?;
+        self.verify_digest(&appimage::sha256_at(&file)?)
     }
 
     pub fn stage(&mut self, staging: &Path) -> Result<(), UpdateError> {
@@ -498,6 +500,17 @@ impl Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revalidate_rejects_symlink_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.AppImage");
+        let staged = dir.path().join("staged.AppImage");
+        std::fs::write(&real, b"payload").unwrap();
+        std::os::unix::fs::symlink(&real, &staged).unwrap();
+        let verified = Verified::from_stage(staged, appimage::sha256_file(&real).unwrap(), None);
+        assert!(matches!(verified.revalidate(), Err(UpdateError::Io(_))));
+    }
 
     #[test]
     fn streaming_budget_applies_without_a_declared_length() {

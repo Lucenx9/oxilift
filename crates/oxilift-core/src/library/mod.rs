@@ -132,7 +132,7 @@ impl Library {
             apps,
             _writer_lock: None,
         };
-        if let Err(error) = library.recover_update() {
+        if let Err(error) = library.recover_updates() {
             tracing::warn!(%error, "could not finish pending update recovery");
         }
         library.recover_removals()?;
@@ -385,6 +385,7 @@ impl Library {
             self.apps.insert(idx, removed);
             return Err(error);
         }
+        pending_update::PendingUpdate::clear_for(&self.paths, &plan.id);
         integration::refresh_caches(&self.paths);
         Ok(freed)
     }

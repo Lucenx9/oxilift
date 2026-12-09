@@ -49,9 +49,11 @@ impl DesktopFile {
     }
 
     pub fn groups(&self) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
         self.lines
             .iter()
             .filter_map(|l| group_name(l))
+            .filter(|&name| seen.insert(name))
             .map(str::to_owned)
             .collect()
     }
@@ -334,6 +336,14 @@ mod tests {
         d.remove(MAIN_GROUP, "Name");
         assert_eq!(d.main("Name"), None);
         assert!(!d.to_string().contains("Ossidiana"));
+    }
+
+    #[test]
+    fn groups_deduplicates_repeated_headers() {
+        let d = DesktopFile::parse(
+            "[Desktop Entry]\nName=App\n[Desktop Action open]\nExec=AppRun --a\n[Desktop Action open]\nExec=AppRun --b\n",
+        );
+        assert_eq!(d.groups(), vec!["Desktop Entry", "Desktop Action open"]);
     }
 
     #[test]

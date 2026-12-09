@@ -1,6 +1,7 @@
 use super::{
-    asset_arch, classify, published_sha256, source, Asset, AssetPattern, CheckOutcome, Client,
-    InstalledIdentity, Release, Source, Support, Tag, UpdateError, ARCH_ALIASES,
+    asset_arch, classify, file_metadata, published_sha256, source, Asset, AssetPattern,
+    CheckOutcome, Client, InstalledIdentity, Release, Source, Support, Tag, UpdateError,
+    ARCH_ALIASES,
 };
 use crate::appimage::{self, Arch};
 use crate::library::{AppRecord, Library, LibraryError};
@@ -9,8 +10,6 @@ use reqwest::{header, StatusCode};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::fs::Metadata;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -92,16 +91,6 @@ impl GithubSuggestion {
         })?;
         Ok(())
     }
-}
-
-fn file_metadata(meta: &Metadata) -> (u64, u64, u64, i64, i64) {
-    (
-        meta.dev(),
-        meta.ino(),
-        meta.len(),
-        meta.ctime(),
-        meta.ctime_nsec(),
-    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

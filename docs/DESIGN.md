@@ -104,7 +104,7 @@ Concept: a package (AppImage) whose lid is lifted (integration), in three copper
 
 | Component | Qt 6 / QML | GTK4 / libadwaita |
 |---|---|---|
-| Sidebar + content | `SplitView`, `ListView` sections | `AdwNavigationSplitView` |
+| Sidebar + content | `SplitView`, `ListView` sections | `GtkBox` + `AdwBreakpoint` (see D12) |
 | Library list | `ListView` + `DelegateChooser` | `GtkColumnView` |
 | Grid view | `GridView` | `GtkGridView` |
 | Preference row | `RowLayout` in `Pane` | `AdwSwitchRow`, `AdwComboRow`, `AdwActionRow` |

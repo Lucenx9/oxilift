@@ -188,18 +188,40 @@ async fn github_asset_id_distinguishes_a_replaced_asset_of_the_same_size() {
     app.version = Some("e99485e".into());
     let server = Server::start().await;
     let latest = format!("{RELEASES}/latest");
+    let bytes = std::fs::read(&app.path).unwrap();
+    let mut replacement = bytes.clone();
+    *replacement.last_mut().unwrap() ^= 1;
     let asset = |id: u64| {
         json!({
             "id": id,
             "name": "Demo-1.1.0-x64.AppImage",
             "browser_download_url": format!("{}/assets/Demo-1.1.0-x64.AppImage", server.base),
-            "size": 123,
+            "size": bytes.len(),
         })
     };
     server.json(&latest, release("v1.1.0", &[asset(101)]));
     let first = needs_verification(server.client().check(&app).await.unwrap());
     server.json(&latest, release("v1.1.0", &[asset(102)]));
+    server.body(&format!("{RELEASES}/assets/101"), bytes.clone());
+    server.body(&format!("{RELEASES}/assets/102"), replacement.clone());
+    server.body("/assets/Demo-1.1.0-x64.AppImage", replacement);
     let second = needs_verification(server.client().check(&app).await.unwrap());
     assert!(first.asset_id.is_some() && first.needs_verification());
     assert_ne!(first, second);
+    assert_eq!(
+        server
+            .client()
+            .compare_file(&app, &first, |_| {})
+            .await
+            .unwrap(),
+        Comparison::SameFile
+    );
+    assert_eq!(
+        server
+            .client()
+            .compare_file(&app, &second, |_| {})
+            .await
+            .unwrap(),
+        Comparison::DifferentFile
+    );
 }
