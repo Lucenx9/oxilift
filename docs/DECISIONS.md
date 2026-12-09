@@ -415,7 +415,8 @@ it, so a folder that cannot take it stops the run before the switch. Menus that 
 `applications/` skip a link created before its target exists and see no
 event when only a link's target changes. Its `Exec` stays on the stable
 launcher. For the default prefix, desktop integration goes to
-`$XDG_DATA_HOME`, matching where the app integrates AppImages. After
+`$XDG_DATA_HOME`, matching where the app integrates AppImages. Source installs
+into the default prefix use the same directory for desktop integration. After
 integration changes, the installer and the app touch the user's `hicolor`
 folder so GTK rescans icons. Oxilift sets its program name to the app ID, so
 the X11 window class matches `StartupWMClass`.

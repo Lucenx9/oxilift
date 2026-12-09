@@ -142,6 +142,9 @@ sudo apt install libgtk-4-dev libadwaita-1-dev gettext python3 curl xz-utils   #
 build-aux/install.sh            # or: build-aux/install.sh /usr/local
 ```
 
+For the default user prefix, an absolute `XDG_DATA_HOME` sets the location
+for the desktop entry, icons and metainfo.
+
 The installer includes the checksum-pinned DwarFS readers in
 `libexec/oxilift` for native and AppImage builds. Source builds can point
 `OXILIFT_DWARFS_TOOLS` at an absolute directory containing DwarFS 0.15.10
