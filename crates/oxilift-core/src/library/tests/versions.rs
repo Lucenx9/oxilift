@@ -50,6 +50,39 @@ fn update_keeps_previous_version_and_rollback_swaps() {
 }
 
 #[test]
+fn rollback_uses_an_existing_copy_when_a_newer_copy_is_missing() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let id = old.app_id.as_str();
+    let original = lib
+        .install(&old, &InstallOptions::default())
+        .unwrap()
+        .path
+        .clone();
+    let update = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    lib.install_update(id, &update, 3).unwrap();
+    std::fs::copy(&original, &old.path).unwrap();
+    lib.install_update(id, &old, 3).unwrap();
+    let latest = fixture(&env, "Obsidian-3.0.AppImage", "3.0");
+    lib.install_update(id, &latest, 3).unwrap();
+
+    let duplicate = &lib.get(id).unwrap().versions[0];
+    assert_eq!(duplicate.sha256, old.sha256);
+    assert_ne!(duplicate.path, original);
+    std::fs::remove_file(&duplicate.path).unwrap();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+
+    lib.rollback(id, &old.sha256, 3).unwrap();
+
+    assert_eq!(lib.get(id).unwrap().sha256, old.sha256);
+    assert_eq!(
+        appimage::sha256_file(&env.paths.launcher(id)).unwrap(),
+        old.sha256
+    );
+}
+
+#[test]
 fn rollback_uses_the_original_filename_for_a_blank_desktop_name() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
