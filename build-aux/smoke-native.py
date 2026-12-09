@@ -619,6 +619,30 @@ def check_file_argument(root, prefix, handler):
         raise RuntimeError("The desktop entry did not forward one exact file path")
 
 
+def check_user_install(root):
+    home = root / "home"
+    home.mkdir()
+    prefix = home / ".local"
+    data = root / "user-data"
+    env = {
+        **os.environ,
+        "CARGO_HOME": os.environ.get("CARGO_HOME") or str(Path.home() / ".cargo"),
+        "RUSTUP_HOME": os.environ.get("RUSTUP_HOME") or str(Path.home() / ".rustup"),
+        "HOME": str(home),
+        "XDG_DATA_HOME": str(data),
+    }
+    subprocess.run(["build-aux/install.sh", prefix, "--system-dwarfs"], env=env, check=True)
+    desktop = data / "applications" / DESKTOP_ID
+    subprocess.run(["desktop-file-validate", desktop], check=True)
+    for path in [
+        data / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_ID}.svg",
+        data / "metainfo" / f"{APP_ID}.metainfo.xml",
+        prefix / "share" / "locale" / "it" / "LC_MESSAGES" / "oxilift.mo",
+    ]:
+        if not path.is_file():
+            raise RuntimeError(f"The user install is missing {path}")
+
+
 def exercise_install(root):
     prefix = root / "native 100%"
     subprocess.run(["build-aux/install.sh", prefix], check=True)
@@ -641,5 +665,7 @@ def exercise_install(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="oxilift-native-") as temporary:
-        exercise_install(Path(temporary))
+        root = Path(temporary)
+        check_user_install(root)
+        exercise_install(root)
     print("Native launch, search and update source focus, Settings navigation, AppImage handler and file forwarding passed.")
