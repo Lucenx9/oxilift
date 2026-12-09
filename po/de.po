@@ -1985,6 +1985,18 @@ msgstr "Erneute Suche …"
 msgid "Check again"
 msgstr "Erneut suchen"
 
+#: crates/oxilift-gtk/src/updates_page/rows.rs:337
+msgid "Open release"
+msgstr "Release öffnen"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:327
+msgid "Update blocked"
+msgstr "Update blockiert"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:399
+msgid "SHA-256 unavailable. The installed version stays in use."
+msgstr "SHA-256 nicht verfügbar. Die installierte Version bleibt in Gebrauch."
+
 #: crates/oxilift-gtk/src/updates_page/rows.rs:347
 msgid "Downloaded"
 msgstr "Heruntergeladen"

@@ -1967,6 +1967,18 @@ msgstr "Verificando novamente…"
 msgid "Check again"
 msgstr "Verificar novamente"
 
+#: crates/oxilift-gtk/src/updates_page/rows.rs:337
+msgid "Open release"
+msgstr "Abrir versão publicada"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:327
+msgid "Update blocked"
+msgstr "Atualização bloqueada"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:399
+msgid "SHA-256 unavailable. The installed version stays in use."
+msgstr "SHA-256 indisponível. A versão instalada continua em uso."
+
 #: crates/oxilift-gtk/src/updates_page/rows.rs:347
 msgid "Downloaded"
 msgstr "Baixado"

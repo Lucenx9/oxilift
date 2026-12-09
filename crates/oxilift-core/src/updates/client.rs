@@ -38,6 +38,11 @@ pub struct Available {
 }
 
 impl Available {
+    /// Gets the GitHub release page for this asset, including cached updates.
+    pub fn github_release_page(&self) -> Option<Url> {
+        github_release_page(&self.url)
+    }
+
     /// Whether this was found for the app as it is installed now (same
     /// file, same update source, compatible asset).
     pub fn still_applies(&self, app: &AppRecord) -> bool {
@@ -503,6 +508,25 @@ fn published_sha256(asset: &Asset) -> Option<String> {
         .and_then(|hash| valid_hash(hash, 64))
 }
 
+fn github_release_page(asset_url: &str) -> Option<Url> {
+    let mut url = Url::parse(asset_url).ok()?;
+    if !source::secure_url(&url) || (url.host_str(), url.port()) != (Some("github.com"), None) {
+        return None;
+    }
+    let path: Vec<_> = url.path().strip_prefix('/')?.splitn(5, '/').collect();
+    let [owner, repo, "releases", "download", download] = path[..] else {
+        return None;
+    };
+    let (tag, filename) = download.rsplit_once('/')?;
+    if !source::valid_repo(owner, repo) || matches!((tag, filename), ("", _) | (_, "")) {
+        return None;
+    }
+    url.set_path(&format!("/{owner}/{repo}/releases/tag/{tag}"));
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url)
+}
+
 fn appimage_asset(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("appimage"))
@@ -658,6 +682,26 @@ fn sha1_file(path: &Path) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_page_links_to_the_assets_exact_tag() {
+        let url = github_release_page(
+            "https://github.com/publisher/project/releases/download/beta%2Fv2/My%20App.AppImage?download=1#asset",
+        )
+        .unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://github.com/publisher/project/releases/tag/beta%2Fv2"
+        );
+        for url in [
+            "https://example.com/publisher/project/releases/download/v2/My.AppImage",
+            "https://user@github.com/publisher/project/releases/download/v2/My.AppImage",
+            "https://github.com/publisher/project/releases/latest/download/My.AppImage",
+            "https://github.com/publisher/project/releases/download/v2/",
+        ] {
+            assert!(github_release_page(url).is_none());
+        }
+    }
 
     #[test]
     fn malformed_optional_github_token_does_not_prevent_client_creation() {

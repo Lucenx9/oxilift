@@ -1918,6 +1918,18 @@ msgstr "正在重新檢查…"
 msgid "Check again"
 msgstr "重新檢查"
 
+#: crates/oxilift-gtk/src/updates_page/rows.rs:337
+msgid "Open release"
+msgstr "開啟發行頁面"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:327
+msgid "Update blocked"
+msgstr "更新已封鎖"
+
+#: crates/oxilift-gtk/src/updates_page/rows.rs:399
+msgid "SHA-256 unavailable. The installed version stays in use."
+msgstr "無法取得 SHA-256。已安裝的版本仍可繼續使用。"
+
 #: crates/oxilift-gtk/src/updates_page/rows.rs:347
 msgid "Downloaded"
 msgstr "已下載"
