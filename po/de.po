@@ -1605,22 +1605,62 @@ msgstr "Trace"
 msgid "Log level"
 msgstr "Protokollstufe"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:567
+#: crates/oxilift-gtk/src/settings_page/sections.rs:569
+msgid "About Oxilift"
+msgstr "Über Oxilift"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:573
+msgid "Copy version"
+msgstr "Version kopieren"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:577
+msgid "Version copied"
+msgstr "Version kopiert"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:579
+msgid "Version {}"
+msgstr "Version {}"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:588
+msgid "Project website"
+msgstr "Projektwebsite"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:589
+msgid "Open website"
+msgstr "Website öffnen"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:592
+msgid "GitHub repository"
+msgstr "GitHub-Repository"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:593
+msgid "Star on GitHub"
+msgstr "Stern auf GitHub geben"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:596
 msgid "Legal"
 msgstr "Rechtliches"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:568
-#: crates/oxilift-gtk/src/settings_page/sections.rs:577
+#: crates/oxilift-gtk/src/settings_page/sections.rs:597
+#: crates/oxilift-gtk/src/settings_page/sections.rs:621
 msgid "Oxilift license"
 msgstr "Oxilift-Lizenz"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:569
+#: crates/oxilift-gtk/src/settings_page/sections.rs:598
 msgid "GNU GPL version 3 or later"
 msgstr "GNU GPL Version 3 oder neuer"
 
-#: crates/oxilift-gtk/src/settings_page/sections.rs:570
+#: crates/oxilift-gtk/src/settings_page/sections.rs:599
 msgid "View license"
 msgstr "Lizenz anzeigen"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:603
+msgid "Privacy notice"
+msgstr "Datenschutzhinweise"
+
+#: crates/oxilift-gtk/src/settings_page/sections.rs:606
+msgid "Read notice"
+msgstr "Hinweise lesen"
 
 #: crates/oxilift-gtk/src/settings_page/system.rs:36
 msgid ""

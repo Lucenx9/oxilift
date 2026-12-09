@@ -11,7 +11,7 @@ use oxilift_core::config::{
 };
 
 use super::controls::{choice, segmented, stepper, swatches, switch, theme_cards, Row};
-use super::{Emit, Section, SettingsAction};
+use super::{Emit, Group, Section, SettingsAction};
 use crate::backend::Backend;
 use crate::i18n::{fill, gettext};
 use crate::widgets::{hbox, icon_button, label};
@@ -565,14 +565,56 @@ pub(super) fn advanced(ctx: &C) -> Section {
     s
 }
 
-pub(super) fn legal() -> Section {
-    let mut section = Section::new("legal", &gettext("Legal"), "text-x-generic-symbolic");
+pub(super) fn about(emit: &Emit) -> Section {
+    let title = gettext("About Oxilift");
+    let mut section = Section::new("about", &title, "help-about-symbolic");
+
+    let version = env!("CARGO_PKG_VERSION");
+    let copy = button(&gettext("Copy version"));
+    let emit = emit.clone();
+    copy.connect_clicked(move |button| {
+        button.clipboard().set_text(version);
+        emit(SettingsAction::Toast(gettext("Version copied")));
+    });
+    let version_line = fill("Version {}", &[version]);
+    let details = format!("{version_line}\n{}", super::system::toolkit_line());
+    let row = Row::described("Oxilift", &details).build(&copy).0;
+    let icon = gtk::Image::from_icon_name(crate::APP_ID);
+    icon.set_pixel_size(40);
+    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    row.prepend(&icon);
+    section.push("Oxilift", row);
+
+    let title = gettext("Project website");
+    let website = link_button("https://oxilift.github.io/", &gettext("Open website"));
+    section.push(&title, Row::plain(&title).build(&website).0);
+
+    let title = gettext("GitHub repository");
+    let star = link_button(env!("CARGO_PKG_REPOSITORY"), &gettext("Star on GitHub"));
+    section.push(&title, Row::plain(&title).build(&star).0);
+
+    let mut legal = Group::new(Some(&gettext("Legal")));
     let title = gettext("Oxilift license");
     let license = gettext("GNU GPL version 3 or later");
     let open = button(&gettext("View license"));
     open.connect_clicked(show_license);
-    section.push(&title, Row::described(&title, &license).build(&open).0);
+    legal.push(&title, Row::described(&title, &license).build(&open).0);
+
+    let title = gettext("Privacy notice");
+    let privacy = link_button(
+        "https://oxilift.github.io/privacy/",
+        &gettext("Read notice"),
+    );
+    legal.push(&title, Row::plain(&title).build(&privacy).0);
+    section.add_group(legal);
     section
+}
+
+fn link_button(uri: &str, text: &str) -> gtk::LinkButton {
+    let button = gtk::LinkButton::with_label(uri, text);
+    button.set_has_frame(true);
+    button.add_css_class("ox-select");
+    button
 }
 
 fn show_license(button: &gtk::Button) {

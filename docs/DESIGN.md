@@ -67,7 +67,9 @@ Steps: Choose file → Inspect → Review & integrate → Install.
 - Footer: disk usage and free space, **Cancel**, primary action label reflects the case (*Install* / *Install update*). Footer action labels can wrap at large text sizes, and the file card uses an icon with a tooltip for **Change file…** in the tight layout.
 
 ### 5. Settings
-Settings opens in the main window. The sidebar lists Storage, Updates, Desktop integration, Appearance, Notifications, Advanced & diagnostics, and Legal with symbolic icons. The selected category fills a single column. Each preference row has its label and optional description on the left and its control on the right.
+Settings opens in the main window. The sidebar lists Storage, Updates, Desktop integration, Appearance, Notifications, Advanced & diagnostics, and About Oxilift with symbolic icons. The selected category fills a single column. Each preference row has its label and optional description on the left and its control on the right.
+
+About Oxilift shows the app version and toolkit details. **Copy version**, **Open website**, and **Star on GitHub** use the same framed controls as the **Legal** group. The website, repository, and privacy notice open in the browser. **View license** opens the bundled license. Search finds both legal rows by their labels or by **Legal**.
 
 Appearance includes a Language dropdown. Auto follows the system language. Selecting a language updates the open window and keeps keyboard focus on the dropdown. Labels supplied by GTK, libadwaita and system dialogs follow the desktop language. Launched AppImages inherit the desktop locale.
 

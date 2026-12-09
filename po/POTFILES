@@ -31,8 +31,8 @@ crates/oxilift-gtk/src/sidebar.rs
 crates/oxilift-gtk/src/sidebar/footer.rs
 crates/oxilift-gtk/src/sidebar/locations.rs
 crates/oxilift-gtk/src/sidebar/release_notes.rs
-crates/oxilift-gtk/src/update_center.rs
 crates/oxilift-gtk/src/update_center/check_message.rs
+crates/oxilift-gtk/src/update_center/state.rs
 crates/oxilift-gtk/src/updates_page/history.rs
 crates/oxilift-gtk/src/updates_page/mod.rs
 crates/oxilift-gtk/src/updates_page/rows.rs
