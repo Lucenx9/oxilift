@@ -160,7 +160,9 @@ loopback. Update downloads share a 16 GiB output limit and a 60-second
 read inactivity timeout. GitHub JSON is capped at 8 MiB. Full retries
 verify any whole-file digest already read from the zsync header. Release
 discovery prefers the installed architecture and compares available content
-digests before version labels.
+digests before version labels. A relative zsync `URL:` resolves against the
+configured control file URL, as in zsync2, because GitHub redirects release
+assets to storage paths that cannot serve sibling files.
 
 ## D23 — Bind updates to the installed image and commit before pruning
 

@@ -430,10 +430,15 @@ async fn direct_zsync_resolves_relative_urls_and_compares_local_sha1() {
         format!("zsync: 0.6.2\nFilename: Demo.AppImage\nLength: {}\nURL: Demo.AppImage\nSHA-1: {hash}\n\n", app.size)
     };
     let hash = hex::encode(sha1::Sha1::digest(std::fs::read(&app.path).unwrap()));
-    server.body("/downloads/update.zsync", control(hash));
+    // GitHub redirects release assets to opaque CDN paths, like zsync2's referer.
+    server.reply(
+        "/downloads/update.zsync",
+        Reply::redirect(format!("{}/cdn/blob-1", server.base)),
+    );
+    server.body("/cdn/blob-1", control(hash));
     let client = server.client();
     assert_eq!(client.check(&app).await.unwrap(), CheckOutcome::UpToDate);
-    server.body("/downloads/update.zsync", control("ab".repeat(20)));
+    server.body("/cdn/blob-1", control("ab".repeat(20)));
     let update = available(client.check(&app).await.unwrap());
     assert_eq!(
         update.url,
