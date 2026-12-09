@@ -4,7 +4,7 @@ Oxilift is a native Linux AppImage manager built with Rust, GTK 4 and libadwaita
 
 ## Keep changes in scope
 
-- Check review findings against the source. Fix regressions introduced by the patch and issues that block the requested behavior. Compare with the base branch when the cause is unclear. Report unrelated findings as follow-ups.
+- Check review findings against the source. Compare with the base branch when the cause is unclear. When the task includes making changes, fix regressions introduced by the patch and issues that block the requested behavior. Report unrelated findings as follow-ups.
 - If a proposed fix would expand the agreed scope, explain the tradeoff and ask the user before expanding it.
 
 ## Work in the right place
