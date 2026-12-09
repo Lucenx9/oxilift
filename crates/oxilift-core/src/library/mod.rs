@@ -380,7 +380,6 @@ impl Library {
 
     fn finish_removal(&mut self, idx: usize, plan: &RemovalPlan) -> Result<u64> {
         let freed = plan.remove_selected_artifacts()?;
-        pending_update::PendingUpdate::mark_removing(&self.paths, &plan.id)?;
         let removed = self.apps.remove(idx);
         if let Err(error) = self.save() {
             self.apps.insert(idx, removed);

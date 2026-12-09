@@ -317,6 +317,38 @@ fn unresolved_pending_update_does_not_block_other_apps_and_clears_on_removal() {
 }
 
 #[test]
+fn reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
+    let env = env();
+    let paths = &env.paths;
+    make_update(&env);
+    let pending = paths.state_dir().join("pending-updates").join(ID);
+    let write_broken_receipt = || {
+        std::fs::create_dir_all(&pending).unwrap();
+        std::fs::write(pending.join("record.json"), b"{not valid json").unwrap();
+    };
+    write_broken_receipt();
+
+    let mut library = open_test_library(paths).unwrap();
+    let replacement = fixture(&env, "Obsidian-3.0.AppImage", "3.0");
+    library
+        .install(&replacement, &InstallOptions::default())
+        .unwrap();
+    assert!(!pending.exists());
+
+    write_broken_receipt();
+    let plan = library.removal_plan(ID, false).unwrap();
+    library.remove(&plan).unwrap();
+    assert!(library.get(ID).is_none());
+    assert!(!pending.exists());
+
+    // Simulate the receipt still being present after the removal was saved.
+    write_broken_receipt();
+    drop(library);
+    assert!(open_test_library(paths).unwrap().get(ID).is_none());
+    assert!(!pending.exists());
+}
+
+#[test]
 fn crash_after_reinstall_clears_superseded_pending_update() {
     let env = env();
     let paths = &env.paths;

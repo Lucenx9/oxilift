@@ -93,11 +93,11 @@ async fn fetch_control(url: &str, transfer: &mut Transfer<'_>) -> Result<Control
     let mut bytes = Vec::new();
     let mut header_seen = false;
     while let Some(chunk) = transfer.read(response.chunk()).await? {
-        let header_bytes = &chunk[..chunk
-            .len()
-            .min(zsync::MAX_HEADER.saturating_sub(bytes.len()))];
+        let scanned = bytes.len().min(zsync::MAX_HEADER);
+        let header_bytes = &chunk[..chunk.len().min(zsync::MAX_HEADER - scanned)];
         bytes.extend_from_slice(header_bytes);
-        if !header_seen && zsync::header_end(&bytes[..bytes.len().min(zsync::MAX_HEADER)]).is_some()
+        if !header_seen
+            && zsync::header_end(&bytes[..bytes.len().min(zsync::MAX_HEADER)], scanned).is_some()
         {
             let header = zsync::Header::parse(&bytes)?;
             transfer.control_checksum = header.sha1().map(Checksum::Sha1);

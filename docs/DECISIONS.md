@@ -131,10 +131,13 @@ and rollback. The updater records the result in atomic, bounded JSON history.
 
 For the legacy MD4 control format, the updater uses a rolling checksum to find
 reusable blocks in the installed file. It coalesces adjacent missing blocks and
-sends one HTTP Range request per span. It verifies the reconstructed SHA-1 and
-any published asset checksum before installation. Errors discard the partial
-image and restart with a full download. History counts payload bytes received
-during both attempts and marks successful delta transfers.
+sends one HTTP Range request per span. It falls back to a full download when
+there are more than 256 spans, or when multiple spans reuse less than 5% of the
+image, to avoid excessive requests for little bandwidth savings. It verifies
+the reconstructed SHA-1 and any published asset checksum before installation.
+Errors discard the partial image and restart with a full download. History
+counts payload bytes received during both attempts and marks successful delta
+transfers.
 
 ## D17 — List and grid activation launch the selected app
 

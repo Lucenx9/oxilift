@@ -89,6 +89,7 @@ impl State {
         });
         self.suggestions
             .retain(|id, _| apps.contains_key(id.as_str()));
+        self.searched.retain(|id, _| apps.contains_key(id.as_str()));
         if changed || self.failures.len() != failures_before {
             self.checked = 0;
         }

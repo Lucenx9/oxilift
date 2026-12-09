@@ -246,13 +246,14 @@ impl UpdateCenter {
             let Some(center) = weak.upgrade() else { return };
             center.suggesting.set(false);
             match found {
-                Ok((suggestions, answered)) => {
+                Ok((mut suggestions, mut answered)) => {
+                    let mut state = center.state.borrow_mut();
+                    suggestions.retain(|id, _| state.installed.contains_key(id));
+                    answered.retain(|id, _| state.installed.contains_key(id));
                     let changed = !suggestions.is_empty();
-                    {
-                        let mut state = center.state.borrow_mut();
-                        state.searched.extend(answered);
-                        state.suggestions.extend(suggestions);
-                    }
+                    state.searched.extend(answered);
+                    state.suggestions.extend(suggestions);
+                    drop(state);
                     if changed {
                         center.notify(Change::List);
                     }
