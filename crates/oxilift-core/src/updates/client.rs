@@ -335,7 +335,7 @@ impl Client {
             checksum = self
                 .read_zsync_header(url)
                 .await
-                .and_then(|(bytes, _)| Ok(zsync::Header::parse(&bytes)?.sha1()))
+                .and_then(|bytes| Ok(zsync::Header::parse(&bytes)?.sha1()))
                 .unwrap_or_else(|error| {
                     tracing::debug!(%error, "could not read zsync checksum");
                     None
@@ -410,8 +410,11 @@ impl Client {
         app: &AppRecord,
         url: String,
     ) -> Result<Option<Available>, UpdateError> {
-        let (bytes, base) = self.read_zsync_header(&url).await?;
+        let bytes = self.read_zsync_header(&url).await?;
         let header = zsync::Header::parse(&bytes)?;
+        // Like zsync2, resolve against the configured URL. Hosts such as
+        // GitHub redirect to opaque paths that cannot serve sibling files.
+        let base = secure_request_url(&url)?;
         let update = Available {
             app_id: app.id.clone(),
             current_version: app.version.clone(),
@@ -446,7 +449,7 @@ impl Client {
             .error_for_status()?)
     }
 
-    async fn read_zsync_header(&self, url: &str) -> Result<(Vec<u8>, Url), UpdateError> {
+    async fn read_zsync_header(&self, url: &str) -> Result<Vec<u8>, UpdateError> {
         let mut response = self.metadata_request(url).await?;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await? {
@@ -455,7 +458,7 @@ impl Client {
             bytes.extend_from_slice(&chunk[..take]);
             let tail = &bytes[start..];
             if tail.windows(2).any(|w| w == b"\n\n") || tail.windows(4).any(|w| w == b"\r\n\r\n") {
-                return Ok((bytes, response.url().clone()));
+                return Ok(bytes);
             }
             if bytes.len() == zsync::MAX_HEADER {
                 break;
