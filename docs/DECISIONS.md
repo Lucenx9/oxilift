@@ -265,9 +265,10 @@ where they are, so nothing is moved behind the user's back.
 ## D32 — Notify only when the window isn't watched
 Desktop notifications go out only when the window doesn't have focus; with
 focus, the same message is a toast (or just the badge, for found updates).
-*Updates available* fires for versions not seen before, so a periodic check
-doesn't repeat itself. Failed updates are always announced (the design's
-"Errors and failed checksums · Always on").
+*Updates available* fires for a new version or a changed published checksum
+of the same type. This lets a check report new content under a reused or
+absent version label without repeating an unchanged offer. Failed updates
+are always announced (the design's "Errors and failed checksums · Always on").
 
 ## D33 — *New AppImages* applies to opened and dropped files
 *Ask every time* goes through the review (D26). *Integrate automatically*
