@@ -7,7 +7,7 @@ mod source;
 mod zsync;
 
 pub use client::{
-    Available, CheckOutcome, Checksum, Client, GithubSuggestion, InstalledIdentity,
+    Available, CheckOutcome, Checksum, Client, Comparison, GithubSuggestion, InstalledIdentity,
     SuggestionIdentity,
 };
 pub use download::DownloadProgress;

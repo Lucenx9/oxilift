@@ -5,14 +5,13 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
-use oxilift_core::updates::{FailureReason, JobState};
+use oxilift_core::updates::{Available, FailureReason, GithubSuggestion, JobState};
 
 use super::{Emit, SourceAction, UpdatesAction, UpdatesPage};
 use crate::backend::Entry;
 use crate::i18n::{fill, gettext};
-use crate::update_center::{Pending, Progress, UpdateCenter};
+use crate::update_center::{Pending, Progress, Unverified, UpdateCenter};
 use crate::widgets::{self, ellipsized, hbox, icon_button, label, vbox};
-use oxilift_core::updates::GithubSuggestion;
 
 /// Horizontal offset to align secondary row content with the title beside the 32 px tile.
 const ROW_CONTENT_INDENT: i32 = 44;
@@ -45,11 +44,8 @@ impl Live {
         }
     }
 
-    pub fn set_progress(&self, pending: &Pending) {
-        let Some(p) = pending.progress else {
-            return;
-        };
-        let (amount, eta, fraction) = describe(&p);
+    pub fn set_progress(&self, p: &Progress) {
+        let (amount, eta, fraction) = describe(p);
         let amount = if p.delta_saved > 0 {
             fill(
                 "{} · {} saved by delta",
@@ -153,23 +149,22 @@ fn row_heading(
 }
 
 /// Version, size, and source share a line when there is room.
-fn versions(pending: &Pending, entry: &Entry) -> gtk::Widget {
-    let a = pending.available.as_ref();
-    let from = a
+fn versions(available: Option<&Available>, entry: &Entry) -> gtk::Widget {
+    let from = available
         .and_then(|a| a.current_version.as_deref())
         .or(entry.version.as_deref())
         .unwrap_or("—");
     let mut markup = glib::markup_escape_text(from).to_string();
-    if let Some(to) = a.and_then(|a| a.new_version.as_deref()) {
+    if let Some(to) = available.and_then(|a| a.new_version.as_deref()) {
         markup.push_str(&format!(" → <b>{}</b>", glib::markup_escape_text(to)));
     }
-    if let Some(size) = a.and_then(|a| a.size) {
+    if let Some(size) = available.and_then(|a| a.size) {
         markup.push_str(&format!(
             " · {}",
             widgets::human_size(size).replace(' ', "\u{a0}")
         ));
     }
-    if let Some(a) = a {
+    if let Some(a) = available {
         markup.push_str(&format!(" · {}", glib::markup_escape_text(&a.source_label)));
     }
     let line = widgets::wrapped("", &["ox-label", "ox-muted"]);
@@ -177,10 +172,10 @@ fn versions(pending: &Pending, entry: &Entry) -> gtk::Widget {
     line.upcast()
 }
 
-pub(super) fn available(
+fn live_row(
     entry: &Entry,
-    pending: &Pending,
-    checking: bool,
+    available: Option<&Available>,
+    controls: Vec<gtk::Widget>,
     page: &UpdatesPage,
 ) -> Live {
     let row = row_box();
@@ -190,50 +185,124 @@ pub(super) fn available(
             row.set_focusable(false);
         }
     });
-    let lead = lead(entry, &versions(pending, entry));
-    let id = entry.id().unwrap_or_default();
-    let controls = controls(id, pending, checking, &page.center);
+    let lead = lead(entry, &versions(available, entry));
     let stack = (controls.len() > 1).then_some(&page.adaptive);
     row.append(&row_heading(&lead, controls, stack));
-
     let bar = gtk::ProgressBar::new();
     bar.add_css_class("ox-progress");
     let amount = widgets::wrapped("", &["ox-mono-small", "ox-subtle"]);
     amount.set_hexpand(true);
     let eta = label("", &["ox-mono-small", "ox-subtle"]);
-
-    if matches!(pending.job, Some(JobState::Downloading | JobState::Paused)) {
-        bar.update_property(&[gtk::accessible::Property::Label(&fill(
-            "Download progress for {}",
-            &[&entry.name],
-        ))]);
-        let progress = vbox(6);
-        progress.set_margin_start(ROW_CONTENT_INDENT);
-        progress.append(&bar);
-        let line = hbox(8);
-        line.append(&amount);
-        line.append(&eta);
-        progress.append(&line);
-        row.append(&progress);
-    }
-    match &pending.job {
-        Some(JobState::Failed(failure)) if failure.reason == FailureReason::ChecksumMismatch => {
-            row.append(&checksum_note(&failure.detail, &page.emit));
-        }
-        _ => {
-            if let Some(note) = note(entry, pending) {
-                row.append(&note);
-            }
-        }
-    }
-    let live = Live {
+    Live {
         row,
         bar,
         amount,
         eta,
-    };
-    live.set_progress(pending);
+    }
+}
+
+impl Live {
+    fn attach_progress(&self, accessible_label: &str) {
+        self.bar
+            .update_property(&[gtk::accessible::Property::Label(accessible_label)]);
+        let progress = vbox(6);
+        progress.set_margin_start(ROW_CONTENT_INDENT);
+        progress.append(&self.bar);
+        let line = hbox(8);
+        line.append(&self.amount);
+        line.append(&self.eta);
+        progress.append(&line);
+        self.row.append(&progress);
+    }
+}
+
+pub(super) fn available(
+    entry: &Entry,
+    pending: &Pending,
+    checking: bool,
+    page: &UpdatesPage,
+) -> Live {
+    let id = entry.id().unwrap_or_default();
+    let controls = controls(id, pending, checking, &page.center);
+    let live = live_row(entry, pending.available.as_ref(), controls, page);
+    if matches!(pending.job, Some(JobState::Downloading | JobState::Paused)) {
+        live.attach_progress(&fill("Download progress for {}", &[&entry.name]));
+    }
+    match &pending.job {
+        Some(JobState::Failed(failure)) if failure.reason == FailureReason::ChecksumMismatch => {
+            live.row.append(&checksum_note(&failure.detail, &page.emit));
+        }
+        _ => {
+            if let Some(note) = note(entry, pending) {
+                live.row.append(&note);
+            }
+        }
+    }
+    if let Some(progress) = pending.progress.as_ref() {
+        live.set_progress(progress);
+    }
     live
+}
+
+pub(super) fn unverified(entry: &Entry, item: &Unverified, page: &UpdatesPage) -> Live {
+    let id = entry.id().unwrap_or_default();
+    let controls = unverified_controls(id, item, &page.center);
+    let live = live_row(entry, Some(&item.available), controls, page);
+    if item.is_comparing() {
+        live.attach_progress(&fill("Comparing {}", &[&entry.name]));
+    } else {
+        let text = unverified_note(item);
+        live.row.append(&indented_note(&text));
+    }
+    if let Some(progress) = item.progress.as_ref() {
+        live.set_progress(progress);
+    }
+    live
+}
+
+fn unverified_note(item: &Unverified) -> String {
+    if item.is_queued() {
+        return gettext("Waiting for an unmetered connection.");
+    }
+    match item.error_text() {
+        Some(error) => fill("Couldn’t compare file: {}", &[&error]),
+        None => gettext(
+            "No published checksum. Compare the file to see if this release is already installed.",
+        ),
+    }
+}
+
+fn unverified_controls(id: &str, item: &Unverified, center: &Rc<UpdateCenter>) -> Vec<gtk::Widget> {
+    if item.is_queued() || item.is_comparing() {
+        let (text, class) = if item.is_queued() {
+            (gettext("Queued"), "ox-muted")
+        } else {
+            (gettext("Comparing"), "ox-row-state")
+        };
+        return vec![
+            label(&text, &[class, "ox-label"]).upcast(),
+            job_button(
+                icon_button("window-close-symbolic", &gettext("Cancel")),
+                center,
+                id,
+                UpdateCenter::cancel_compare,
+            ),
+        ];
+    }
+    let compare = job_button(
+        crate::cards::small_button(&gettext("Compare file")),
+        center,
+        id,
+        UpdateCenter::compare,
+    );
+    if item.has_error() {
+        vec![
+            label(&gettext("Failed"), &["ox-error-text", "ox-label"]).upcast(),
+            compare,
+        ]
+    } else {
+        vec![compare]
+    }
 }
 
 fn checksum_note(detail: &str, emit: &Emit) -> gtk::Box {
@@ -401,9 +470,13 @@ fn note(entry: &Entry, pending: &Pending) -> Option<gtk::Widget> {
         JobState::Failed(failure) => fill("Update failed: {}", &[&widgets::update_failure_text(failure.reason)]),
         _ => return None,
     };
-    let l = widgets::wrapped(&text, &["ox-muted", "ox-label", "ox-update-note"]);
+    Some(indented_note(&text))
+}
+
+fn indented_note(text: &str) -> gtk::Widget {
+    let l = widgets::wrapped(text, &["ox-muted", "ox-label", "ox-update-note"]);
     l.set_margin_start(ROW_CONTENT_INDENT);
-    Some(l.upcast())
+    l.upcast()
 }
 
 /// An app whose check failed (network, rate limit, no matching asset…).

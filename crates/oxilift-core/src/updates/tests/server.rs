@@ -48,6 +48,14 @@ impl Reply {
         }
     }
 
+    pub(super) fn partial(body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            body: body.into(),
+            status: Some("206 Partial Content"),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn redirect(target: String) -> Self {
         Self {
             redirect: Some(target),
@@ -137,6 +145,7 @@ impl Server {
             new_version: Some("2.0".into()),
             url: format!("{}{path}", self.base),
             filename: None,
+            asset_id: None,
             size: Some(bytes.len() as u64),
             checksum: Some(Checksum::Sha256(hex::encode(Sha256::digest(bytes)))),
             zsync_url: None,

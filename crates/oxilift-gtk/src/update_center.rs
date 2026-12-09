@@ -15,19 +15,26 @@ use oxilift_core::config::{CheckInterval, Config, UpdatePolicy};
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{
-    Available, Checksum, Client, FailureReason, GithubSuggestion, HistoryEntry, InstalledIdentity,
-    JobState, SuggestionIdentity, UpdateEvent, Updater, UpdaterConfig,
+    Available, Checksum, Client, Comparison, FailureReason, GithubSuggestion, HistoryEntry,
+    InstalledIdentity, JobState, SuggestionIdentity, UpdateError, UpdateEvent, Updater,
+    UpdaterConfig,
 };
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::backend::{blocking, lock, runtime, Entry, SourceKind};
 
 mod cache;
 mod check;
 pub(crate) mod check_message;
+mod compare;
 
 use cache::LastCheck;
 use check::{check_all, installed_apps, is_due, CheckFailure, Found};
+use check_message::CheckMessage;
+pub use compare::Unverified;
+use compare::{
+    run_comparison, ActiveComparison, CompareMessage, CompareRequest, CompareState, ComparedRelease,
+};
 
 /// What changed, so screens can refresh just enough.
 #[derive(Debug, Clone)]
@@ -42,6 +49,8 @@ pub enum Change {
     Found(Vec<String>),
     /// An update failed: app id and why.
     Failed(String, String),
+    /// An on-demand file comparison finished for an unverified release.
+    Compared { app_id: String, same_file: bool },
 }
 
 pub use oxilift_core::updates::DownloadProgress as Progress;
@@ -112,6 +121,10 @@ impl Pending {
 pub struct State {
     /// By app id.
     pub pending: BTreeMap<String, Pending>,
+    /// Releases needing an on-demand file comparison, by app id.
+    pub unverified: BTreeMap<String, Unverified>,
+    /// Previous on-demand comparisons, keyed by app id.
+    compared: BTreeMap<String, ComparedRelease>,
     /// Unix seconds of the last finished check.
     pub last_checked: Option<u64>,
     /// Apps it checked (those with an update source).
@@ -169,6 +182,14 @@ impl State {
                         .is_none_or(|a| a.still_applies(app))
             })
         });
+        self.unverified.retain(|id, entry| {
+            apps.get(id.as_str())
+                .is_some_and(|app| entry.available.still_applies(app))
+        });
+        self.compared.retain(|id, entry| {
+            apps.get(id.as_str())
+                .is_some_and(|app| entry.release.still_applies(app))
+        });
         let failures_before = self.failures.len();
         self.failures.retain(|id, failure| {
             apps.get(id.as_str())
@@ -219,6 +240,8 @@ impl State {
         if !self.missing_images.is_empty() {
             self.pending
                 .retain(|id, pending| in_flight(pending) || !self.missing_images.contains(id));
+            self.unverified
+                .retain(|id, entry| entry.is_comparing() || !self.missing_images.contains(id));
         }
     }
 
@@ -244,16 +267,10 @@ impl State {
         now: u64,
         waiting_retries: &HashSet<String>,
     ) -> Vec<String> {
-        let stale: HashSet<_> = std::mem::take(&mut self.changed_during_check)
-            .into_iter()
-            .filter(|id| self.installed.get(id) != found.examined.get(id))
-            .collect();
-        found.available.retain(|id, _| {
-            !stale.contains(id)
-                && !waiting_retries.contains(id)
-                && !self.missing_images.contains(id)
-        });
+        let stale = self.stale_during_check(&found);
+        self.filter_found(&mut found, &stale, waiting_retries);
         let discarded_failures = self.discard_stale_failures(&mut found, &stale);
+        self.apply_cached_comparisons(&mut found, waiting_retries);
         self.last_checked = Some(now);
         self.checked = if stale.is_empty() && !discarded_failures {
             found.checked
@@ -266,7 +283,123 @@ impl State {
         merge(&mut self.pending, found.available, |id| {
             !stale.contains(id) && (waiting_retries.contains(id) || self.failures.contains_key(id))
         });
+        self.merge_unverified(found.unverified);
         new
+    }
+
+    fn merge_unverified(&mut self, found: BTreeMap<String, Available>) {
+        self.unverified.retain(|id, entry| {
+            !self.pending.contains_key(id)
+                && (found.contains_key(id) || (entry.is_active() && self.failures.contains_key(id)))
+        });
+        for (id, available) in found {
+            self.upsert_unverified(id, available);
+        }
+    }
+
+    fn upsert_unverified(&mut self, id: String, available: Available) {
+        if self.pending.contains_key(&id) {
+            return;
+        }
+        match self.unverified.get_mut(&id) {
+            Some(existing) if existing.available == available => existing.clear_error(),
+            _ => {
+                self.unverified.insert(id, Unverified::new(available));
+            }
+        }
+    }
+
+    fn stale_during_check(&mut self, found: &Found) -> HashSet<String> {
+        std::mem::take(&mut self.changed_during_check)
+            .into_iter()
+            .filter(|id| self.installed.get(id) != found.examined.get(id))
+            .collect()
+    }
+
+    fn filter_found(
+        &self,
+        found: &mut Found,
+        stale: &HashSet<String>,
+        waiting_retries: &HashSet<String>,
+    ) {
+        let keep = |id: &String| {
+            !stale.contains(id)
+                && !waiting_retries.contains(id)
+                && !self.missing_images.contains(id)
+        };
+        found.available.retain(|id, _| keep(id));
+        found.unverified.retain(|id, _| keep(id));
+    }
+
+    fn apply_cached_comparisons(&mut self, found: &mut Found, waiting_retries: &HashSet<String>) {
+        for (id, candidate) in std::mem::take(&mut found.unverified) {
+            let matched = candidate
+                .asset_id
+                .and_then(|_| self.compared.get(&id).filter(|c| c.release == candidate));
+            match matched {
+                Some(compared) if compared.same_file => {}
+                Some(_) => {
+                    found.available.insert(id, candidate);
+                }
+                None => {
+                    self.compared.remove(&id);
+                    found.unverified.insert(id, candidate);
+                }
+            }
+        }
+        self.compared
+            .retain(|id, compared| compared.stays_relevant(id, found, waiting_retries));
+    }
+
+    fn apply_comparison(
+        &mut self,
+        app_id: &str,
+        candidate: Available,
+        result: Result<Comparison, UpdateError>,
+    ) -> Option<bool> {
+        let active = self
+            .unverified
+            .get(app_id)
+            .is_some_and(|entry| entry.is_comparing() && entry.available == candidate);
+        if !active {
+            return None;
+        }
+        if self.missing_images.contains(app_id) {
+            self.unverified.remove(app_id);
+            return None;
+        }
+        match result {
+            Ok(Comparison::SameFile) => {
+                self.unverified.remove(app_id);
+                self.remember_comparison(app_id, candidate, true);
+                Some(true)
+            }
+            Ok(Comparison::DifferentFile) => {
+                self.unverified.remove(app_id);
+                self.remember_comparison(app_id, candidate.clone(), false);
+                let pending = self.pending.entry(app_id.to_owned()).or_default();
+                if !in_flight(pending) {
+                    pending.found(candidate);
+                }
+                Some(false)
+            }
+            Err(error) => {
+                if let Some(entry) = self.unverified.get_mut(app_id) {
+                    entry.state = CompareState::Failed(CheckMessage::from(&error));
+                    entry.progress = None;
+                }
+                None
+            }
+        }
+    }
+
+    fn remember_comparison(&mut self, app_id: &str, release: Available, same_file: bool) {
+        if release.asset_id.is_some() {
+            self.compared
+                .insert(app_id.to_owned(), ComparedRelease { release, same_file });
+        } else {
+            self.compared.remove(app_id);
+        }
     }
 
     fn discard_stale_failures(&mut self, found: &mut Found, stale: &HashSet<String>) -> bool {
@@ -375,9 +508,14 @@ pub struct UpdateCenter {
     state: RefCell<State>,
     /// Jobs the user started by hand; they don't wait for a second "yes".
     requested: RefCell<HashSet<String>>,
+    /// Active on-demand file comparisons, by app id.
+    comparisons: RefCell<HashMap<String, ActiveComparison>>,
+    compare_generation: Cell<u64>,
     /// The policy downloads what checks find.
     auto_download: Cell<bool>,
     require_checksum: Cell<bool>,
+    skip_metered: Cell<bool>,
+    metered: Cell<bool>,
     /// Retried updates that wait for a check to find them again.
     retry: RefCell<HashSet<String>>,
     /// A check was asked for while one ran; it may predate the request.
@@ -415,8 +553,12 @@ impl UpdateCenter {
             last_check_file,
             state: RefCell::new(state),
             requested: RefCell::default(),
+            comparisons: RefCell::default(),
+            compare_generation: Cell::default(),
             auto_download: Cell::new(downloads(config)),
             require_checksum: Cell::new(config.updates.require_checksum),
+            skip_metered: Cell::new(config.updates.skip_metered),
+            metered: Cell::new(false),
             retry: RefCell::default(),
             check_again: Cell::default(),
             pause_suggestions: watch::channel(false).0,
@@ -478,21 +620,48 @@ impl UpdateCenter {
                     .filter_map(|entry| Some((entry.id()?, entry.present_at?))),
             );
         }
+        drop(state);
+        self.cancel_orphaned_comparisons();
     }
 
     /// Settings changed (policy, delta, concurrency, …).
     pub fn set_config(&self, config: &Config) {
         self.auto_download.set(downloads(config));
         self.require_checksum.set(config.updates.require_checksum);
+        self.skip_metered.set(config.updates.skip_metered);
         self.updater.set_config(UpdaterConfig::from(config));
         if !config.updates.require_checksum {
             self.state.borrow_mut().allow_unverified();
             self.notify(Change::List);
         }
+        self.start_queued_comparisons();
     }
 
     pub fn set_metered(&self, metered: bool) {
+        self.metered.set(metered);
         self.updater.set_metered(metered);
+        self.start_queued_comparisons();
+    }
+
+    fn comparisons_blocked_by_metered(&self) -> bool {
+        self.skip_metered.get() && self.metered.get()
+    }
+
+    fn start_queued_comparisons(&self) {
+        if self.comparisons_blocked_by_metered() {
+            return;
+        }
+        let queued: Vec<String> = self
+            .state
+            .borrow()
+            .unverified
+            .iter()
+            .filter(|(_, entry)| entry.is_queued())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in queued {
+            self.compare(&id);
+        }
     }
 
     fn notify(&self, change: Change) {
@@ -596,6 +765,7 @@ impl UpdateCenter {
             }
         };
         self.state.borrow_mut().checking = false;
+        self.cancel_orphaned_comparisons();
         // Retries first: they were asked for, so they install without a
         // second confirmation.
         self.resume_retries(retries);
@@ -729,6 +899,158 @@ impl UpdateCenter {
         self.updater.cancel(id);
     }
 
+    /// Downloads an unverified release asset on demand and compares its
+    /// SHA-256 against the installed AppImage.
+    pub fn compare(&self, id: &str) {
+        if self.comparisons.borrow().contains_key(id) {
+            return;
+        }
+        if self.comparisons_blocked_by_metered() {
+            if self.queue_compare(id) {
+                self.notify(Change::List);
+            }
+            return;
+        }
+        let Some(candidate) = self.begin_compare(id) else {
+            return;
+        };
+        let generation = self.compare_generation.get().wrapping_add(1);
+        self.compare_generation.set(generation);
+        let request = CompareRequest {
+            app_id: id.to_owned(),
+            generation,
+            candidate,
+        };
+        let (tx, rx) = mpsc::unbounded_channel();
+        let task = self.spawn_compare_task(request.clone(), tx);
+        self.comparisons
+            .borrow_mut()
+            .insert(id.to_owned(), ActiveComparison { generation, task });
+        self.notify(Change::List);
+        self.watch_compare_events(request, rx);
+    }
+
+    fn queue_compare(&self, id: &str) -> bool {
+        let mut state = self.state.borrow_mut();
+        let Some(entry) = state.unverified.get_mut(id) else {
+            return false;
+        };
+        entry.state = CompareState::Queued;
+        entry.progress = None;
+        true
+    }
+
+    fn begin_compare(&self, id: &str) -> Option<Available> {
+        let mut state = self.state.borrow_mut();
+        let entry = state.unverified.get_mut(id)?;
+        entry.state = CompareState::Comparing;
+        entry.progress = None;
+        Some(entry.available.clone())
+    }
+
+    fn spawn_compare_task(
+        &self,
+        request: CompareRequest,
+        tx: mpsc::UnboundedSender<CompareMessage>,
+    ) -> tokio::task::JoinHandle<()> {
+        let client = self.client.clone();
+        let library = self.library.clone();
+        runtime().spawn(async move {
+            let result = run_comparison(client, library, request, tx.clone()).await;
+            let _ = tx.send(CompareMessage::Done(result));
+        })
+    }
+
+    fn watch_compare_events(
+        &self,
+        request: CompareRequest,
+        mut rx: mpsc::UnboundedReceiver<CompareMessage>,
+    ) {
+        let weak = self.me.clone();
+        glib::spawn_future_local(async move {
+            while let Some(message) = rx.recv().await {
+                let Some(center) = weak.upgrade() else { break };
+                if !center.is_current_comparison(&request.app_id, request.generation) {
+                    break;
+                }
+                match message {
+                    CompareMessage::Progress(progress) => {
+                        center.set_compare_progress(&request.app_id, progress);
+                    }
+                    CompareMessage::Done(result) => {
+                        center.finish_compare(request, result);
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    fn set_compare_progress(&self, app_id: &str, progress: Progress) {
+        if let Some(entry) = self.state.borrow_mut().unverified.get_mut(app_id) {
+            entry.progress = Some(progress);
+        }
+        self.notify(Change::Progress(app_id.to_owned()));
+    }
+
+    pub fn cancel_compare(&self, id: &str) {
+        if let Some(active) = self.comparisons.borrow_mut().remove(id) {
+            active.task.abort();
+        }
+        {
+            let mut state = self.state.borrow_mut();
+            if let Some(entry) = state.unverified.get_mut(id) {
+                entry.state = CompareState::Idle;
+                entry.progress = None;
+            }
+            state.discard_inactive_updates_for_missing_images();
+        }
+        self.notify(Change::List);
+    }
+
+    fn is_current_comparison(&self, app_id: &str, generation: u64) -> bool {
+        self.comparisons
+            .borrow()
+            .get(app_id)
+            .is_some_and(|active| active.generation == generation)
+    }
+
+    fn finish_compare(&self, request: CompareRequest, result: Result<Comparison, UpdateError>) {
+        if !self.is_current_comparison(&request.app_id, request.generation) {
+            return;
+        }
+        self.comparisons.borrow_mut().remove(&request.app_id);
+        let outcome =
+            self.state
+                .borrow_mut()
+                .apply_comparison(&request.app_id, request.candidate, result);
+        if outcome.is_some() {
+            self.save_check();
+        }
+        self.notify(Change::List);
+        if let Some(same_file) = outcome {
+            self.notify(Change::Compared {
+                app_id: request.app_id,
+                same_file,
+            });
+        }
+    }
+
+    fn cancel_orphaned_comparisons(&self) {
+        let state = self.state.borrow();
+        let mut comparisons = self.comparisons.borrow_mut();
+        comparisons.retain(|id, active| {
+            let keep = state
+                .unverified
+                .get(id)
+                .is_some_and(Unverified::is_comparing);
+            if !keep {
+                active.task.abort();
+            }
+            keep
+        });
+    }
+
     fn on_event(&self, event: UpdateEvent) {
         match event {
             UpdateEvent::Progress { app_id, progress } => {
@@ -767,11 +1089,14 @@ impl UpdateCenter {
         {
             let mut s = self.state.borrow_mut();
             s.pending.remove(&app_id);
+            s.unverified.remove(&app_id);
+            s.compared.remove(&app_id);
             if s.checking {
                 s.installed.remove(&app_id);
                 s.changed_during_check.insert(app_id.clone());
             }
         }
+        self.cancel_orphaned_comparisons();
         self.requested.borrow_mut().remove(&app_id);
         self.notify(Change::Installed(app_id));
     }
@@ -817,6 +1142,14 @@ impl UpdateCenter {
             id,
             crate::widgets::update_failure_text(reason),
         ));
+    }
+}
+
+impl Drop for UpdateCenter {
+    fn drop(&mut self) {
+        for active in self.comparisons.borrow_mut().values() {
+            active.task.abort();
+        }
     }
 }
 

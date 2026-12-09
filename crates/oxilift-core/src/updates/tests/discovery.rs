@@ -1,7 +1,10 @@
 use serde_json::{json, Value};
 use sha1::Digest;
 
-use super::super::{client::same_version, source::glob};
+use super::super::{
+    client::{comparable_versions, same_version},
+    source::glob,
+};
 use super::server::Reply;
 use super::*;
 
@@ -133,6 +136,24 @@ fn versions_compare_numeric_segments_and_keep_prereleases_distinct() {
         ("1.2-a", "1.2-b"),
     ] {
         assert!(!same_version(a, b), "{a} vs {b}");
+        assert!(
+            comparable_versions(&Some(a.into()), &Some(b.into())),
+            "{a} vs {b}"
+        );
+    }
+    for (a, b) in [
+        (Some("e99485e"), Some("1.1.0")),
+        (Some("7a9f12c"), Some("1.1.0")),
+        (Some("1234567"), Some("1.1.0")),
+        (Some("2026-04-01"), Some("1.1.0")),
+        (Some("nightly"), Some("1.1.0")),
+        (None, Some("1.1.0")),
+        (Some("1.1.0"), None),
+    ] {
+        assert!(
+            !comparable_versions(&a.map(str::to_owned), &b.map(str::to_owned)),
+            "{a:?} vs {b:?}"
+        );
     }
 }
 
@@ -370,20 +391,22 @@ async fn direct_release_selects_installed_architecture_for_named_tag() {
 
 #[tokio::test]
 async fn published_digest_takes_precedence_over_release_version() {
-    let app = Harness::new();
+    let h = Harness::new();
     let server = Server::start().await;
-    let app = app.app();
+    let mut app = h.app();
     let latest = format!("{RELEASES}/latest");
     let name = "Demo-2.AppImage";
+    app.version = Some("e99485e".into());
     server.json(
         &latest,
-        release("v2", &[server.asset(name, Some(&app.sha256))]),
+        release("v1.1.0", &[server.asset(name, Some(&app.sha256))]),
     );
     let client = server.client();
     assert_eq!(client.check(&app).await.unwrap(), CheckOutcome::UpToDate);
+    app.version = Some("1.1.0".into());
     server.json(
         &latest,
-        release("v1.0", &[server.asset(name, Some(&"ab".repeat(32)))]),
+        release("v1.1.0", &[server.asset(name, Some(&"ab".repeat(32)))]),
     );
     assert!(matches!(
         client.check(&app).await.unwrap(),

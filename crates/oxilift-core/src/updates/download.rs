@@ -73,6 +73,54 @@ impl<'a> Transfer<'a> {
     }
 }
 
+pub(super) async fn compare(
+    client: &Client,
+    available: &Available,
+    mut on_progress: impl FnMut(DownloadProgress),
+) -> Result<String, UpdateError> {
+    if let Some(size) = available.size {
+        check_image_size(size)?;
+    }
+    let mut response = read_with_timeout(
+        client.download_read_timeout,
+        client.get(&available.url)?.send(),
+    )
+    .await?
+    .error_for_status()?;
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(UpdateError::InvalidRange(
+            "server did not return the complete file",
+        ));
+    }
+    if let Some(size) = response.content_length() {
+        check_image_size(size)?;
+    }
+    let mut meter = Meter::new(available.size.or(response.content_length()), 0);
+    let mut digest = Hash::new(available.checksum.as_ref());
+    let mut sha256 = Sha256::new();
+    while let Some(chunk) =
+        read_with_timeout(client.download_read_timeout, response.chunk()).await?
+    {
+        meter.record_progress(chunk.len() as u64, &mut on_progress);
+        meter.check_length(false)?;
+        digest.update(&chunk);
+        sha256.update(&chunk);
+    }
+    meter.finish_progress(&mut on_progress)?;
+    digest.verify()?;
+    Ok(hex::encode(sha256.finalize()))
+}
+
+async fn read_with_timeout<T>(
+    timeout: Duration,
+    work: impl std::future::Future<Output = Result<T, reqwest::Error>>,
+) -> Result<T, UpdateError> {
+    tokio::time::timeout(timeout, work)
+        .await
+        .map_err(|_| UpdateError::DownloadReadTimeout)?
+        .map_err(Into::into)
+}
+
 pub(super) async fn fetch(
     dir: &Path,
     seed: &Path,
@@ -384,9 +432,13 @@ impl Meter {
     }
 
     fn record(&mut self, bytes: u64, job: &Job) {
+        self.record_progress(bytes, |progress| job.progress(progress));
+    }
+
+    fn record_progress(&mut self, bytes: u64, on_progress: impl FnOnce(DownloadProgress)) {
         self.downloaded += bytes;
         if self.last_at.elapsed() >= Duration::from_millis(100) {
-            self.report(job);
+            self.report_progress(on_progress);
         }
     }
 
@@ -409,14 +461,21 @@ impl Meter {
     }
 
     fn finish(&mut self, job: &Job) -> Result<(), UpdateError> {
+        self.finish_progress(|progress| job.progress(progress))
+    }
+
+    fn finish_progress(
+        &mut self,
+        on_progress: impl FnOnce(DownloadProgress),
+    ) -> Result<(), UpdateError> {
         self.check_length(true)?;
         if self.last_bytes != self.downloaded || !self.sent {
-            self.report(job);
+            self.report_progress(on_progress);
         }
         Ok(())
     }
 
-    fn report(&mut self, job: &Job) {
+    fn report_progress(&mut self, on_progress: impl FnOnce(DownloadProgress)) {
         let elapsed = self.last_at.elapsed().as_secs_f64().max(0.001);
         let sample = (self.downloaded - self.last_bytes) as f64 / elapsed;
         self.speed = if self.speed == 0.0 {
@@ -427,7 +486,7 @@ impl Meter {
         self.sent = true;
         self.last_bytes = self.downloaded;
         self.last_at = Instant::now();
-        job.progress(DownloadProgress {
+        on_progress(DownloadProgress {
             downloaded: self.downloaded,
             total: self.total,
             bytes_per_sec: self.speed as u64,

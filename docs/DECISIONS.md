@@ -428,3 +428,26 @@ The release archive carries Oxilift's license and, under
 `build-aux/third-party-licenses.py` collects them, nested ones included. For a
 crate that ships none it uses the upstream copy in `build-aux/licenses/<crate>/`,
 and it fails only when neither exists.
+
+## D46 — Compare incomparable checksumless releases on demand
+
+When a release publishes a SHA-256 or SHA-1 digest, discovery compares content
+identity first and ignores differing version label formats. When no digest is
+published, an exact version/tag match is treated as up to date; otherwise, if
+the installed and release version labels are not both structured numeric
+versions (for example a commit hash like `e99485e` against tag `v1.1.0`, or a
+missing version), discovery returns `NeedsVerification` instead of claiming an
+available update.
+
+Automatic checks never download full AppImages to resolve that ambiguity. The
+UI lists those items under **Release to check** outside available-update counts
+(and reclassifies legacy cached entries on load) and offers **Compare file**,
+which obeys the metered-connection setting, requires a complete `200 OK`
+response, streams the release asset into a SHA-256 hash without writing to
+disk, and re-validates the installed image before committing the outcome.
+Matching bytes dismiss the release as already installed; different bytes
+promote it to available updates without treating the downloaded hash as a
+published checksum, so the live checksum policy still governs installation.
+Comparison results are cached across checks only when the release carries an
+immutable asset identifier (such as GitHub’s release asset ID), so replacing an
+asset under the same tag and length invalidates the cached decision.
