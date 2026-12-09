@@ -15,8 +15,8 @@ use oxilift_core::config::{CheckInterval, Config, UpdatePolicy};
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::paths::Paths;
 use oxilift_core::updates::{
-    Available, Client, FailureReason, GithubSuggestion, HistoryEntry, InstalledIdentity, JobState,
-    SuggestionIdentity, UpdateEvent, Updater, UpdaterConfig,
+    Available, Checksum, Client, FailureReason, GithubSuggestion, HistoryEntry, InstalledIdentity,
+    JobState, SuggestionIdentity, UpdateEvent, Updater, UpdaterConfig,
 };
 use tokio::sync::watch;
 
@@ -237,7 +237,7 @@ impl State {
             .collect()
     }
 
-    /// Takes in a finished check; returns apps with newly found versions.
+    /// Records a finished check and returns apps with new update offers.
     fn record(
         &mut self,
         mut found: Found,
@@ -820,7 +820,7 @@ impl UpdateCenter {
     }
 }
 
-/// Apps in `found` with a version that wasn't already known.
+/// Apps in `found` whose update wasn't already known.
 fn newly_found(
     pending: &BTreeMap<String, Pending>,
     found: &BTreeMap<String, Available>,
@@ -830,11 +830,26 @@ fn newly_found(
         .filter(|(id, a)| {
             pending.get(*id).is_none_or(|p| {
                 !in_flight(p)
-                    && p.available.as_ref().map(|k| &k.new_version) != Some(&a.new_version)
+                    && p.available
+                        .as_ref()
+                        .is_none_or(|known| notification_offer_changed(known, a))
             })
         })
         .map(|(id, _)| id.clone())
         .collect()
+}
+
+fn notification_offer_changed(known: &Available, found: &Available) -> bool {
+    if known.new_version != found.new_version {
+        return true;
+    }
+    match (&known.checksum, &found.checksum) {
+        (Some(Checksum::Sha256(known)), Some(Checksum::Sha256(found)))
+        | (Some(Checksum::Sha1(known)), Some(Checksum::Sha1(found))) => {
+            !known.eq_ignore_ascii_case(found)
+        }
+        _ => false,
+    }
 }
 
 fn in_flight(p: &Pending) -> bool {
@@ -1213,6 +1228,53 @@ mod tests {
         assert_eq!(state.record(found("3.0"), 4, &retries), ["example"]);
         assert_eq!(state.versions()["example"], "3.0");
         assert!(state.record(found("3.0"), 5, &retries).is_empty());
+    }
+
+    #[test]
+    fn checks_announce_changed_content_with_the_same_version() {
+        with_update_center(|center| {
+            let mut config = Config::default();
+            config.updates.policy = UpdatePolicy::Notify;
+            center.set_config(&config);
+            let notified = Rc::new(RefCell::new(Vec::new()));
+            let received = Rc::clone(&notified);
+            center.set_listener(Rc::new(move |change| {
+                if let Change::Found(apps) = change {
+                    received.borrow_mut().extend(apps);
+                }
+            }));
+            let check = |version: Option<&str>, checksum| {
+                let mut update = example_update();
+                update.new_version = version.map(str::to_owned);
+                update.checksum = checksum;
+                let found = Found {
+                    available: BTreeMap::from([("example".into(), update)]),
+                    ..Found::default()
+                };
+                center.finish_check(Ok(found), HashSet::new());
+                notified.take()
+            };
+
+            let sha1 = |digit: &str| Some(updates::Checksum::Sha1(digit.repeat(40)));
+            let sha256 = |digit: &str| Some(updates::Checksum::Sha256(digit.repeat(64)));
+            let checks = [
+                (None, None, true),
+                (None, None, false),
+                (None, sha1("a"), false),
+                (None, sha1("a"), false),
+                (None, sha1("b"), true),
+                (None, sha1("B"), false),
+                (None, sha256("b"), false),
+                (Some("2.0"), sha256("b"), true),
+                (Some("2.0"), sha256("c"), true),
+                (Some("2.0"), sha256("c"), false),
+                (Some("2.0"), None, false),
+            ];
+            for (index, (version, checksum, announce)) in checks.into_iter().enumerate() {
+                let expected: &[&str] = if announce { &["example"] } else { &[] };
+                assert_eq!(check(version, checksum), expected, "check {}", index + 1);
+            }
+        });
     }
 
     #[test]
