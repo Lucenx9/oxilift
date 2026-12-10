@@ -33,23 +33,24 @@ fn configured_sources_round_trip_and_reject_invalid_inputs() {
 }
 
 #[test]
-fn bare_https_distinguishes_github_downloads_from_repository_pages() {
-    for link in [
-        "https://example.test/Demo.AppImage?edition=main",
-        "https://github.com/owner/demo/releases/download/v2/Demo.AppImage",
-        "https://github.com/owner/demo/releases/latest/download/Demo.AppImage",
-    ] {
-        assert_eq!(
-            Source::parse(link).unwrap(),
-            Source::parse(&format!("https|{link}")).unwrap(),
-        );
-    }
+fn github_links_require_an_explicit_direct_download_source() {
+    let download = "https://example.test/Demo.AppImage?edition=main";
+    assert_eq!(
+        Source::parse(download).unwrap(),
+        Source::parse(&format!("https|{download}")).unwrap(),
+    );
     for link in [
         "https://github.com/owner/demo.AppImage",
         "https://github.com/owner/demo/releases/tag/v2.AppImage",
+        "https://github.com/owner/demo/releases/download/v2/Demo.AppImage",
+        "https://github.com/owner/demo/releases/latest/download/Demo.AppImage",
     ] {
         assert!(Source::parse(link).is_err());
         assert!(GithubRepository::from_url(link).is_some());
+        assert!(matches!(
+            Source::parse(&format!("https|{link}")),
+            Ok(Source::Https { .. })
+        ));
     }
 }
 
@@ -59,7 +60,7 @@ async fn codeberg_selects_the_installed_architecture_and_reads_its_checksum() {
     let mut app = h.app();
     app.settings.update_source = Some("codeberg|someone|demo|Demo-*.AppImage".into());
     let server = Server::start().await;
-    let mut client = server.client();
+    let mut client = Client::new(Some("test-github-token".into())).unwrap();
     client.forge_api_base = Some(server.base.clone());
     let path = "/repos/someone/demo/releases/latest";
     let hash = "ab".repeat(32);
@@ -93,6 +94,7 @@ async fn codeberg_selects_the_installed_architecture_and_reads_its_checksum() {
         server.requests(),
         [path, "/assets/Demo-x86_64.AppImage.sha256"]
     );
+    assert!(!server.sent_authorization());
 }
 
 #[tokio::test]
@@ -101,7 +103,9 @@ async fn gitlab_encodes_nested_projects_and_reads_release_asset_links() {
     let mut app = h.app();
     app.settings.update_source = Some("gitlab|group/nested/demo|Demo-*.AppImage".into());
     let server = Server::start().await;
-    let mut client = server.client();
+    let mut client = Client::new(Some("test-github-token".into()))
+        .unwrap()
+        .with_api_base(&server.base);
     client.forge_api_base = Some(server.base.clone());
     let path = "/projects/group%2Fnested%2Fdemo/releases/permalink/latest";
     server.json(
@@ -112,11 +116,15 @@ async fn gitlab_encodes_nested_projects_and_reads_release_asset_links() {
                 "sources": [{"url": format!("{}/source/Demo-src.AppImage", server.base)}],
                 "links": [
                     {"name": "Demo-legacy-x86_64.AppImage", "url": "http://example.test/legacy"},
-                    {"name": "Demo-aarch64.AppImage", "url": format!("{}/arm", server.base)},
+                    {"name": "Demo-aarch64.AppImage", "url": format!("{}/arm/App.AppImage", server.base)},
                     {
                         "name": "Linux.AppImage",
-                        "url": format!("{}/build/1234", server.base),
+                        "url": format!("{}/build/App.AppImage", server.base),
                         "direct_asset_url": format!("{}/downloads/Demo-x86_64.AppImage", server.base),
+                    },
+                    {
+                        "name": "Label-x86_64.AppImage",
+                        "url": format!("{}/label/App.AppImage", server.base),
                     },
                 ],
             },
@@ -126,17 +134,31 @@ async fn gitlab_encodes_nested_projects_and_reads_release_asset_links() {
     let CheckOutcome::Available(update) = client.check(&app).await.unwrap() else {
         panic!("expected a GitLab update");
     };
-    assert_eq!(update.url, format!("{}/build/1234", server.base));
+    assert_eq!(update.url, format!("{}/build/App.AppImage", server.base));
     assert_eq!(update.source_label, "GitLab · group/nested/demo");
     assert_eq!(update.checksum, None);
-    assert_eq!(server.requests(), [path]);
+    app.settings.update_source = Some("gitlab|group/nested/demo|Label-*.AppImage".into());
+    let CheckOutcome::Available(update) = client.check(&app).await.unwrap() else {
+        panic!("expected the asset named in the GitLab release link");
+    };
+    assert_eq!(update.url, format!("{}/label/App.AppImage", server.base));
+    assert_eq!(server.requests(), [path, path]);
+    assert!(!server.sent_authorization());
+
+    let github_path = "/repos/someone/demo/releases/tags/v2.0";
+    server.json(github_path, json!({"tag_name": "v2.0", "assets": []}));
+    client
+        .release_notes("someone", "demo", "v2.0".into())
+        .await
+        .unwrap();
+    assert!(server.sent_authorization());
 }
 
 #[tokio::test]
 async fn direct_https_compares_mutable_urls_and_installs_with_a_published_checksum() {
     let h = Harness::new();
     let server = Server::start().await;
-    let client = server.client();
+    let client = Client::new(Some("test-github-token".into())).unwrap();
     let url = format!("{}/download", server.base);
     let bytes = fixture(ID, "2.0").bytes();
     server.body("/download", bytes.clone());
@@ -176,4 +198,5 @@ async fn direct_https_compares_mutable_urls_and_installs_with_a_published_checks
     updater.enqueue(*update);
     assert_eq!(terminal(&mut events).await, JobState::Installed);
     assert_installed(&h.app(), &old, &bytes);
+    assert!(!server.sent_authorization());
 }

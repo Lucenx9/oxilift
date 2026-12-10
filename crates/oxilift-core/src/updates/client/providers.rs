@@ -1,6 +1,7 @@
 use super::{
-    check_content, download, release_json, secure_request_url, AppRecord, Asset, Available,
-    CheckOutcome, Checksum, Client, InstalledIdentity, Release, ReleaseSelection, UpdateError,
+    asset_arch, check_content, download, release_json, secure_request_url, AppRecord, Asset,
+    Available, CheckOutcome, Checksum, Client, InstalledIdentity, Release, ReleaseSelection,
+    UpdateError,
 };
 use reqwest::{header, Url};
 use serde::Deserialize;
@@ -28,11 +29,19 @@ struct GitLabLink {
 
 impl From<GitLabLink> for Asset {
     fn from(link: GitLabLink) -> Self {
-        let name = [Some(link.url.as_str()), link.direct_asset_url.as_deref()]
+        let name = [link.direct_asset_url.as_deref(), Some(link.url.as_str())]
             .into_iter()
             .flatten()
             .filter_map(download::download_name_from_url)
-            .find(|name| asset_or_checksum_name(name))
+            .chain(std::iter::once(link.name.clone()))
+            .filter(|name| asset_or_checksum_name(name))
+            .min_by_key(|name| {
+                let image = match name.rsplit_once('.') {
+                    Some((image, "zsync" | "sha256" | "sha256sum")) => image,
+                    _ => name,
+                };
+                asset_arch(image).is_none()
+            })
             .unwrap_or(link.name);
         Self {
             id: None,

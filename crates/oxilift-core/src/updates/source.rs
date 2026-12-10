@@ -123,17 +123,11 @@ impl Source {
 
     fn parse_bare_https(url: &str) -> Option<Self> {
         let url = parse_secure_url(url).filter(|url| url.scheme() == "https")?;
-        let mut path = url.path_segments()?;
-        let name = path.next_back()?;
-        if !super::valid_image_filename(std::path::Path::new(name)) {
+        let name = url.path_segments()?.next_back()?;
+        if !super::valid_image_filename(std::path::Path::new(name))
+            || GithubRepository::from_parsed_url(&url).is_some()
+        {
             return None;
-        }
-        if GithubRepository::from_parsed_url(&url).is_some() {
-            match (path.nth(2), path.next(), path.next()) {
-                (Some("releases"), Some("download"), Some(_))
-                | (Some("releases"), Some("latest"), Some("download")) => {}
-                _ => return None,
-            }
         }
         Some(Self::Https {
             url,

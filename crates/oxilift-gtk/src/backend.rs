@@ -449,7 +449,6 @@ impl Backend {
     pub async fn set_update_source(&self, id: &str, input: Option<String>) -> Result<()> {
         let Some(repo) = input
             .as_deref()
-            .filter(|text| Source::parse(text).is_err())
             .and_then(updates::GithubRepository::from_url)
         else {
             self.update_settings(id, move |settings| settings.update_source = input)

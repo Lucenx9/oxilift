@@ -28,6 +28,7 @@ struct ServerState {
 struct Request {
     path: String,
     range: Option<String>,
+    authorized: bool,
 }
 
 #[derive(Clone, Default)]
@@ -180,6 +181,15 @@ impl Server {
             .collect()
     }
 
+    pub(super) fn sent_authorization(&self) -> bool {
+        self.shared
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|record| record.authorized)
+    }
+
     pub(super) fn ranges(&self) -> Vec<String> {
         self.shared
             .requests
@@ -252,6 +262,7 @@ async fn read_request(stream: &mut BufReader<TcpStream>) -> std::io::Result<Opti
     assert_eq!(request.next(), Some("GET"));
     let path = request.next().unwrap().to_owned();
     let mut range = None;
+    let mut authorized = false;
     loop {
         line.clear();
         if stream.read_line(&mut line).await? == 0 || line == "\r\n" {
@@ -263,8 +274,13 @@ async fn read_request(stream: &mut BufReader<TcpStream>) -> std::io::Result<Opti
         if name.eq_ignore_ascii_case("range") {
             range = Some(value.trim().to_owned());
         }
+        authorized |= name.eq_ignore_ascii_case("authorization");
     }
-    Ok(Some(Request { path, range }))
+    Ok(Some(Request {
+        path,
+        range,
+        authorized,
+    }))
 }
 
 async fn write_reply(

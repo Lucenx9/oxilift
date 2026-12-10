@@ -175,8 +175,9 @@ link, or one of these source formats.
 
 Release sources match `*` and `?` against asset filenames and prefer the
 installed architecture. GitLab projects can be nested in subgroups. For a
-direct download, you can also paste the bare HTTPS URL if its path ends in
-`.AppImage`.
+direct download, you can also paste a bare HTTPS URL that ends in `.AppImage`.
+A bare GitHub release or asset link follows the repository’s latest stable
+release. Use the `https|` prefix to download from a fixed GitHub URL.
 
 A configured checksum URL must serve a SHA-256 hash for the AppImage. A file
 containing only the digest also works when the download URL has no filename.
