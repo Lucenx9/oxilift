@@ -520,6 +520,23 @@ def launch_native(handler):
     wait_for_quit(Gio, GLib)
 
 
+def check_library_filter_scrollbar(desktop, atspi):
+    def below_chips():
+        items = list(accessibles(desktop))
+        chip = next((item for item in items if item.get_name() == "Ready to import"), None)
+        if chip is None:
+            return False
+        bounds = chip.get_extents(atspi.CoordType.WINDOW)
+        for item in items:
+            if item.get_role() == atspi.Role.SCROLL_BAR:
+                bar = item.get_extents(atspi.CoordType.WINDOW)
+                if 0 < bar.height < bar.width and bar.y >= bounds.y + bounds.height:
+                    return True
+        return False
+
+    wait_for_accessible(below_chips, "a horizontal scrollbar below the Library filters")
+
+
 def check_large_text_library(handler):
     from gi.repository import Atspi, Gio, GLib
 
@@ -537,6 +554,7 @@ def check_large_text_library(handler):
         and "Status" not in accessible_names(desktop),
         "large-text Library status inline with the app name",
     )
+    check_library_filter_scrollbar(desktop, Atspi)
 
     def second_row_fits():
         items = {item.get_name(): item for item in accessibles(desktop)

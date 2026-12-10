@@ -68,9 +68,28 @@ pub fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
 
 pub fn horizontal_strip(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     let scroll = gtk::ScrolledWindow::new();
-    scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never);
+    scroll.set_policy(gtk::PolicyType::External, gtk::PolicyType::Never);
+    scroll.set_overlay_scrolling(false);
     scroll.set_propagate_natural_height(true);
     scroll.set_child(Some(child));
+    let weak_scroll = scroll.downgrade();
+    scroll.hadjustment().connect_changed(move |_| {
+        let weak_scroll = weak_scroll.clone();
+        // The viewport can emit changed during allocation, when GTK drops resize requests.
+        glib::idle_add_local_once(move || {
+            let Some(scroll) = weak_scroll.upgrade() else {
+                return;
+            };
+            let adjustment = scroll.hadjustment();
+            // GTK reserves height for the scrollbar only with Always.
+            let policy = if adjustment.upper() - adjustment.lower() > adjustment.page_size() {
+                gtk::PolicyType::Always
+            } else {
+                gtk::PolicyType::External
+            };
+            scroll.set_policy(policy, gtk::PolicyType::Never);
+        });
+    });
     scroll
 }
 
@@ -407,6 +426,46 @@ pub fn update_failure_text(reason: oxilift_core::updates::FailureReason) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    async fn horizontal_strip_scrollbar_tracks_content_width() {
+        let label = gtk::Label::new(None);
+        let strip = horizontal_strip(&label);
+        let layout = vbox(0);
+        layout.append(&strip);
+        let window = gtk::Window::builder()
+            .default_width(360)
+            .default_height(180)
+            .child(&layout)
+            .build();
+        window.present();
+
+        let adjustment = strip.hadjustment();
+        let scrollbar = strip.hscrollbar();
+        let state = || {
+            (
+                adjustment.upper() > adjustment.page_size(),
+                scrollbar.is_mapped(),
+            )
+        };
+        for (text, overflow) in [
+            ("First filter".to_owned(), false),
+            ("Filter ".repeat(20), true),
+            ("First filter".to_owned(), false),
+        ] {
+            label.set_text(&text);
+            for _ in 0..100 {
+                if adjustment.page_size() > 0.0 && state() == (overflow, overflow) {
+                    break;
+                }
+                glib::timeout_future(std::time::Duration::from_millis(10)).await;
+            }
+            assert!(adjustment.page_size() > 0.0);
+            assert_eq!(state(), (overflow, overflow));
+        }
+        window.close();
+    }
 
     /// Inspection failures reach the import screen as plain sentences,
     /// even through added context.
