@@ -330,6 +330,9 @@ impl Ui {
     /// Checks shortly after start and then whenever the interval in
     /// Settings has passed (looked at once a minute).
     fn schedule_checks(self: &Rc<Self>) {
+        // Show the saved result immediately. Keep the startup delay for network checks.
+        self.center
+            .periodic_check(oxilift_core::config::CheckInterval::Never);
         let tick = {
             let weak = Rc::downgrade(self);
             move || {
@@ -338,9 +341,7 @@ impl Ui {
                 };
                 ui.refresh_times();
                 let interval = ui.backend.config.borrow().updates.check;
-                if ui.center.due(interval, widgets::now()) {
-                    ui.center.check();
-                }
+                ui.center.periodic_check(interval);
                 glib::ControlFlow::Continue
             }
         };

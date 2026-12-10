@@ -116,7 +116,8 @@ available for installations created by `setup.sh`. To check immediately, choose
 again also updates Oxilift, or repairs a damaged installation.
 
 To go back to the previous version after an update, turn off
-**Update Oxilift automatically**, quit Oxilift, and switch the active release:
+**Update Oxilift automatically** and **Check while Oxilift is closed** in
+**Settings → Updates**. Quit Oxilift, then switch the active release:
 
 ```sh
 ls ~/.local/lib/oxilift/releases
@@ -126,6 +127,9 @@ ln -sfn releases/X.Y.Z ~/.local/lib/oxilift/current   # a version from the list
 To uninstall from the default prefix, run the following. After `--prefix DIR`,
 use `DIR` in place of `~/.local` and set `share=DIR/share`. Your settings in `~/.config/oxilift` and
 the AppImages in your apps folder are kept.
+
+If background checks are enabled, turn them off in **Settings → Updates**
+before uninstalling. This stops and removes the user timer.
 
 ```sh
 share=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -166,6 +170,7 @@ for other distributions.
 oxilift list
 oxilift list --json
 oxilift install ./app.AppImage
+oxilift check --scheduled
 oxilift update --all
 oxilift rollback obsidian
 oxilift doctor
@@ -206,6 +211,20 @@ Close the desktop app before running `update --all` or `rollback`. Use `--help`
 after a command for syntax. The exit status is `0` on
 success, `1` on an operation failure, or `2` for invalid command arguments.
 Diagnostics go to standard error.
+
+## Checking for updates while Oxilift is closed
+
+On a native installation with a systemd user manager, enable **Check while
+Oxilift is closed** in **Settings → Updates**. The user timer follows **Check
+automatically**, pauses on **Never**, and can catch up on a missed check when
+you log back in. The service runs `oxilift check --scheduled` and exits when
+the check finishes. The results appear in **Updates** when you open Oxilift.
+**Settings → Notifications → Updates available** controls the desktop alert
+for newly found releases.
+
+The service checks the installed AppImages against their configured update
+sources and defers on a metered connection if that option is enabled. You
+can download or install from the Updates page or with `oxilift update --all`.
 
 ## Configuring update sources
 

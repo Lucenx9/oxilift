@@ -1,6 +1,7 @@
 //! Update discovery and verified installation for the library.
 
 mod client;
+mod discovery;
 mod download;
 mod engine;
 mod source;
@@ -10,6 +11,7 @@ pub use client::{
     Available, CheckOutcome, Checksum, Client, Comparison, GithubSuggestion, InstalledIdentity,
     SuggestionIdentity,
 };
+pub use discovery::{discover, try_discovery_lock};
 pub use download::DownloadProgress;
 pub use engine::history::HistoryEntry;
 pub use engine::{update_all, BatchStatus, JobState, UpdateEvent, Updater, UpdaterConfig};

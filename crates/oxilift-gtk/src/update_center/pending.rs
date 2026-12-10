@@ -101,7 +101,7 @@ pub(super) fn newly_found(
         .collect()
 }
 
-fn notification_offer_changed(known: &Available, found: &Available) -> bool {
+pub(super) fn notification_offer_changed(known: &Available, found: &Available) -> bool {
     if known.new_version != found.new_version {
         return true;
     }

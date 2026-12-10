@@ -2498,3 +2498,23 @@ msgstr "Impossibile ricollegare l’AppImage: {}"
 
 #~ msgid "Adopt"
 #~ msgstr "Adotta"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:12
+msgid "Check while Oxilift is closed"
+msgstr "Controlla anche quando Oxilift è chiuso"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:13
+msgid "Use a systemd user timer to check at the selected interval"
+msgstr "Usa un timer utente di systemd per controllare alla frequenza selezionata"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:19
+msgid "Requires a native installation"
+msgstr "Richiede un’installazione nativa"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:57
+msgid "The systemd user manager is unavailable"
+msgstr "Il gestore utente di systemd non è disponibile"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:83
+msgid "Couldn’t change background update checks: {}"
+msgstr "Impossibile modificare il controllo degli aggiornamenti in background: {}"

@@ -2,6 +2,7 @@
 
 mod app;
 mod backend;
+mod background_timer;
 mod cards;
 mod cli;
 mod details;

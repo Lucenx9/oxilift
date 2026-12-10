@@ -16,6 +16,8 @@ use crate::backend::Backend;
 use crate::i18n::{fill, gettext};
 use crate::widgets::{hbox, icon_button, label};
 
+mod background;
+
 pub(super) struct Ctx {
     pub backend: Rc<Backend>,
     pub emit: Emit,
@@ -128,6 +130,7 @@ pub(super) fn updates(ctx: &C) -> Section {
     );
     let title = gettext("Check automatically");
     s.push(&title, Row::plain(&title).build(&check).0);
+    s.add(background::row(ctx, &check));
     let c = ctx.clone();
     let policy = choice(
         vec![

@@ -72,6 +72,8 @@ Steps: Choose file → Inspect → Review & integrate → Install.
 ### 5. Settings
 Settings opens in the main window. The sidebar lists Storage, Updates, Desktop integration, Appearance, Notifications, Advanced & diagnostics, and About Oxilift with symbolic icons. The selected category fills a single column. Each preference row has its label and optional description on the left and its control on the right.
 
+In Updates, **Check while Oxilift is closed** sits below **Check automatically**. It is off by default and uses the selected interval on native installations with a systemd user manager. **Never** pauses it while retaining the switch setting. Unsupported installations and unavailable user managers leave the switch disabled with an explanation. Newly found releases appear in Updates after reopening. The desktop notification follows the **Updates available** preference.
+
 About Oxilift shows the app version and toolkit details. **Copy version**, **Open website**, and **Star on GitHub** use the same framed controls as the **Legal** group. The website, repository, and privacy notice open in the browser. **View license** opens the bundled license. Search finds both legal rows by their labels or by **Legal**.
 
 Appearance includes a Language dropdown. Auto follows the system language. Selecting a language updates the open window and keeps keyboard focus on the dropdown. Labels supplied by GTK, libadwaita and system dialogs follow the desktop language. Launched AppImages inherit the desktop locale.
