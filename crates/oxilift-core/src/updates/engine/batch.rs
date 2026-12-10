@@ -5,9 +5,8 @@ use tokio::runtime::Handle;
 
 use super::{lock, Execution, Updater, UpdaterConfig};
 use crate::library::{AppRecord, Library};
-use crate::updates::{
-    classify, CheckOutcome, Client, FailureReason, JobState, Support, UpdateError, UpdateEvent,
-};
+use crate::updates::client::checkable_source;
+use crate::updates::{CheckOutcome, Client, FailureReason, JobState, UpdateError, UpdateEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchStatus {
@@ -90,14 +89,15 @@ async fn check_and_enqueue(
     app: &AppRecord,
     network_allowed: bool,
 ) -> Option<BatchStatus> {
-    if !network_allowed {
-        return Some(match classify(app) {
-            Support::Supported(_) => BatchStatus::Metered,
-            Support::Unavailable => BatchStatus::SelfUpdating,
-            Support::Unknown => BatchStatus::UnknownSource,
-        });
-    }
-    Some(match client.check(app).await {
+    let checked = if network_allowed {
+        client.check(app).await
+    } else {
+        match checkable_source(app).await {
+            Ok(_) => return Some(BatchStatus::Metered),
+            Err(error) => Err(error),
+        }
+    };
+    Some(match checked {
         Ok(CheckOutcome::UpToDate) => BatchStatus::UpToDate,
         Ok(CheckOutcome::NeedsVerification(_)) => BatchStatus::NeedsVerification,
         Ok(CheckOutcome::Available(update)) => {

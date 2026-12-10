@@ -42,6 +42,10 @@ msgstr "Bibliothèque : illisible"
 msgid "Diagnostics found problems."
 msgstr "Le diagnostic a détecté des problèmes."
 
+#: crates/oxilift-gtk/src/cli/doctor.rs:59
+msgid "Available"
+msgstr "Disponible"
+
 #: crates/oxilift-gtk/src/cli/doctor.rs:42
 msgid "AppImage is not executable."
 msgstr "L’AppImage n’est pas exécutable."

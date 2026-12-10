@@ -21,9 +21,14 @@ async fn update_all_resumes_staged_updates_without_network_on_metered_connection
     let (h, server, old, bytes, config) = make_staged_batch().await;
     let other = "org.test.Other";
     h.install(other, "1.0");
+    let missing = "org.test.Missing";
+    h.install(missing, "1.0");
+    let missing_image = h.library.lock().unwrap().get(missing).unwrap().path.clone();
+    std::fs::remove_file(missing_image).unwrap();
     let resumed = run_batch(&h, &server, config, true).await;
     assert_eq!(resumed.get(ID), Some(&BatchStatus::Installed));
     assert_eq!(resumed.get(other), Some(&BatchStatus::Metered));
+    assert_eq!(resumed.get(missing), Some(&BatchStatus::MissingImage));
     assert_eq!(
         server.requests(),
         [
@@ -57,6 +62,30 @@ async fn update_all_checks_an_app_again_after_recovering_a_stale_download() {
         .repeat(2)
     );
     assert_installed(&Library::read_apps(&h.paths).unwrap()[0], &old, &bytes);
+}
+
+#[tokio::test]
+async fn update_all_skips_a_newly_self_updating_app_with_a_stale_download() {
+    let (h, server, _, _, config) = make_staged_batch().await;
+    let bytes = fixture(ID, "1.1")
+        .file("resources/app-update.yml", b"provider: generic\n")
+        .bytes();
+    h.install_bytes(ID, "1.1", &bytes);
+
+    let result = run_batch(&h, &server, config, false).await;
+
+    assert_eq!(result.get(ID), Some(&BatchStatus::SelfUpdating));
+    assert_eq!(
+        server.requests(),
+        [
+            "/repos/someone/demo/releases/latest",
+            "/assets/Demo-2.AppImage"
+        ]
+    );
+    let installed = &Library::read_apps(&h.paths).unwrap()[0];
+    assert!(installed.self_updating);
+    assert_eq!(std::fs::read(&installed.path).unwrap(), bytes);
+    assert_eq!(h.paths.staging_dir().read_dir().unwrap().count(), 0);
 }
 
 async fn make_staged_batch() -> (Harness, Server, AppRecord, Vec<u8>, UpdaterConfig) {

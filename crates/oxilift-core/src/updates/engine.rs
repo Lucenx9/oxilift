@@ -376,7 +376,12 @@ impl Inner {
         let inner = Arc::clone(self);
         let installation = tokio::task::spawn_blocking(move || {
             let app = inner.installed_app(&pending.record.entry.app_id)?;
-            pending.inspect(&app)
+            match pending.inspect(&app) {
+                Err(UpdateError::SelfUpdating) if inner.execution.batch => {
+                    Err(UpdateError::AppChanged(app.id))
+                }
+                result => result,
+            }
         })
         .await??;
         if let Some(installation) = installation {

@@ -42,6 +42,10 @@ msgstr "应用库：无法读取"
 msgid "Diagnostics found problems."
 msgstr "诊断发现了问题。"
 
+#: crates/oxilift-gtk/src/cli/doctor.rs:59
+msgid "Available"
+msgstr "可用"
+
 #: crates/oxilift-gtk/src/cli/doctor.rs:42
 msgid "AppImage is not executable."
 msgstr "AppImage 文件不可执行。"
