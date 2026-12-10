@@ -154,6 +154,12 @@ fn more_menu(ctx: &Ctx) -> gtk::Widget {
     let button = gtk::MenuButton::new();
     button.set_icon_name("view-more-symbolic");
     button.set_menu_model(Some(&menu));
+    if let Some(popover) = button.popover() {
+        popover.set_halign(gtk::Align::End);
+        popover.set_has_arrow(false);
+        popover.set_offset(0, 4);
+        popover.add_css_class("ox-more-menu");
+    }
     button.add_css_class("ox-more");
     button.set_tooltip_text(Some(&gettext("More actions")));
     button.update_property(&[gtk::accessible::Property::Label(&gettext("More actions"))]);

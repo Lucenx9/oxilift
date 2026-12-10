@@ -202,6 +202,7 @@ pub(super) fn toolbar(a: &BuildArgs, emit: &Emit) -> Toolbar {
     grid_toggle.set_group(Some(&list_toggle));
     list_toggle.set_active(true);
     let views = segmented_group(&gettext("View"));
+    views.add_css_class("ox-view-switch");
     for (button, view) in [
         (&list_toggle, LibraryView::List),
         (&grid_toggle, LibraryView::Grid),

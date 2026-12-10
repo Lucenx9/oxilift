@@ -32,16 +32,17 @@ When Library filters or Details tabs overflow, a horizontal scrollbar stays visi
 ### 1. Library
 - Header: **Check for updates** starts a check in Updates. **Add AppImage** opens the file chooser.
 - Search (`Ctrl+K` or `Ctrl+F`), sorting, and the list/grid switch share a toolbar across window sizes. At the tightest text-scaled breakpoint, the search shortcut badge is hidden and the sort button shows an icon. Its tooltip names the current order. Filter counts respect the current search and location. The result count shows how many apps are visible within the selected location.
+- The list/grid switch uses a raised surface and an accent icon for the selected view. High contrast gives the selection a solid outline. Keyboard focus has its own ring.
 - **Files found in watched folders** applies **Ready to import** while preserving search and location. Empty results show the controls needed to clear each active constraint.
 - The list shows name, version, source and size, status, last use, and actions. The grid shares the same version, status and actions and uses two columns in the narrow layout. The full path is available on the name tooltip.
 - At the tightest text-scaled breakpoint, the list places status under the version to leave room for the name and action labels. The status has a tooltip and the missing-file warning can wrap. The grid uses one column whenever two cards would exceed the available width.
 - A release available to install appears alongside the current version. **In app menu**, **Outside app menu**, and **Ready to import** describe management and integration. **File missing** appears beside the relevant integration state.
 - Both views label **Launch** and **Details** explicitly. **Locate…** replaces **Launch** for a missing AppImage. Press Enter on its row to open the same file picker. Files outside Oxilift’s management offer **Import** and can still be launched.
-- Drag & drop anywhere in the window → full-content drop zone overlay (dashed copper border) showing file name and size.
+- Drag & drop anywhere in the window → full-content drop zone with a dashed border in the current accent color. The current page shows through a tinted overlay, with the action, file name and size on a solid panel in the center. High contrast uses an opaque overlay. Long file names abbreviate in the middle.
 - If an AppImage opened from another app or dropped into the window has no local path, a toast asks for a copy stored on this device. Local files in the same batch still open.
 
 ### 2. Application details
-- Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu. File metadata stays on one line. The narrow layout also keeps the name to one line. Tooltips show the full text when it abbreviates.
+- Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu. The menu aligns with the trailing edge of its button. File metadata stays on one line. The narrow layout also keeps the name to one line. Tooltips show the full text when it abbreviates.
 - When the file is missing, **Locate AppImage…** opens the same picker as the Library. Selecting a file verifies it and reconnects the app in its new location. Cancellation leaves the app as it was. A failed check explains the problem and keeps the action available.
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview keeps desktop integration switches and the update source visible. A summary links to Versions when a previous file is available to restore and to Launch options when custom arguments or environment variables are set.
@@ -49,7 +50,7 @@ When Library filters or Details tabs overflow, a horizontal scrollbar stays visi
 - The update source editor keeps its input and action buttons visible as instructions and validation messages scroll. It accepts an update string or a GitHub repository or release link. A link follows a unique matching AppImage on the repository's latest stable release.
 
 ### 3. Updates
-- **Check now** sits in the header. Check status and time appear above the results at every window width. During a check, the button keeps keyboard focus and repeated manual requests leave the current check running. Changing an update source from Updates can queue a fresh check.
+- **Check now** sits in the header. Check status and time appear above the results at every window width. During a check, the button shows a spinner and changes its visible label to **Checking…** where space permits. The button keeps its width and keyboard focus, and repeated manual requests leave the current check running. Changing an update source from Updates can queue a fresh check.
 - The first group shows updates the user can start, retry, or approve. Its bulk action counts the same apps. The first group gives way to check results when there are no jobs, including an explicit incomplete-check state.
 - Update activity shows queued, downloading, paused, verifying, staged, and failed jobs with their available controls. Row metadata groups version change, size, and source. Downloads show progress, speed, and ETA when known.
 - When a required SHA-256 checksum is unavailable, the activity row shows **Update blocked** and explains that the installed version stays in use. **Open release** opens the page for the detected GitHub release. When there is no release page, the row offers **Check again**. **Check now** can recheck all sources.

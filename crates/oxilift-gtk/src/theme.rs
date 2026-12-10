@@ -41,6 +41,11 @@ const HIGH_CONTRAST: &str = "
 .ox-nav > row:selected, .ox-nav > row.active, .ox-rail button.active, .ox-folder-chip {
   box-shadow: inset 0 0 0 1px @ox_border_strong;
 }
+.ox-view-switch > button:checked {
+  box-shadow: inset 0 0 0 1px @ox_border_strong;
+}
+.ox-dropzone { background-color: @ox_bg_window; border-color: @ox_accent_text; }
+.ox-dropzone-prompt { border-color: @ox_border_strong; box-shadow: none; }
 .ox-danger-panel, button.ox-danger-outline { border-color: @ox_danger; }
 ";
 
