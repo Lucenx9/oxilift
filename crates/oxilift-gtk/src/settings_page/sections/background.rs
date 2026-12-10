@@ -22,6 +22,7 @@ pub(super) fn row(ctx: &C, frequency: &gtk::DropDown) -> (String, gtk::Box) {
     };
     let (ctx, frequency) = (ctx.clone(), frequency.clone());
     let paths = ctx.backend.paths.clone();
+    frequency.set_sensitive(false);
     glib::spawn_future_local(async move {
         match blocking(move || BackgroundTimer::new(paths, executable)).await {
             Ok(Ok(timer)) => connect(&ctx, &control, &frequency, timer),
@@ -31,6 +32,7 @@ pub(super) fn row(ctx: &C, frequency: &gtk::DropDown) -> (String, gtk::Box) {
                 }
             }
         }
+        frequency.set_sensitive(true);
     });
     (title, row)
 }

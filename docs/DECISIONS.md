@@ -298,6 +298,9 @@ The background service uses the same offer comparison and notification
 preference. When a desktop notification service is available, it sends one
 summary for new offers while Oxilift is closed. When GTK opens during discovery,
 the report hands over those offers so the normal foreground policy applies.
+If desktop delivery fails, the report keeps the pending offers across checks
+while they remain available. Background delivery and GTK import use the same
+discovery lock so only one consumes a pending alert.
 
 ## D33 — *New AppImages* applies to opened and dropped files
 *Ask every time* goes through the review (D26). *Integrate automatically*

@@ -116,7 +116,8 @@ available for installations created by `setup.sh`. To check immediately, choose
 again also updates Oxilift, or repairs a damaged installation.
 
 To go back to the previous version after an update, turn off
-**Update Oxilift automatically**, quit Oxilift, and switch the active release:
+**Update Oxilift automatically** and **Check while Oxilift is closed** in
+**Settings → Updates**. Quit Oxilift, then switch the active release:
 
 ```sh
 ls ~/.local/lib/oxilift/releases

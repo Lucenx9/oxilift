@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::File;
+use std::io;
 use std::path::Path;
 
 use gtk::{gio, glib, prelude::*};
@@ -48,11 +50,36 @@ impl ScheduledCheck {
         serde_json::from_slice(&bytes).ok()
     }
 
+    pub(super) fn load_for_import(paths: &Paths) -> io::Result<Option<(Self, File)>> {
+        let Some(lease) = updates::try_discovery_lock(paths)? else {
+            return Ok(None);
+        };
+        Ok(Self::load(&paths.state_dir()).map(|report| (report, lease)))
+    }
+
+    fn pending_offers(&self, desktop_at: Option<u64>) -> &[String] {
+        if Some(self.result.at) > desktop_at {
+            self.result.notify_only.as_deref().unwrap_or_default()
+        } else {
+            &[]
+        }
+    }
+
     fn save(&self, state: &Path) -> anyhow::Result<()> {
         oxilift_core::fsutil::write_atomic(
             &state.join("scheduled-check.json"),
             &serde_json::to_vec(self)?,
         )?;
+        Ok(())
+    }
+
+    fn publish(&mut self, state: &Path, deliver: impl FnOnce(usize) -> bool) -> anyhow::Result<()> {
+        self.save(state)?;
+        let count = self.result.notify_only.as_ref().map_or(0, Vec::len);
+        if count > 0 && deliver(count) {
+            self.result.notify_only = Some(Vec::new());
+            self.save(state)?;
+        }
         Ok(())
     }
 }
@@ -79,25 +106,19 @@ fn publish_report(
     config: &Config,
     bus: Option<gio::DBusConnection>,
 ) -> anyhow::Result<()> {
-    let Some((mut report, new)) = check_due(paths, config)? else {
+    let Some(mut report) = check_due(paths, config)? else {
         return Ok(());
     };
-    let count = new.len();
-    let desktop = bus.filter(|bus| !app_is_open(bus));
-    report.result.notify_only = Some(if desktop.is_some() { Vec::new() } else { new });
-    report.save(&paths.state_dir())?;
-    if let Some(bus) = desktop {
-        if config.notifications.updates_available && count > 0 {
-            announce(&bus, count);
-        }
+    if !config.notifications.updates_available {
+        report.result.notify_only = Some(Vec::new());
     }
-    Ok(())
+    report.publish(&paths.state_dir(), |count| {
+        bus.filter(|bus| !app_is_open(bus))
+            .is_some_and(|bus| announce(&bus, count))
+    })
 }
 
-fn check_due(
-    paths: &Paths,
-    config: &Config,
-) -> anyhow::Result<Option<(ScheduledCheck, Vec<String>)>> {
+fn check_due(paths: &Paths, config: &Config) -> anyhow::Result<Option<ScheduledCheck>> {
     let state = paths.state_dir();
     let previous = ScheduledCheck::load(&state);
     let desktop = LastCheck::read(&state.join("last-check.json"));
@@ -112,8 +133,11 @@ fn check_due(
     }
     let client = Client::new(config.updates.github_token.clone())?;
     let (found, apps) = discover(paths, client)?;
+    let pending = previous.as_ref().map_or_else(BTreeSet::new, |report| {
+        report.pending_offers(desktop.at).iter().cloned().collect()
+    });
     let known = previous_offers(desktop, previous);
-    Ok(Some(make_report(found, &apps, known)))
+    Ok(Some(make_report(found, &apps, known, pending)))
 }
 
 fn previous_offers(
@@ -148,7 +172,8 @@ fn make_report(
     mut found: Found,
     apps: &[AppRecord],
     mut known: BTreeMap<String, Available>,
-) -> (ScheduledCheck, Vec<String>) {
+    mut pending: BTreeSet<String>,
+) -> ScheduledCheck {
     let current: HashMap<_, _> = apps.iter().map(|app| (&app.id, app)).collect();
     known.retain(|id, offer| current.get(id).is_some_and(|app| offer.still_applies(app)));
     let new = found
@@ -159,21 +184,22 @@ fn make_report(
                 .get(*id)
                 .is_none_or(|old| notification_offer_changed(old, offer))
         })
-        .map(|(id, _)| id.clone())
-        .collect();
+        .map(|(id, _)| id.clone());
+    pending.extend(new);
     known.retain(|id, _| found.failures.contains_key(id));
     found.keep_after_network_failure(Found {
         available: known.clone(),
         ..Found::default()
     });
     known.extend(found.available.clone());
-    (
-        ScheduledCheck {
-            result: found.into(),
-            known,
+    pending.retain(|id| found.available.contains_key(id));
+    ScheduledCheck {
+        result: CheckResult {
+            notify_only: Some(pending.into_iter().collect()),
+            ..found.into()
         },
-        new,
-    )
+        known,
+    }
 }
 
 fn calendar_due(interval: CheckInterval, last: Option<u64>, now: u64) -> bool {
@@ -211,7 +237,7 @@ fn app_is_open(bus: &gio::DBusConnection) -> bool {
         == Some((true,))
 }
 
-fn announce(bus: &gio::DBusConnection, count: usize) {
+fn announce(bus: &gio::DBusConnection, count: usize) -> bool {
     use glib::variant::ToVariant;
 
     let summary = plural("{n} update available", "{n} updates available", count);
@@ -226,7 +252,7 @@ fn announce(bus: &gio::DBusConnection, count: usize) {
         hints,
         -1i32,
     );
-    if let Err(error) = bus.call_sync(
+    match bus.call_sync(
         Some("org.freedesktop.Notifications"),
         "/org/freedesktop/Notifications",
         "org.freedesktop.Notifications",
@@ -237,7 +263,11 @@ fn announce(bus: &gio::DBusConnection, count: usize) {
         2_000,
         gio::Cancellable::NONE,
     ) {
-        tracing::debug!(%error, "could not show background update notification");
+        Ok(_) => true,
+        Err(error) => {
+            tracing::debug!(%error, "could not show background update notification");
+            false
+        }
     }
 }
 
@@ -296,8 +326,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_later_scheduled_network_failure_keeps_the_offer_without_announcing_it_again() {
+    fn editor_offer() -> (AppRecord, Available) {
         let app = serde_json::from_value(serde_json::json!({
             "id": "editor", "name": "Editor", "path": "/tmp/editor.AppImage",
             "size": 1, "sha256": "old", "kind": "Type2", "arch": "X86_64",
@@ -314,30 +343,45 @@ mod tests {
             "source_label": "Example", "installed": identity,
         }))
         .unwrap();
+        (app, offer)
+    }
+
+    #[test]
+    fn a_later_scheduled_network_failure_keeps_the_offer_without_announcing_it_again() {
+        let (app, offer) = editor_offer();
+        let identity = updates::InstalledIdentity::from_record(&app);
         let apps = [app];
-        let (first, new) = make_report(
+        let mut first = make_report(
             Found {
                 available: BTreeMap::from([("editor".into(), offer)]),
                 ..Found::default()
             },
             &apps,
             BTreeMap::new(),
+            BTreeSet::new(),
         );
-        assert_eq!(new, ["editor"]);
+        let state = tempfile::tempdir().unwrap();
+        first
+            .publish(state.path(), |count| {
+                assert_eq!(count, 1);
+                true
+            })
+            .unwrap();
         let failure = serde_json::from_value(serde_json::json!({
             "installed": identity,
             "message": { "kind": "http", "value": { "host": "example.org", "status": 503 } }
         }))
         .unwrap();
-        let (later, new) = make_report(
+        let later = make_report(
             Found {
                 failures: BTreeMap::from([("editor".into(), failure)]),
                 ..Found::default()
             },
             &apps,
             first.known,
+            BTreeSet::new(),
         );
-        assert!(new.is_empty());
+        assert!(later.pending_offers(None).is_empty());
         assert_eq!(
             later.result.found.available["editor"]
                 .new_version
@@ -345,5 +389,37 @@ mod tests {
             Some("2")
         );
         assert!(later.result.found.failures.contains_key("editor"));
+    }
+
+    #[test]
+    fn an_undelivered_alert_survives_an_unchanged_check_until_gtk_imports_it() {
+        let (app, offer) = editor_offer();
+        let apps = [app];
+        let found = || Found {
+            available: BTreeMap::from([("editor".into(), offer.clone())]),
+            ..Found::default()
+        };
+        let state = tempfile::tempdir().unwrap();
+        let mut first = make_report(found(), &apps, BTreeMap::new(), BTreeSet::new());
+        first
+            .publish(state.path(), |count| {
+                assert_eq!(count, 1);
+                false
+            })
+            .unwrap();
+        let first = ScheduledCheck::load(state.path()).unwrap();
+        assert_eq!(first.pending_offers(None), ["editor"]);
+
+        let pending = first.pending_offers(None).iter().cloned().collect();
+        let second = make_report(found(), &apps, first.known, pending);
+        assert_eq!(second.pending_offers(None), ["editor"]);
+
+        let pending = second
+            .pending_offers(Some(second.result.at))
+            .iter()
+            .cloned()
+            .collect();
+        let third = make_report(found(), &apps, second.known, pending);
+        assert!(third.pending_offers(None).is_empty());
     }
 }

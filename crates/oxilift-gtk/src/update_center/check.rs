@@ -92,7 +92,7 @@ impl CheckFailure {
 }
 
 impl Found {
-    /// A failed follow-up cannot disprove the offer just received from the service.
+    /// A temporary network error does not disprove a previously discovered offer.
     pub(super) fn keep_after_network_failure(&mut self, previous: Self) {
         let still_known = |id: &String| {
             self.failures

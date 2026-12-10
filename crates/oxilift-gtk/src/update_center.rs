@@ -31,9 +31,7 @@ pub(crate) mod scheduled;
 mod state;
 
 use cache::{CheckSaver, LastCheck};
-#[cfg(test)]
-use check::Found;
-use check::{check_all, installed_apps, is_due};
+use check::{check_all, installed_apps, is_due, Found};
 pub use compare::Unverified;
 use compare::{run_comparison, ActiveComparison, CompareMessage, CompareRequest, CompareState};
 use scheduled::{CheckResult, ScheduledCheck};
@@ -243,17 +241,17 @@ impl UpdateCenter {
             return;
         }
         let weak = self.me.clone();
-        let state_dir = self.paths.state_dir();
+        let paths = self.paths.clone();
         glib::spawn_future_local(async move {
-            let report = blocking(move || ScheduledCheck::load(&state_dir)).await;
+            let report = blocking(move || ScheduledCheck::load_for_import(&paths)).await;
             let Some(center) = weak.upgrade() else { return };
             if center.state.borrow().checking {
                 return;
             }
-            let stale = report
-                .ok()
-                .flatten()
-                .is_some_and(|report| center.import_scheduled(report));
+            let stale = match report {
+                Ok(Ok(Some((report, lease)))) => center.import_scheduled(report, Some(lease)),
+                _ => false,
+            };
             let last = if stale {
                 None
             } else {
@@ -266,7 +264,7 @@ impl UpdateCenter {
     }
 
     /// Returns whether the current library needs another check.
-    fn import_scheduled(&self, mut report: ScheduledCheck) -> bool {
+    fn import_scheduled(&self, mut report: ScheduledCheck, lease: Option<File>) -> bool {
         let last = self.state.borrow().last_checked;
         let at = Some(report.result.at);
         if at < last {
@@ -277,7 +275,7 @@ impl UpdateCenter {
             return !unchanged && self.state.borrow().examined == report.result.found.examined;
         }
         let retries = std::mem::take(&mut *self.retry.borrow_mut());
-        self.finish_check(Ok(report.result), retries, None);
+        self.finish_check(Ok(report.result), retries, lease);
         !unchanged
     }
 
@@ -402,12 +400,7 @@ impl UpdateCenter {
         // Retries first: they were asked for, so they install without a
         // second confirmation.
         self.resume_retries(retries);
-        if self.auto_download.get() {
-            let idle = self.state.borrow().idle();
-            for id in idle {
-                self.enqueue(&id);
-            }
-        }
+        self.enqueue_after_check();
         self.notify(Change::List);
         if !new.is_empty() {
             self.notify(Change::Found(new));
@@ -436,6 +429,18 @@ impl UpdateCenter {
                 .set(self.check_again.get() || self.manual_requested.get());
         }
         new
+    }
+
+    fn enqueue_after_check(&self) {
+        if !self.auto_download.get() {
+            return;
+        }
+        let idle = self.state.borrow().idle();
+        for id in idle {
+            if !self.state.borrow().failures.contains_key(&id) {
+                self.enqueue(&id);
+            }
+        }
     }
 
     fn save_check(&self) {
@@ -738,6 +743,9 @@ impl UpdateCenter {
     /// Starts the retried updates a check found again.
     fn resume_retries(&self, retry: HashSet<String>) {
         for id in retry {
+            if self.state.borrow().failures.contains_key(&id) {
+                continue;
+            }
             let ready = self
                 .state
                 .borrow()
@@ -843,12 +851,15 @@ async fn run_check(
             let unchanged = result.found.reconcile(lock(&library).apps());
             Ok((result, lease, !unchanged || request.interval.is_none()))
         }
-        report => {
+        _ => {
             let apps = lock(&library).apps().to_vec();
             let mut found = check_all(client, apps).await;
-            if let Some(report) = report.filter(|report| Some(report.at) == request.last_checked) {
-                found.keep_after_network_failure(report.found);
-            }
+            let previous = LastCheck::read(&paths.state_dir().join("last-check.json"));
+            found.keep_after_network_failure(Found {
+                available: previous.available,
+                unverified: previous.unverified,
+                ..Found::default()
+            });
             found.reconcile(lock(&library).apps());
             Ok((found.into(), lease, false))
         }
@@ -988,6 +999,77 @@ mod tests {
     }
 
     #[test]
+    fn repeated_network_failures_keep_the_latest_cached_offer() {
+        with_update_center(|center| {
+            let mut app = example_app();
+            app.path = center.paths.state_dir().join("example.AppImage");
+            app.update_info =
+                Some("gh-releases-direct|example|project|latest|example.AppImage".into());
+            std::fs::create_dir_all(center.paths.state_dir()).unwrap();
+            std::fs::write(&app.path, b"example").unwrap();
+            oxilift_core::fsutil::write_atomic(
+                &center.paths.library_file(),
+                &serde_json::to_vec(&[&app]).unwrap(),
+            )
+            .unwrap();
+            *lock(&center.library) = Library::open(center.paths.clone()).unwrap();
+            let offer = serde_json::from_value(serde_json::json!({
+                "app_id": "example",
+                "new_version": "2",
+                "url": "https://example.org/example.AppImage",
+                "source_label": "GitHub",
+                "installed": updates::InstalledIdentity::from_record(&app),
+            }))
+            .unwrap();
+            let mut previous = LastCheck::default();
+            previous.at = Some(2);
+            previous.available.insert(app.id.clone(), offer);
+            let scheduled = CheckResult {
+                at: 2,
+                found: Found {
+                    available: previous.available.clone(),
+                    ..Found::default()
+                },
+                notify_only: Some(Vec::new()),
+            };
+            oxilift_core::fsutil::write_atomic(
+                &center.paths.state_dir().join("scheduled-check.json"),
+                &serde_json::to_vec(&scheduled).unwrap(),
+            )
+            .unwrap();
+            let client = Client::new(None)
+                .unwrap()
+                .with_api_base("https://127.0.0.1:0");
+            for timestamp in [3, 4] {
+                oxilift_core::fsutil::write_atomic(
+                    &center.last_check_file,
+                    &serde_json::to_vec(&previous).unwrap(),
+                )
+                .unwrap();
+                let (result, _lease, check_again) = runtime()
+                    .block_on(run_check(
+                        client.clone(),
+                        center.library.clone(),
+                        center.paths.clone(),
+                        CheckRequest {
+                            interval: None,
+                            last_checked: previous.at,
+                        },
+                    ))
+                    .unwrap();
+                assert!(!check_again);
+                assert!(result.found.failures.contains_key(&app.id));
+                assert_eq!(
+                    result.found.available[&app.id].new_version.as_deref(),
+                    Some("2")
+                );
+                previous.at = Some(timestamp);
+                previous.available = result.found.available;
+            }
+        });
+    }
+
+    #[test]
     fn a_background_report_from_another_library_snapshot_requires_a_fresh_check() {
         with_update_center(|center| {
             let app = example_app();
@@ -1001,10 +1083,10 @@ mod tests {
             };
             let bytes = serde_json::to_vec(&result).unwrap();
             let report = || serde_json::from_slice(&bytes).unwrap();
-            assert!(center.import_scheduled(report()));
+            assert!(center.import_scheduled(report(), None));
             assert_eq!(center.state().last_checked, Some(2));
             // Still stale on the next tick if automatic checks were paused.
-            assert!(center.import_scheduled(report()));
+            assert!(center.import_scheduled(report(), None));
             center.finish_check(
                 Ok(CheckResult {
                     at: 2,
@@ -1014,7 +1096,7 @@ mod tests {
                 HashSet::new(),
                 None,
             );
-            assert!(!center.import_scheduled(report()));
+            assert!(!center.import_scheduled(report(), None));
         });
     }
 
