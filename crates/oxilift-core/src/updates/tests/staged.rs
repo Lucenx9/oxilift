@@ -16,6 +16,63 @@ async fn polls_staged_app_after_it_exits() {
     staged_update(false).await;
 }
 
+#[tokio::test]
+async fn update_all_stages_a_running_app_and_resumes_without_another_download() {
+    use sha2::Digest as _;
+
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let bytes = fixture(ID, "2.0").bytes();
+    let digest = hex::encode(sha2::Sha256::digest(&bytes));
+    let mut asset = server.asset("Demo-2.AppImage", Some(&digest));
+    asset["size"] = serde_json::json!(bytes.len());
+    server.json(
+        "/repos/someone/demo/releases/latest",
+        serde_json::json!({"tag_name": "v2.0", "assets": [asset]}),
+    );
+    server.body("/assets/Demo-2.AppImage", bytes.clone());
+    let config = UpdaterConfig {
+        policy: crate::config::UpdatePolicy::DownloadAndAsk,
+        ..CFG
+    };
+    let mut process = running_app(&old).await;
+    let first = tokio::time::timeout(
+        TIMEOUT,
+        update_all(
+            Library::open_exclusive(h.paths.clone()).unwrap(),
+            server.client(),
+            config,
+        ),
+    )
+    .await;
+    process.kill().unwrap();
+    process.wait().unwrap();
+    assert_eq!(first.unwrap().get(ID), Some(&BatchStatus::Staged));
+    assert_eq!(Library::read_apps(&h.paths).unwrap()[0], old);
+
+    let resumed = tokio::time::timeout(
+        TIMEOUT,
+        update_all(
+            Library::open_exclusive(h.paths.clone()).unwrap(),
+            server.client(),
+            config,
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resumed.get(ID), Some(&BatchStatus::Installed));
+    assert_eq!(
+        server.requests(),
+        [
+            "/repos/someone/demo/releases/latest",
+            "/assets/Demo-2.AppImage"
+        ]
+    );
+    let current = Library::read_apps(&h.paths).unwrap().remove(0);
+    assert_installed(&current, &old, &bytes);
+}
+
 #[test]
 fn updater_can_be_constructed_outside_its_runtime() {
     let h = Harness::new();

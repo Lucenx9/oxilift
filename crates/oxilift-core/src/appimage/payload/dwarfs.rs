@@ -16,6 +16,10 @@ use process::Readers;
 const MAX_TREE_JSON: u64 = 16 << 20;
 const MAX_PATH_BYTES: usize = 32 << 20;
 
+pub(in crate::appimage) fn readers_available() -> bool {
+    process::tools_directory().is_ok()
+}
+
 pub(crate) fn read(file: File, offset: u64, scope: Scope) -> Result<Payload, InspectError> {
     let reader = Readers::open(file, offset).map_err(payload_error)?;
     let listing = reader.list(MAX_TREE_JSON).map_err(payload_error)?;

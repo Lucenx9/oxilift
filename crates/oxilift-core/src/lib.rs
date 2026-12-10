@@ -7,6 +7,7 @@
 pub mod appimage;
 pub mod config;
 pub mod desktop_entry;
+pub mod diagnostics;
 pub mod fsutil;
 pub mod host;
 pub mod integration;

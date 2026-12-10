@@ -11,30 +11,59 @@ use serde::Serialize;
 
 use crate::i18n::{fill, gettext};
 
+mod doctor;
+mod update;
+
+enum Command {
+    List,
+    Install,
+    Update,
+    Rollback,
+    Doctor,
+}
+
+impl Command {
+    fn parse(name: &str) -> Option<(Self, &'static str)> {
+        Some(match name {
+            "list" => (Self::List, "oxilift list [--json]"),
+            "install" => (Self::Install, "oxilift install [--] FILE"),
+            "update" => (Self::Update, "oxilift update --all"),
+            "rollback" => (Self::Rollback, "oxilift rollback [--] APP"),
+            "doctor" => (Self::Doctor, "oxilift doctor"),
+            _ => return None,
+        })
+    }
+
+    fn execute(self, args: &[OsString]) -> Option<anyhow::Result<()>> {
+        Some(match (self, args) {
+            (Self::List, []) => list(false),
+            (Self::List, [flag]) if flag == "--json" => list(true),
+            (Self::Install, [path]) if !path.as_encoded_bytes().starts_with(b"-") => {
+                install(Path::new(path))
+            }
+            (Self::Install, [separator, path]) if separator == "--" => install(Path::new(path)),
+            (Self::Update, [flag]) if flag == "--all" => update::all(),
+            (Self::Rollback, [id]) if !id.as_encoded_bytes().starts_with(b"-") => {
+                rollback(id.to_str()?)
+            }
+            (Self::Rollback, [separator, id]) if separator == "--" => rollback(id.to_str()?),
+            (Self::Doctor, []) => doctor::run(),
+            _ => return None,
+        })
+    }
+}
+
 pub fn run(args: &[OsString]) -> Option<ExitCode> {
     let (name, args) = args.split_first()?;
-    let name = name.to_str()?;
-    let syntax = match name {
-        "list" => "oxilift list [--json]",
-        "install" => "oxilift install [--] FILE",
-        _ => return None,
-    };
+    let (command, syntax) = Command::parse(name.to_str()?)?;
     crate::i18n::set_language(None);
-    let result = match (name, args) {
-        (_, [flag]) if flag == "--help" || flag == "-h" => {
-            println!("{}", fill("Usage: {}", &[syntax]));
-            return Some(ExitCode::SUCCESS);
-        }
-        ("list", []) => list(false),
-        ("list", [flag]) if flag == "--json" => list(true),
-        ("install", [path]) if !path.as_encoded_bytes().starts_with(b"-") => {
-            install(Path::new(path))
-        }
-        ("install", [separator, path]) if separator == "--" => install(Path::new(path)),
-        _ => {
-            eprintln!("{}", fill("Usage: {}", &[syntax]));
-            return Some(ExitCode::new(2));
-        }
+    if matches!(args, [flag] if flag == "--help" || flag == "-h") {
+        println!("{}", fill("Usage: {}", &[syntax]));
+        return Some(ExitCode::SUCCESS);
+    }
+    let Some(result) = command.execute(args) else {
+        eprintln!("{}", fill("Usage: {}", &[syntax]));
+        return Some(ExitCode::new(2));
     };
     Some(report(result))
 }
@@ -120,6 +149,52 @@ fn install(path: &Path) -> anyhow::Result<()> {
         );
     }
     writeln!(io::stdout().lock(), "{}", app.id)?;
+    Ok(())
+}
+
+fn open_writer() -> anyhow::Result<(Library, Config)> {
+    let paths = Paths::from_env();
+    let mut library = Library::open_exclusive(paths.clone()).map_err(install_error)?;
+    let config = Config::load(&paths.config_file())
+        .map_err(|_| anyhow::Error::msg(gettext("Configuration: unreadable")))?;
+    library.set_apps_dir(
+        paths
+            .with_apps_dir(config.storage.apps_dir.clone())
+            .apps_dir,
+    );
+    Ok((library, config))
+}
+
+fn rollback(selector: &str) -> anyhow::Result<()> {
+    let (mut library, config) = open_writer()?;
+    let app = if let Some(app) = library.get(selector) {
+        app
+    } else {
+        let mut matches = library.apps().iter().filter(|app| {
+            [&app.id, &app.name, &app.command_name()]
+                .into_iter()
+                .any(|name| name.eq_ignore_ascii_case(selector))
+        });
+        match (matches.next(), matches.next()) {
+            (Some(app), None) => app,
+            _ => {
+                return Err(anyhow::Error::msg(gettext(
+                    "Choose an unambiguous app ID from oxilift list.",
+                )))
+            }
+        }
+    };
+    let id = app.id.clone();
+    let version = app
+        .versions
+        .first()
+        .ok_or_else(|| anyhow::Error::msg(gettext("No previous version to restore.")))?
+        .sha256
+        .clone();
+    library
+        .rollback(&id, &version, config.storage.keep_versions)
+        .map_err(install_error)?;
+    writeln!(io::stdout().lock(), "{}", id.escape_debug())?;
     Ok(())
 }
 

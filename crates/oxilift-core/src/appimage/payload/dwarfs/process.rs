@@ -136,7 +136,7 @@ fn wait(child: &mut Child, deadline: Instant, tool: &str) -> io::Result<()> {
     ))
 }
 
-fn tools_directory() -> io::Result<PathBuf> {
+pub(super) fn tools_directory() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let private = exe
         .parent()

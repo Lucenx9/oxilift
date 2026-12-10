@@ -497,3 +497,11 @@ Paths through Oxilift launchers are rejected before recovery, which can remove
 or retarget links used by the selected path.
 Relative apps folders resolve from the user's home so scripts and the desktop
 app use the same location regardless of their working directories.
+
+`update --all` is an explicit request to apply available updates, including
+verified staged jobs from a prior run. It uses the desktop updater, observes
+the checksum policy, and returns after staging downloads for running apps.
+It leaves releases that need an explicit file comparison (D46) for review.
+`rollback` selects the most recently retained version, then delegates digest
+checks and placement to the library. `doctor` checks the saved snapshot and
+system capabilities without locking the library or running recovery.

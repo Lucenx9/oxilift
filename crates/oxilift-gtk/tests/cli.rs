@@ -56,6 +56,54 @@ fn native_image(version: &str) -> Fixture {
 }
 
 #[test]
+fn rollback_restores_the_previous_version_by_command_name() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    for (name, version) in [("Demo-1.AppImage", "1"), ("Demo-2.AppImage", "2")] {
+        native_image(version)
+            .write_to(&home.path().join(name))
+            .unwrap();
+        success(oxilift(&home).args(["install", name]).output().unwrap());
+    }
+    let output = success(oxilift(&home).args(["rollback", "demo"]).output().unwrap());
+    assert_eq!(output, b"cli-demo\n");
+    assert_eq!(
+        Library::read_apps(&paths).unwrap()[0].version.as_deref(),
+        Some("1")
+    );
+}
+
+#[test]
+fn doctor_reports_a_broken_library_without_writing_to_it() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    fs::create_dir_all(paths.state_dir()).unwrap();
+    fs::write(paths.library_file(), b"broken").unwrap();
+    let output = oxilift(&home).arg("doctor").output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Library: unreadable"));
+    let saved = fs::read(paths.library_file()).unwrap();
+    assert_eq!(saved, b"broken");
+    assert!(!paths.library_lock_file().exists());
+}
+
+#[test]
+fn update_all_skips_apps_without_supported_update_sources() {
+    let home = tempfile::tempdir().unwrap();
+    native_image("1")
+        .write_to(&home.path().join("Demo.AppImage"))
+        .unwrap();
+    success(
+        oxilift(&home)
+            .args(["install", "Demo.AppImage"])
+            .output()
+            .unwrap(),
+    );
+    let output = success(oxilift(&home).args(["update", "--all"]).output().unwrap());
+    assert_eq!(output, b"cli-demo\tNo supported update source.\n");
+}
+
+#[test]
 fn installing_a_retained_version_preserves_the_source() {
     let home = tempfile::tempdir().unwrap();
     let paths = Paths::under(home.path());

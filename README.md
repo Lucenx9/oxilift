@@ -166,6 +166,9 @@ for other distributions.
 oxilift list
 oxilift list --json
 oxilift install ./app.AppImage
+oxilift update --all
+oxilift rollback obsidian
+oxilift doctor
 ```
 
 These commands use the desktop app’s library and work without a display.
@@ -182,7 +185,22 @@ before installing from the command line.
 Pass the AppImage file or a link to the file. Oxilift rejects paths that go
 through one of its launchers because library updates can change those links.
 
-Use `list --help` or `install --help` for syntax. The exit status is `0` on
+`update --all` checks supported sources and applies available updates using the
+configured checksum policy. An update for a running app is staged. Once the app
+quits, open Oxilift or run `update --all` again to apply it. Releases that require
+a file comparison are listed as **Release to check** and leave the installed
+image in place. Apps without a supported source are reported and skipped.
+
+`rollback APP` restores the most recently retained version and prints the app
+ID. Use the ID from `list` or a unique app name or command name. Close the app
+being rolled back before running the command.
+
+`doctor` checks configuration, installed files, launcher links, and local
+runtime support. It works while the desktop app is open. FUSE and DwarFS
+availability are informational.
+
+Close the desktop app before running `update --all` or `rollback`. Use `--help`
+after a command for syntax. The exit status is `0` on
 success, `1` on an operation failure, or `2` for invalid command arguments.
 Diagnostics go to standard error.
 

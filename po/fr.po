@@ -13,6 +13,59 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: crates/oxilift-gtk/src/cli.rs:159 crates/oxilift-gtk/src/cli/doctor.rs:31
+msgid "Configuration: unreadable"
+msgstr "Configuration : illisible"
+
+#: crates/oxilift-gtk/src/cli.rs:182
+msgid "Choose an unambiguous app ID from oxilift list."
+msgstr "Choisissez un identifiant d’application unique dans oxilift list."
+
+#: crates/oxilift-gtk/src/cli.rs:191
+msgid "No previous version to restore."
+msgstr "Aucune version précédente à restaurer."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:25
+msgid "DwarFS readers"
+msgstr "Outils de lecture DwarFS"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:29
+msgid "Configuration: readable"
+msgstr "Configuration : lisible"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:34
+msgid "Library: unreadable"
+msgstr "Bibliothèque : illisible"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:35
+#: crates/oxilift-gtk/src/cli/doctor.rs:52
+msgid "Diagnostics found problems."
+msgstr "Le diagnostic a détecté des problèmes."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:42
+msgid "AppImage is not executable."
+msgstr "L’AppImage n’est pas exécutable."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:44
+msgid "The launcher link is missing or incorrect."
+msgstr "Le lien de lancement est absent ou incorrect."
+
+#: crates/oxilift-gtk/src/cli/update.rs:35
+msgid "Some updates could not be completed."
+msgstr "Certaines mises à jour n’ont pas pu être terminées."
+
+#: crates/oxilift-gtk/src/cli/update.rs:43
+msgid "Update staged. Open Oxilift after the app quits."
+msgstr "La mise à jour est prête. Ouvrez Oxilift après avoir quitté l’application."
+
+#: crates/oxilift-gtk/src/cli/update.rs:44
+msgid "Up to date"
+msgstr "À jour"
+
+#: crates/oxilift-gtk/src/cli/update.rs:49
+msgid "Update could not be completed."
+msgstr "La mise à jour n’a pas pu être terminée."
+
 #: crates/oxilift-gtk/src/cli.rs:138
 msgid "An Oxilift launcher was selected. Choose the AppImage file to install."
 msgstr "Un lanceur Oxilift a été sélectionné. Choisissez le fichier AppImage à installer."

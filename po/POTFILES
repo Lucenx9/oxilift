@@ -1,6 +1,8 @@
 crates/oxilift-gtk/src/app.rs
 crates/oxilift-gtk/src/cards.rs
 crates/oxilift-gtk/src/cli.rs
+crates/oxilift-gtk/src/cli/doctor.rs
+crates/oxilift-gtk/src/cli/update.rs
 crates/oxilift-gtk/src/details/files.rs
 crates/oxilift-gtk/src/details/hero.rs
 crates/oxilift-gtk/src/details/launch.rs

@@ -13,6 +13,59 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: crates/oxilift-gtk/src/cli.rs:159 crates/oxilift-gtk/src/cli/doctor.rs:31
+msgid "Configuration: unreadable"
+msgstr "設定：無法讀取"
+
+#: crates/oxilift-gtk/src/cli.rs:182
+msgid "Choose an unambiguous app ID from oxilift list."
+msgstr "請從 oxilift list 選擇唯一的應用程式 ID。"
+
+#: crates/oxilift-gtk/src/cli.rs:191
+msgid "No previous version to restore."
+msgstr "沒有可還原的舊版本。"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:25
+msgid "DwarFS readers"
+msgstr "DwarFS 讀取工具"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:29
+msgid "Configuration: readable"
+msgstr "設定：可以讀取"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:34
+msgid "Library: unreadable"
+msgstr "應用程式庫：無法讀取"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:35
+#: crates/oxilift-gtk/src/cli/doctor.rs:52
+msgid "Diagnostics found problems."
+msgstr "診斷發現問題。"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:42
+msgid "AppImage is not executable."
+msgstr "AppImage 檔案無法執行。"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:44
+msgid "The launcher link is missing or incorrect."
+msgstr "啟動連結遺失或不正確。"
+
+#: crates/oxilift-gtk/src/cli/update.rs:35
+msgid "Some updates could not be completed."
+msgstr "部分更新無法完成。"
+
+#: crates/oxilift-gtk/src/cli/update.rs:43
+msgid "Update staged. Open Oxilift after the app quits."
+msgstr "更新已準備就緒。請在應用程式結束後開啟 Oxilift。"
+
+#: crates/oxilift-gtk/src/cli/update.rs:44
+msgid "Up to date"
+msgstr "已是最新版本"
+
+#: crates/oxilift-gtk/src/cli/update.rs:49
+msgid "Update could not be completed."
+msgstr "更新無法完成。"
+
 #: crates/oxilift-gtk/src/cli.rs:138
 msgid "An Oxilift launcher was selected. Choose the AppImage file to install."
 msgstr "選取的是 Oxilift 啟動器。請選擇要安裝的 AppImage 檔案。"

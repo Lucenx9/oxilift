@@ -17,10 +17,12 @@ use crate::config::{Config, UpdatePolicy};
 use crate::library::{AppRecord, Library, LibraryError};
 use crate::{fsutil, launcher, paths::Paths};
 
+mod batch;
 pub(super) mod history;
 mod job;
 mod staged;
 
+pub use batch::{update_all, BatchStatus};
 use history::{History, HistoryEntry};
 pub(super) use job::Job;
 use job::{Activity, Approval, Control};
@@ -65,7 +67,13 @@ struct Inner {
     slots_changed: Notify,
     staged: watch::Sender<()>,
     history: History,
+    execution: Execution,
+}
+
+#[derive(Debug)]
+struct Execution {
     runtime: Handle,
+    batch: bool,
 }
 
 enum Work {
@@ -83,6 +91,24 @@ impl Updater {
         cfg: UpdaterConfig,
         runtime: Handle,
     ) -> (Self, mpsc::UnboundedReceiver<UpdateEvent>) {
+        let (updater, events, _) = Self::start(
+            client,
+            library,
+            cfg,
+            Execution {
+                runtime,
+                batch: false,
+            },
+        );
+        (updater, events)
+    }
+
+    fn start(
+        client: Client,
+        library: Arc<Mutex<Library>>,
+        cfg: UpdaterConfig,
+        execution: Execution,
+    ) -> (Self, mpsc::UnboundedReceiver<UpdateEvent>, Vec<String>) {
         let (events, receiver) = mpsc::unbounded_channel();
         let paths = lock(&library).paths().clone();
         let history = History::new(paths.history_file());
@@ -98,13 +124,17 @@ impl Updater {
             slots_changed: Notify::new(),
             staged: watch::Sender::new(()),
             history,
-            runtime,
+            execution,
         };
         let updater = Self(Arc::new(inner));
+        let mut recovered = Vec::new();
         for pending in staged::recover(&updater.0.paths) {
-            updater.start_job(Work::Recover(Box::new(pending)));
+            let id = pending.record.entry.app_id.clone();
+            if updater.start_job(Work::Recover(Box::new(pending))) {
+                recovered.push(id);
+            }
         }
-        (updater, receiver)
+        (updater, receiver, recovered)
     }
 
     pub fn set_config(&self, cfg: UpdaterConfig) {
@@ -145,7 +175,11 @@ impl Updater {
         }
         let (sender, control) = watch::channel(Control {
             activity: Activity::Active,
-            approval,
+            approval: if self.0.execution.batch {
+                Approval::Granted
+            } else {
+                approval
+            },
         });
         jobs.insert(app_id.clone(), sender.clone());
         let mut job = Job {
@@ -158,7 +192,7 @@ impl Updater {
         };
         job.send_state();
         let inner = Arc::clone(&self.0);
-        self.0.runtime.spawn(async move {
+        self.0.execution.runtime.spawn(async move {
             inner.run_job(&mut job, work).await;
         });
         true
@@ -256,9 +290,9 @@ impl Inner {
             }
         };
         let final_state = match result {
-            Ok(()) => {
-                entry.ok = true;
-                JobState::Installed
+            Ok(state) => {
+                entry.ok = state == JobState::Installed;
+                state
             }
             Err(UpdateError::Cancelled) => {
                 entry.note = "cancelled".into();
@@ -275,18 +309,20 @@ impl Inner {
                 })
             }
         };
-        entry.at = fsutil::now();
-        let inner = Arc::clone(self);
-        let staged_dir = job.staged_dir.take();
-        if let Err(error) = tokio::task::spawn_blocking(move || {
-            if let Some(dir) = staged_dir {
-                staged::remove(&dir);
+        if final_state != JobState::Staged {
+            entry.at = fsutil::now();
+            let inner = Arc::clone(self);
+            let staged_dir = job.staged_dir.take();
+            if let Err(error) = tokio::task::spawn_blocking(move || {
+                if let Some(dir) = staged_dir {
+                    staged::remove(&dir);
+                }
+                inner.history.push(entry);
+            })
+            .await
+            {
+                tracing::warn!(%error, "could not record update history");
             }
-            inner.history.push(entry);
-        })
-        .await
-        {
-            tracing::warn!(%error, "could not record update history");
         }
         let mut jobs = lock(&self.jobs);
         jobs.remove(&job.app_id);
@@ -298,7 +334,7 @@ impl Inner {
         job: &mut Job,
         available: &Available,
         entry: &mut HistoryEntry,
-    ) -> Result<(), UpdateError> {
+    ) -> Result<JobState, UpdateError> {
         let inner = Arc::clone(self);
         let id = available.app_id.clone();
         let app = tokio::task::spawn_blocking(move || inner.installed_app(&id)).await??;
@@ -335,7 +371,7 @@ impl Inner {
         job: &mut Job,
         pending: staged::Pending,
         entry: &HistoryEntry,
-    ) -> Result<(), UpdateError> {
+    ) -> Result<JobState, UpdateError> {
         job.ready(JobState::Verifying).await?;
         let inner = Arc::clone(self);
         let installation = tokio::task::spawn_blocking(move || {
@@ -344,9 +380,9 @@ impl Inner {
         })
         .await??;
         if let Some(installation) = installation {
-            self.apply(job, installation, entry).await?;
+            return self.apply(job, installation, entry).await;
         }
-        Ok(())
+        Ok(JobState::Installed)
     }
 
     fn installed_app(&self, id: &str) -> Result<AppRecord, UpdateError> {
@@ -390,7 +426,7 @@ impl Inner {
         job: &mut Job,
         mut installation: Installation,
         entry: &HistoryEntry,
-    ) -> Result<(), UpdateError> {
+    ) -> Result<JobState, UpdateError> {
         let mut staged = self.staged.subscribe();
         let mut phase = JobState::Verifying;
         loop {
@@ -403,24 +439,17 @@ impl Inner {
             })
             .await??;
             let Some((pending, wait)) = retry else {
-                return Ok(());
+                return Ok(JobState::Installed);
             };
+            if self.execution.batch && wait == JobState::Staged {
+                return Ok(JobState::Staged);
+            }
             installation = pending;
             if installation.image.staged() {
                 job.staged_dir = installation.image.path().parent().map(Path::to_owned);
             }
             phase = wait;
-            if matches!(phase, JobState::Staged | JobState::AwaitingApproval) {
-                if job.state != phase {
-                    job.downloaded(installation.image.checksum.is_some());
-                }
-                job.emit(phase.clone());
-                tokio::select! {
-                    _ = job.control.changed() => {}
-                    _ = staged.changed() => {}
-                    _ = tokio::time::sleep(Duration::from_secs(3)), if phase == JobState::Staged => {}
-                }
-            }
+            wait_to_apply(job, &installation, &phase, &mut staged).await;
         }
     }
 
@@ -473,6 +502,26 @@ impl Inner {
             }
             Err(error) => Err(error.into()),
         }
+    }
+}
+
+async fn wait_to_apply(
+    job: &mut Job,
+    installation: &Installation,
+    phase: &JobState,
+    staged: &mut watch::Receiver<()>,
+) {
+    if !matches!(phase, JobState::Staged | JobState::AwaitingApproval) {
+        return;
+    }
+    if job.state != *phase {
+        job.downloaded(installation.image.checksum.is_some());
+    }
+    job.emit(phase.clone());
+    tokio::select! {
+        _ = job.control.changed() => {}
+        _ = staged.changed() => {}
+        _ = tokio::time::sleep(Duration::from_secs(3)), if *phase == JobState::Staged => {}
     }
 }
 

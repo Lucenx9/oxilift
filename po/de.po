@@ -13,6 +13,59 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: crates/oxilift-gtk/src/cli.rs:159 crates/oxilift-gtk/src/cli/doctor.rs:31
+msgid "Configuration: unreadable"
+msgstr "Konfiguration: nicht lesbar"
+
+#: crates/oxilift-gtk/src/cli.rs:182
+msgid "Choose an unambiguous app ID from oxilift list."
+msgstr "Wählen Sie eine eindeutige App-ID aus oxilift list."
+
+#: crates/oxilift-gtk/src/cli.rs:191
+msgid "No previous version to restore."
+msgstr "Keine frühere Version zum Wiederherstellen."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:25
+msgid "DwarFS readers"
+msgstr "DwarFS-Lesewerkzeuge"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:29
+msgid "Configuration: readable"
+msgstr "Konfiguration: lesbar"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:34
+msgid "Library: unreadable"
+msgstr "Bibliothek: nicht lesbar"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:35
+#: crates/oxilift-gtk/src/cli/doctor.rs:52
+msgid "Diagnostics found problems."
+msgstr "Die Diagnose hat Probleme gefunden."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:42
+msgid "AppImage is not executable."
+msgstr "Das AppImage ist nicht ausführbar."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:44
+msgid "The launcher link is missing or incorrect."
+msgstr "Der Startlink fehlt oder ist fehlerhaft."
+
+#: crates/oxilift-gtk/src/cli/update.rs:35
+msgid "Some updates could not be completed."
+msgstr "Einige Aktualisierungen konnten nicht abgeschlossen werden."
+
+#: crates/oxilift-gtk/src/cli/update.rs:43
+msgid "Update staged. Open Oxilift after the app quits."
+msgstr "Die Aktualisierung ist vorbereitet. Öffnen Sie Oxilift, nachdem die App beendet wurde."
+
+#: crates/oxilift-gtk/src/cli/update.rs:44
+msgid "Up to date"
+msgstr "Auf dem neuesten Stand"
+
+#: crates/oxilift-gtk/src/cli/update.rs:49
+msgid "Update could not be completed."
+msgstr "Die Aktualisierung konnte nicht abgeschlossen werden."
+
 #: crates/oxilift-gtk/src/cli.rs:138
 msgid "An Oxilift launcher was selected. Choose the AppImage file to install."
 msgstr "Es wurde ein Oxilift-Starter ausgewählt. Wählen Sie die zu installierende AppImage-Datei aus."
