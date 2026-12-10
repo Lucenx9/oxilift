@@ -63,8 +63,10 @@ async fn codeberg_selects_the_installed_architecture_and_reads_its_checksum() {
     let mut client = Client::new(Some("test-github-token".into())).unwrap();
     client.forge_api_base = Some(server.base.clone());
     let path = "/repos/someone/demo/releases/latest";
-    let hash = "ab".repeat(32);
+    let bytes = fixture(ID, "2.0").bytes();
+    let hash = hex::encode(Sha256::digest(&bytes));
     server.body("/assets/Demo-x86_64.AppImage.sha256", hash.clone());
+    server.body("/attachments/demo", bytes);
     server.json(
         path,
         json!({
@@ -74,7 +76,8 @@ async fn codeberg_selects_the_installed_architecture_and_reads_its_checksum() {
                 {
                     "id": 123,
                     "name": "Demo-x86_64.AppImage",
-                    "size": 123,
+                    "size": 0,
+                    "type": "external",
                     "browser_download_url": format!("{}/attachments/demo", server.base),
                 },
                 server.asset("Demo-x86_64.AppImage.sha256", None),
@@ -91,8 +94,16 @@ async fn codeberg_selects_the_installed_architecture_and_reads_its_checksum() {
     assert_eq!(update.source_label, "Codeberg · someone/demo");
     assert_eq!(update.asset_id, None);
     assert_eq!(
+        client.compare_file(&app, &update, |_| {}).await.unwrap(),
+        Comparison::DifferentFile,
+    );
+    assert_eq!(
         server.requests(),
-        [path, "/assets/Demo-x86_64.AppImage.sha256"]
+        [
+            path,
+            "/assets/Demo-x86_64.AppImage.sha256",
+            "/attachments/demo"
+        ]
     );
     assert!(!server.sent_authorization());
 }

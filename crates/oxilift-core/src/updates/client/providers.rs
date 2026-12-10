@@ -74,6 +74,8 @@ impl Client {
         // Available uses asset IDs to fetch GitHub assets by their API URL.
         for asset in &mut release.assets {
             asset.id = None;
+            // Forgejo reports zero when an external attachment has no known size.
+            asset.size = asset.size.filter(|size| *size > 0);
         }
         let selection = public_release(pattern, format!("Codeberg · {owner}/{repo}"));
         self.release_update(app, &release, selection).await
