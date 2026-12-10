@@ -471,12 +471,96 @@ fn source_urls(root: roxmltree::Node<'_, '_>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    struct MemoryReader {
+        reads: Cell<usize>,
+    }
+
+    impl FileReader for MemoryReader {
+        type File = Vec<u8>;
+
+        fn read_file(&self, _path: &Path, file: &Self::File, limit: usize) -> Option<Vec<u8>> {
+            self.reads.set(self.reads.get() + 1);
+            (file.len() <= limit).then(|| file.clone())
+        }
+    }
+
+    fn memory_tree(nodes: HashMap<PathBuf, Node<Vec<u8>>>) -> Tree<MemoryReader> {
+        Tree {
+            reader: MemoryReader {
+                reads: Cell::new(0),
+            },
+            nodes,
+        }
+    }
 
     #[test]
     fn glibc_scan_takes_maximum() {
         let bin = b"\x7fELF....GLIBC_2.17\0GLIBC_2.34\0GLIBC_2.2.5\0";
         assert_eq!(max_glibc(bin), Some((2, 34)));
         assert_eq!(max_glibc(b"nothing"), None);
+    }
+
+    #[test]
+    fn glibc_scan_reads_binaries_larger_than_one_megabyte() {
+        let mut binary = vec![0; 2 * 1024 * 1024];
+        binary[..4].copy_from_slice(b"\x7fELF");
+        let marker = b"GLIBC_2.38\0";
+        let marker_at = binary.len() - marker.len();
+        binary[marker_at..].copy_from_slice(marker);
+        let tree = memory_tree(HashMap::from([(
+            PathBuf::from("/AppRun"),
+            Node::File(binary),
+        )]));
+
+        assert_eq!(tree.glibc_requirement(None), Some((2, 38)));
+    }
+
+    #[test]
+    fn exec_program_unwraps_supported_env_options() {
+        for exec in [
+            "env -- tool",
+            "env - tool",
+            "env -i tool",
+            "env --ignore-environment tool",
+            "env -u FOO tool",
+            "env --unset FOO tool",
+            "env -C /tmp tool",
+            "env --chdir /tmp tool",
+            "env --unset=FOO tool",
+            "env -uFOO tool",
+            "env --chdir=/tmp tool",
+            "env -C/tmp tool",
+        ] {
+            assert_eq!(exec_program(exec).as_deref(), Some("tool"), "{exec}");
+        }
+    }
+
+    #[test]
+    fn appstream_paths_require_a_metadata_directory_and_xml_suffix() {
+        assert!(is_appstream(Path::new(
+            "/usr/share/metainfo/org.example.Tool.metainfo.xml"
+        )));
+        assert!(!is_appstream(Path::new(
+            "/usr/share/other/org.example.Tool.metainfo.xml"
+        )));
+        assert!(!is_appstream(Path::new(
+            "/usr/share/metainfo/org.example.Tool.txt"
+        )));
+    }
+
+    #[test]
+    fn hicolor_rank_prefers_scalable_then_larger_icons() {
+        assert_eq!(
+            hicolor_rank(Path::new("/usr/share/icons/hicolor/scalable/apps/tool.svg")),
+            u32::MAX
+        );
+        assert_eq!(
+            hicolor_rank(Path::new("/usr/share/icons/hicolor/128x128/apps/tool.png")),
+            128
+        );
+        assert_eq!(hicolor_rank(Path::new("/tool.png")), 0);
     }
 
     #[test]
@@ -504,10 +588,80 @@ mod tests {
     }
 
     #[test]
+    fn appstream_launchables_require_the_exact_tag_and_type() {
+        for launchable in [
+            r#"<launchable type="service">org.example.Tool.desktop</launchable>"#,
+            r#"<alias type="desktop-id">org.example.Tool.desktop</alias>"#,
+        ] {
+            let xml = format!(
+                r#"<component type="desktop-application">
+                    <id>org.example.Other</id>{launchable}
+                </component>"#
+            );
+            let stream = parse_appstream(&xml, Some("org.example.Tool.desktop")).unwrap();
+            assert!(!stream.matches_desktop, "{launchable}");
+        }
+    }
+
+    #[test]
+    fn source_urls_reject_non_application_roots() {
+        for xml in [
+            r#"<component type="addon">
+                <url type="homepage">https://example.org/addon</url>
+            </component>"#,
+            r#"<bundle type="desktop-application">
+                <url type="homepage">https://example.org/bundle</url>
+            </bundle>"#,
+        ] {
+            let doc = roxmltree::Document::parse(xml).unwrap();
+            assert!(source_urls(doc.root_element()).is_empty());
+        }
+    }
+
+    #[test]
     fn normalize_resolves_parent_segments() {
         assert_eq!(
             normalize(Path::new("/usr/share/../share/icons/a.png")),
             PathBuf::from("/usr/share/icons/a.png")
         );
+    }
+
+    #[test]
+    fn metadata_reads_enforce_path_and_file_size_boundaries() {
+        let exact_path = PathBuf::from(format!("/{}", "a".repeat(MAX_LOOKUP_PATH - 1)));
+        let overlong_path = PathBuf::from(format!("/{}", "b".repeat(MAX_LOOKUP_PATH)));
+        let metadata_path = PathBuf::from("/metadata.xml");
+        let two_mib = 2 * 1024 * 1024;
+        let tree = memory_tree(HashMap::from([
+            (exact_path.clone(), Node::File(b"exact".to_vec())),
+            (overlong_path.clone(), Node::File(b"overlong".to_vec())),
+            (metadata_path.clone(), Node::File(vec![b' '; two_mib])),
+        ]));
+
+        assert_eq!(tree.read(&exact_path, 5), Some(b"exact".to_vec()));
+        assert_eq!(tree.read(&overlong_path, 8), None);
+        assert_eq!(tree.read_text(&metadata_path).unwrap().len(), two_mib);
+    }
+
+    #[test]
+    fn desktop_scope_stops_after_reading_the_desktop_entry() {
+        let tree = memory_tree(HashMap::from([
+            (
+                PathBuf::from("/org.example.Tool.desktop"),
+                Node::File(b"[Desktop Entry]\nName=Tool\nExec=AppRun\n".to_vec()),
+            ),
+            (
+                PathBuf::from("/usr/share/metainfo/org.example.Tool.metainfo.xml"),
+                Node::File(
+                    br#"<component><id>org.example.Tool</id><name>Tool</name></component>"#
+                        .to_vec(),
+                ),
+            ),
+        ]));
+
+        let payload = tree.payload(None, Scope::Desktop);
+
+        assert!(payload.desktop.is_some());
+        assert_eq!(tree.reader.reads.get(), 1);
     }
 }

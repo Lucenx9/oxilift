@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/oxilift-core", "crates/oxilift-gtk"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.2"

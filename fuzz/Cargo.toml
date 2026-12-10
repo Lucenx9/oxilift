@@ -1,0 +1,24 @@
+[package]
+name = "oxilift-core-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tempfile = "3"
+
+[dependencies.oxilift-core]
+path = "../crates/oxilift-core"
+features = ["test-support"]
+
+[[bin]]
+name = "appimage_inspect"
+path = "fuzz_targets/appimage_inspect.rs"
+test = false
+doc = false
+bench = false
