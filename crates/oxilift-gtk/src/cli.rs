@@ -61,6 +61,7 @@ pub fn run(args: &[OsString]) -> Option<ExitCode> {
         println!("{}", fill("Usage: {}", &[syntax]));
         return Some(ExitCode::SUCCESS);
     }
+    crate::logging::init_cli();
     let Some(result) = command.execute(args) else {
         eprintln!("{}", fill("Usage: {}", &[syntax]));
         return Some(ExitCode::new(2));

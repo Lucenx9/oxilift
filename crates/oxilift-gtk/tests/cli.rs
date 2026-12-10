@@ -44,15 +44,18 @@ fn list_json_on_a_fresh_home_has_no_side_effects() {
     assert_eq!(home.path().read_dir().unwrap().count(), 0);
 }
 
-fn native_image(version: &str) -> Fixture {
-    let machine = match Arch::host() {
+fn native_machine() -> u16 {
+    match Arch::host() {
         Arch::X86_64 => 62,
         Arch::Aarch64 => 183,
         Arch::Armhf => 40,
         Arch::I686 => 3,
         Arch::Other(machine) => machine,
-    };
-    Fixture::app("cli-demo", "Demo", version).machine(machine)
+    }
+}
+
+fn native_image(version: &str) -> Fixture {
+    Fixture::app("cli-demo", "Demo", version).machine(native_machine())
 }
 
 #[test]
@@ -130,6 +133,65 @@ fn installing_a_retained_version_preserves_the_source() {
     assert_eq!(records[0].version.as_deref(), Some("1"));
     assert_eq!(records[0].versions.len(), 1);
     assert_eq!(records[0].versions[0].version.as_deref(), Some("2"));
+}
+
+#[test]
+fn install_uses_the_original_filename_for_an_archived_version() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    let archived = {
+        let mut library = Library::open_exclusive(paths.clone()).unwrap();
+        for version in ["1.0", "2.0"] {
+            let source = home.path().join(format!("Demo-{version}.AppImage"));
+            Fixture::default()
+                .machine(native_machine())
+                .file("AppRun", b"\x7fELF fake")
+                .file("pad", version.as_bytes())
+                .write_to(&source)
+                .unwrap();
+            let image = oxilift_core::appimage::inspect(&source).unwrap();
+            library.install(&image, &Default::default()).unwrap();
+        }
+        library.apps()[0].versions[0].path.clone()
+    };
+    assert!(archived.starts_with(paths.versions_dir("Demo")));
+    let bytes = fs::read(&archived).unwrap();
+    let alias = home.path().join("Archived.AppImage");
+    std::os::unix::fs::symlink(&archived, &alias).unwrap();
+
+    let output = success(oxilift(&home).arg("install").arg(alias).output().unwrap());
+
+    assert_eq!(output, b"Demo\n");
+    assert_eq!(fs::read(archived).unwrap(), bytes);
+    let installed = Library::read_apps(&paths).unwrap();
+    let [app] = installed.as_slice() else {
+        panic!("expected one installed app");
+    };
+    assert_eq!(app.path, paths.apps_dir.join("Demo-1.0.AppImage"));
+    assert_eq!(app.version.as_deref(), Some("1.0"));
+    assert_eq!(fs::read(&app.path).unwrap(), bytes);
+}
+
+#[test]
+fn install_reports_recovery_warnings_on_stderr() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    let pending = paths.state_dir().join("pending-update");
+    fs::create_dir_all(&pending).unwrap();
+    fs::write(pending.join("record.json"), b"broken").unwrap();
+    native_image("1.0")
+        .write_to(&home.path().join("Demo.AppImage"))
+        .unwrap();
+
+    let output = oxilift(&home)
+        .env_remove("OXILIFT_LOG")
+        .args(["install", "Demo.AppImage"])
+        .output()
+        .unwrap();
+
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("could not finish legacy pending update recovery"));
+    assert_eq!(success(output), b"cli-demo\n");
 }
 
 #[test]

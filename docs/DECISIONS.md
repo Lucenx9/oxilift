@@ -490,9 +490,11 @@ even when the desktop app is saving a change.
 app holds it for the session because it keeps the library in memory. Terminal
 installs open the selected file under that lock before recovery, which can
 prune versions. Recovery and retention compare file identities while the import
-inspects and stages from the open file. If the source is a retained version,
-the staged copy becomes current and the original leaves the retention list
-with its file intact. Ambiguous identities still require a graphical review.
+inspects and stages from the open file. Retained versions use their original
+filename for inspection and staging so an archive prefix cannot change a
+filename-based package ID. The staged copy becomes current and the original
+leaves the retention list with its file intact. Ambiguous identities still
+require a graphical review.
 Paths through Oxilift launchers are rejected before recovery, which can remove
 or retarget links used by the selected path.
 Relative apps folders resolve from the user's home so scripts and the desktop

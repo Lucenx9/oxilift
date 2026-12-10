@@ -14,6 +14,7 @@
 //! re-checked at staging, but a rewrite of that same file between staging
 //! and install isn't caught (D29).
 
+use std::ffi::OsStr;
 use std::fs::{File, Metadata};
 use std::io::{self, Seek};
 use std::os::fd::AsRawFd;
@@ -158,16 +159,20 @@ impl LocalAppImage {
         }))
     }
 
-    fn inspect(&self) -> Result<AppImageInfo> {
+    fn inspect(&self, filename: Option<&str>) -> Result<AppImageInfo> {
         let path = &self.source.path;
         let file = self
             .file
             .try_clone()
             .map_err(LibraryError::io(format!("reading {}", path.display())))?;
-        Ok(appimage::inspect_file(path, file, None)?)
+        Ok(appimage::inspect_file(path, file, filename)?)
     }
 
-    fn copy_into(&mut self, paths: &Paths) -> Result<(AppImageInfo, tempfile::TempDir)> {
+    fn copy_into(
+        &mut self,
+        paths: &Paths,
+        filename: Option<&str>,
+    ) -> Result<(AppImageInfo, tempfile::TempDir)> {
         let parent = paths.state_dir().join("import");
         let prepare = |error| LibraryError::io("preparing the import")(error);
         std::fs::create_dir_all(&parent).map_err(prepare)?;
@@ -176,9 +181,10 @@ impl LocalAppImage {
             .tempdir_in(&parent)
             .map_err(prepare)?;
         let path = &self.source.path;
-        let name = path
-            .file_name()
-            .unwrap_or(std::ffi::OsStr::new("app.AppImage"));
+        let name = filename
+            .map(OsStr::new)
+            .or_else(|| path.file_name())
+            .unwrap_or(OsStr::new("app.AppImage"));
         let copy = dir.path().join(name);
         let mut dst = File::create(&copy).map_err(prepare)?;
         let read = |error| LibraryError::io(format!("reading {}", path.display()))(error);
@@ -220,7 +226,7 @@ pub fn stage(paths: &Paths, path: &Path, review: Review) -> Result<Staged> {
         });
     }
     let mut image = LocalAppImage::open(path)?.ok_or_else(|| changed(path))?;
-    let (info, dir) = image.copy_into(paths)?;
+    let (info, dir) = image.copy_into(paths, None)?;
     if info.sha256 != review.sha256 {
         return Err(changed(path));
     }
@@ -261,7 +267,8 @@ impl Library {
         defaults: &IntegrationDefaults,
         keep_versions: u32,
     ) -> Result<AppRecord> {
-        let info = image.inspect()?;
+        let filename = self.retained_filename(image.identity);
+        let info = image.inspect(filename.as_deref())?;
         let host = appimage::Arch::host();
         if info.arch != host {
             return Err(LibraryError::WrongArchitecture {
@@ -299,7 +306,7 @@ impl Library {
             sha256: info.sha256,
             mode: InstallMode::Copy,
         };
-        let (info, dir) = image.copy_into(self.paths())?;
+        let (info, dir) = image.copy_into(self.paths(), filename.as_deref())?;
         if info.sha256 != review.sha256 {
             return Err(changed(&image.source.path));
         }
@@ -312,6 +319,15 @@ impl Library {
         };
         self.install_reviewed(staged, keep_versions)
             .map(|(app, _)| app)
+    }
+
+    fn retained_filename(&self, identity: FileId) -> Option<String> {
+        self.apps().iter().find_map(|app| {
+            app.versions
+                .iter()
+                .find(|version| identity.matches(&version.path))
+                .map(|version| self.placement_filename(&app.id, &version.path))
+        })
     }
 
     /// Installs a [`stage`]d file with the reviewed choices. Refuses if the

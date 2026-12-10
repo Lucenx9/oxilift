@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-10 16:42+0100\n"
+"POT-Creation-Date: 2026-12-10 17:02+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -70,56 +70,56 @@ msgid_plural "Open {n} file types"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/cli.rs:61 crates/oxilift-gtk/src/cli.rs:65
+#: crates/oxilift-gtk/src/cli.rs:61 crates/oxilift-gtk/src/cli.rs:66
 msgid "Usage: {}"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:109 crates/oxilift-gtk/src/details/files.rs:75
+#: crates/oxilift-gtk/src/cli.rs:110 crates/oxilift-gtk/src/details/files.rs:75
 #: crates/oxilift-gtk/src/import_page/review.rs:347
 msgid "App ID"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:110
+#: crates/oxilift-gtk/src/cli.rs:111
 #: crates/oxilift-gtk/src/library_page/mod.rs:65
 #: crates/oxilift-gtk/src/library_page/views.rs:247
 msgid "Name"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:111
+#: crates/oxilift-gtk/src/cli.rs:112
 #: crates/oxilift-gtk/src/import_page/review.rs:342
 #: crates/oxilift-gtk/src/library_page/views.rs:241
 #: crates/oxilift-gtk/src/library_page/views.rs:770
 msgid "Version"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:143
+#: crates/oxilift-gtk/src/cli.rs:144
 #: crates/oxilift-gtk/src/import_page/checks.rs:78
 msgid "Needs {}; this system has {}. It may not start."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:159 crates/oxilift-gtk/src/cli/doctor.rs:31
+#: crates/oxilift-gtk/src/cli.rs:160 crates/oxilift-gtk/src/cli/doctor.rs:31
 msgid "Configuration: unreadable"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:182
+#: crates/oxilift-gtk/src/cli.rs:183
 msgid "Choose an unambiguous app ID from oxilift list."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:191
+#: crates/oxilift-gtk/src/cli.rs:192
 msgid "No previous version to restore."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:205
+#: crates/oxilift-gtk/src/cli.rs:206
 msgid ""
 "The library is busy. Close Oxilift or wait for the other command to finish."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:209
+#: crates/oxilift-gtk/src/cli.rs:210
 #: crates/oxilift-gtk/src/import_page/checks.rs:66
 msgid "This file is for {}. Choose the {} build for this computer."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:213
+#: crates/oxilift-gtk/src/cli.rs:214
 msgid "An Oxilift launcher was selected. Choose the AppImage file to install."
 msgstr ""
 
