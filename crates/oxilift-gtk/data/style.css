@@ -154,6 +154,20 @@ menubutton.ox-sort > button:checked:not(:disabled) {
 .ox-library-toolbar { padding: 10px 16px 0; }
 .ox-library-toolbar .ox-segmented > button { min-height: 30px; padding: 0 8px; }
 .ox-library-toolbar .ox-segmented > button.image-button { min-width: 30px; padding: 0; }
+.ox-view-switch { background-color: @ox_bg_sidebar; }
+.ox-view-switch > button:hover:not(:checked):not(:active):not(:disabled) {
+  background-color: mix(@ox_bg_sidebar, @ox_surface, 0.5);
+}
+.ox-view-switch > button:checked {
+  background-color: @ox_surface;
+  box-shadow: 0 1px 3px alpha(#000000, 0.26), inset 0 1px alpha(#FFFFFF, 0.16);
+}
+.ox-view-switch > button:checked:hover:not(:active):not(:disabled) {
+  background-color: mix(@ox_surface, @ox_text, 0.04);
+}
+.ox-view-switch > button:checked:active:not(:disabled) {
+  background-color: mix(@ox_surface, @ox_text, 0.10);
+}
 .ox-library-filters { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; }
 .ox-library-summary { min-height: 34px; border-bottom: 1px solid @ox_border; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 button.ox-library-action { min-height: 40px; padding: 0 5px; font-size: 0.9rem; color: @ox_text_muted; }
@@ -235,7 +249,13 @@ gridview.ox-grid > child:selected:hover .ox-card { background-color: mix(@ox_sur
 /* Drop overlay */
 .ox-dropzone {
   border: 2px dashed @ox_accent; border-radius: 14px;
-  background-color: @ox_bg_window; background-image: image(@ox_accent_subtle); margin: 16px;
+  background-color: alpha(mix(@ox_bg_window, @ox_accent, 0.06), 0.84); margin: 16px;
+}
+.ox-dropzone-prompt {
+  background-color: @ox_surface; color: @ox_text; border-radius: 12px;
+  border: 1px solid @ox_border;
+  margin: 12px; padding: 18px 24px;
+  box-shadow: 0 4px 14px alpha(#000000, 0.23);
 }
 .ox-dropzone-file { font-family: monospace; font-size: 0.9rem; color: @ox_text_muted; }
 .ox-fade { transition: opacity 120ms cubic-bezier(0.2, 0, 0, 1); }
@@ -307,6 +327,8 @@ menubutton.ox-more > button {
   min-width: 36px; min-height: 32px; padding: 2px 0;
   border: 1px solid @ox_border; background: transparent;
 }
+popover.ox-more-menu > contents { border-radius: 12px; }
+.solid-csd popover.ox-more-menu > contents { border-radius: 0; }
 button.ox-outline:hover, button.ox-small:hover, menubutton.ox-more > button:hover {
   background: alpha(@ox_text, 0.08);
 }

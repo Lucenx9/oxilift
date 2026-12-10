@@ -459,7 +459,7 @@ impl UpdatesPage {
 
 struct CheckButton {
     button: gtk::Button,
-    text: gtk::Label,
+    text: gtk::Stack,
     indicator: gtk::Stack,
     spinner: gtk::Spinner,
 }
@@ -473,7 +473,10 @@ impl CheckButton {
             Some("idle"),
         );
         indicator.add_named(&spinner, Some("busy"));
-        let text = gtk::Label::new(Some(&gettext("Check now")));
+        let text = gtk::Stack::new();
+        text.set_hhomogeneous(true);
+        text.add_named(&widgets::label(&gettext("Check now"), &[]), Some("idle"));
+        text.add_named(&widgets::label(&gettext("Checking…"), &[]), Some("busy"));
         let content = hbox(6);
         content.append(&indicator);
         content.append(&text);
@@ -491,17 +494,15 @@ impl CheckButton {
     }
 
     fn set_checking(&self, checking: bool) {
-        self.indicator
-            .set_visible_child_name(if checking { "busy" } else { "idle" });
+        let child = if checking { "busy" } else { "idle" };
+        self.indicator.set_visible_child_name(child);
+        self.text.set_visible_child_name(child);
         self.spinner.set_spinning(checking);
         // Keep the tab stop while UpdateCenter ignores repeated checks.
-        let label = if checking {
-            gettext("Checking…")
-        } else {
-            gettext("Check now")
-        };
-        self.button
-            .update_property(&[gtk::accessible::Property::Label(&label)]);
+        if let Some(label) = self.text.visible_child().and_downcast::<gtk::Label>() {
+            self.button
+                .update_property(&[gtk::accessible::Property::Label(&label.text())]);
+        }
         self.button.update_state(&[
             gtk::accessible::State::Busy(checking),
             gtk::accessible::State::Disabled(checking),

@@ -1001,20 +1001,8 @@ impl Ui {
         zone.set_can_target(false);
         zone.set_opacity(0.0);
         zone.set_visible(false);
-        let inner = vbox(8);
-        inner.set_valign(gtk::Align::Center);
-        inner.set_vexpand(true);
-        let icon = gtk::Image::from_icon_name("document-send-symbolic");
-        icon.set_pixel_size(40);
-        icon.add_css_class("accent");
-        inner.append(&icon);
-        let title = label("", &["ox-title"]);
-        title.set_halign(gtk::Align::Center);
-        inner.append(&title);
-        let file = label("", &["ox-dropzone-file"]);
-        file.set_halign(gtk::Align::Center);
-        inner.append(&file);
-        zone.append(&inner);
+        let (prompt, title, file) = drop_prompt();
+        zone.append(&prompt);
         overlay.add_overlay(&zone);
 
         let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
@@ -1022,13 +1010,8 @@ impl Ui {
         let show = {
             let zone = zone.clone();
             move |visible: bool| {
-                if visible {
-                    zone.set_visible(true);
-                }
+                zone.set_visible(visible);
                 zone.set_opacity(if visible { 1.0 } else { 0.0 });
-                if !visible {
-                    zone.set_visible(false);
-                }
             }
         };
         {
@@ -1059,6 +1042,33 @@ impl Ui {
         });
         self.window.add_controller(target);
     }
+}
+
+fn drop_prompt() -> (gtk::Box, gtk::Label, gtk::Label) {
+    let prompt = vbox(8);
+    prompt.add_css_class("ox-dropzone-prompt");
+    prompt.set_halign(gtk::Align::Center);
+    prompt.set_valign(gtk::Align::Center);
+    prompt.set_vexpand(true);
+
+    let icon = gtk::Image::from_icon_name("document-send-symbolic");
+    icon.set_pixel_size(40);
+    icon.add_css_class("accent");
+    prompt.append(&icon);
+
+    let title = widgets::wrapped("", &["ox-title"]);
+    title.set_xalign(0.5);
+    title.set_justify(gtk::Justification::Center);
+    prompt.append(&title);
+
+    let file = label("", &["ox-dropzone-file"]);
+    file.set_xalign(0.5);
+    file.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    file.set_max_width_chars(40);
+    file.set_visible(false);
+    file.connect_label_notify(|file| file.set_visible(!file.text().is_empty()));
+    prompt.append(&file);
+    (prompt, title, file)
 }
 
 fn drop_title(on_new: NewAppBehavior) -> String {
