@@ -140,19 +140,22 @@ fn check_due(paths: &Paths, config: &Config) -> anyhow::Result<Option<ScheduledC
     Ok(Some(make_report(found, &apps, known, pending)))
 }
 
-fn previous_offers(
-    desktop: LastCheck,
-    previous: Option<ScheduledCheck>,
-) -> BTreeMap<String, Available> {
-    let Some(previous) = previous else {
-        return desktop.available;
-    };
-    let mut known = previous.known;
-    if Some(previous.result.at) < desktop.at {
-        known.retain(|id, _| desktop.failures.contains_key(id));
-        known.extend(desktop.available);
+fn previous_offers(mut desktop: LastCheck, previous: Option<ScheduledCheck>) -> Found {
+    if let Some(ScheduledCheck { result, mut known }) = previous {
+        let at = Some(result.at);
+        if at < desktop.at {
+            known.retain(|id, _| desktop.failures.contains_key(id));
+            known.append(&mut desktop.available);
+        } else if at > desktop.at {
+            desktop.unverified = result.found.unverified;
+        }
+        desktop.available = known;
     }
-    known
+    Found {
+        available: desktop.available,
+        unverified: desktop.unverified,
+        ..Found::default()
+    }
 }
 
 fn discover(paths: &Paths, client: Client) -> anyhow::Result<(Found, Vec<AppRecord>)> {
@@ -171,26 +174,31 @@ fn discover(paths: &Paths, client: Client) -> anyhow::Result<(Found, Vec<AppReco
 fn make_report(
     mut found: Found,
     apps: &[AppRecord],
-    mut known: BTreeMap<String, Available>,
+    mut previous: Found,
     mut pending: BTreeSet<String>,
 ) -> ScheduledCheck {
     let current: HashMap<_, _> = apps.iter().map(|app| (&app.id, app)).collect();
-    known.retain(|id, offer| current.get(id).is_some_and(|app| offer.still_applies(app)));
+    let applies = |id: &String, offer: &mut Available| {
+        current.get(id).is_some_and(|app| offer.still_applies(app))
+    };
+    previous.available.retain(applies);
+    previous.unverified.retain(applies);
     let new = found
         .available
         .iter()
         .filter(|(id, offer)| {
-            known
+            previous
+                .available
                 .get(*id)
                 .is_none_or(|old| notification_offer_changed(old, offer))
         })
         .map(|(id, _)| id.clone());
     pending.extend(new);
-    known.retain(|id, _| found.failures.contains_key(id));
-    found.keep_after_network_failure(Found {
-        available: known.clone(),
-        ..Found::default()
-    });
+    previous
+        .available
+        .retain(|id, _| found.failures.contains_key(id));
+    let mut known = previous.available.clone();
+    found.keep_after_network_failure(previous);
     known.extend(found.available.clone());
     pending.retain(|id| found.available.contains_key(id));
     ScheduledCheck {
@@ -319,7 +327,7 @@ mod tests {
             }
         })).unwrap();
         assert_eq!(
-            previous_offers(desktop, Some(report))["editor"]
+            previous_offers(desktop, Some(report)).available["editor"]
                 .new_version
                 .as_deref(),
             Some("2")
@@ -357,7 +365,7 @@ mod tests {
                 ..Found::default()
             },
             &apps,
-            BTreeMap::new(),
+            Found::default(),
             BTreeSet::new(),
         );
         let state = tempfile::tempdir().unwrap();
@@ -378,7 +386,7 @@ mod tests {
                 ..Found::default()
             },
             &apps,
-            first.known,
+            previous_offers(LastCheck::default(), Some(first)),
             BTreeSet::new(),
         );
         assert!(later.pending_offers(None).is_empty());
@@ -400,7 +408,7 @@ mod tests {
             ..Found::default()
         };
         let state = tempfile::tempdir().unwrap();
-        let mut first = make_report(found(), &apps, BTreeMap::new(), BTreeSet::new());
+        let mut first = make_report(found(), &apps, Found::default(), BTreeSet::new());
         first
             .publish(state.path(), |count| {
                 assert_eq!(count, 1);
@@ -411,7 +419,8 @@ mod tests {
         assert_eq!(first.pending_offers(None), ["editor"]);
 
         let pending = first.pending_offers(None).iter().cloned().collect();
-        let second = make_report(found(), &apps, first.known, pending);
+        let previous = previous_offers(LastCheck::default(), Some(first));
+        let second = make_report(found(), &apps, previous, pending);
         assert_eq!(second.pending_offers(None), ["editor"]);
 
         let pending = second
@@ -419,7 +428,8 @@ mod tests {
             .iter()
             .cloned()
             .collect();
-        let third = make_report(found(), &apps, second.known, pending);
+        let previous = previous_offers(LastCheck::default(), Some(second));
+        let third = make_report(found(), &apps, previous, pending);
         assert!(third.pending_offers(None).is_empty());
     }
 }

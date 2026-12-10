@@ -2,10 +2,11 @@ use std::fs;
 use std::process::{Command, Output};
 
 use oxilift_core::appimage::Arch;
-use oxilift_core::config::Config;
+use oxilift_core::config::{CheckInterval, Config};
 use oxilift_core::library::Library;
 use oxilift_core::paths::Paths;
 use oxilift_core::testing::Fixture;
+use oxilift_core::updates::InstalledIdentity;
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -104,6 +105,65 @@ fn update_all_skips_apps_without_supported_update_sources() {
     );
     let output = success(oxilift(&home).args(["update", "--all"]).output().unwrap());
     assert_eq!(output, b"cli-demo\tNo supported update source.\n");
+}
+
+#[test]
+fn scheduled_check_keeps_a_release_to_compare_when_the_source_is_offline() {
+    let url = "https://127.0.0.1:0/Demo.AppImage";
+    let update_info = format!("zsync|{url}.zsync");
+    for (cache, scheduled) in [("last-check.json", false), ("scheduled-check.json", true)] {
+        let home = tempfile::tempdir().unwrap();
+        let paths = Paths::under(home.path());
+        let mut config = Config::default();
+        config.updates.check = CheckInterval::Hourly;
+        config.updates.skip_metered = false;
+        config.save(&paths.config_file()).unwrap();
+        native_image("1")
+            .update_info(&update_info)
+            .write_to(&home.path().join("Demo.AppImage"))
+            .unwrap();
+        success(
+            oxilift(&home)
+                .args(["install", "Demo.AppImage"])
+                .output()
+                .unwrap(),
+        );
+        let app = Library::read_apps(&paths).unwrap().remove(0);
+        let release = json!({
+            "app_id": app.id, "url": url, "source_label": "zsync · 127.0.0.1",
+            "current_version": app.version, "installed": InstalledIdentity::from_record(&app),
+        });
+        let previous = if scheduled {
+            json!({ "at": 1, "found": {
+                "unverified": { &app.id: &release }, "available": {}, "failures": {},
+                "checked": 1, "examined": {},
+            } })
+        } else {
+            json!({ "at": 1, "unverified": { &app.id: &release }, "available": {} })
+        };
+        let state = paths.state_dir();
+        fs::write(state.join(cache), previous.to_string()).unwrap();
+
+        success(
+            oxilift(&home)
+                .env("NO_PROXY", "127.0.0.1")
+                .args(["check", "--scheduled"])
+                .output()
+                .unwrap(),
+        );
+
+        let report: serde_json::Value =
+            serde_json::from_slice(&fs::read(state.join("scheduled-check.json")).unwrap()).unwrap();
+        assert_eq!(
+            report["found"]["failures"][&app.id]["message"]["kind"],
+            "http"
+        );
+
+        let found = &report["found"];
+        assert_eq!(found["unverified"][&app.id]["url"], url, "from {cache}");
+        assert_eq!(found["available"], json!({}));
+        assert_eq!(report["notify_only"], json!([]));
+    }
 }
 
 #[test]

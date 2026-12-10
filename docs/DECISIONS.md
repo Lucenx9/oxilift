@@ -267,7 +267,9 @@ the engine persists (D25); history records app ids and shows current names.
 The optional systemd user timer runs a one-shot discovery command using a
 read-only library snapshot. A separate discovery lock coordinates it with
 GTK without holding the library writer lock during network I/O. The command
-publishes a separate atomic report. GTK revalidates it against the current
+publishes a separate atomic report. A temporary network error preserves releases
+to compare from the latest results, including the desktop cache when it has
+already consumed the report. GTK revalidates the report against the current
 installation and merges it through the existing Updates state so comparisons,
 job state, and permanent failures still belong to the desktop cache. The units
 are written in the user manager's persistent config directory and use Oxilift's
