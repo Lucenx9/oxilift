@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-10 15:00+0100\n"
+"POT-Creation-Date: 2026-12-10 15:17+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -92,17 +92,17 @@ msgstr ""
 msgid "Version"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:113
+#: crates/oxilift-gtk/src/cli.rs:114
 #: crates/oxilift-gtk/src/import_page/checks.rs:78
 msgid "Needs {}; this system has {}. It may not start."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:129
+#: crates/oxilift-gtk/src/cli.rs:130
 msgid ""
 "The library is busy. Close Oxilift or wait for the other command to finish."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli.rs:133
+#: crates/oxilift-gtk/src/cli.rs:134
 #: crates/oxilift-gtk/src/import_page/checks.rs:66
 msgid "This file is for {}. Choose the {} build for this computer."
 msgstr ""

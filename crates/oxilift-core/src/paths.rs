@@ -49,9 +49,10 @@ impl Paths {
         }
     }
 
+    /// Resolves a configured relative apps folder against the user's home.
     pub fn with_apps_dir(mut self, dir: Option<PathBuf>) -> Self {
         if let Some(dir) = dir {
-            self.apps_dir = dir;
+            self.apps_dir = self.home.join(dir);
         }
         self
     }

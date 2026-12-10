@@ -17,7 +17,7 @@ msgstr ""
 msgid "Usage: {}"
 msgstr "Uso: {}"
 
-#: crates/oxilift-gtk/src/cli.rs:129
+#: crates/oxilift-gtk/src/cli.rs:130
 msgid ""
 "The library is busy. Close Oxilift or wait for the other command to finish."
 msgstr "A biblioteca está ocupada. Feche o Oxilift ou aguarde o outro comando terminar."

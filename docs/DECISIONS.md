@@ -488,7 +488,10 @@ even when the desktop app is saving a change.
 
 `install` takes the same exclusive writer lock as the desktop app. The desktop
 app holds it for the session because it keeps the library in memory. Terminal
-installs keep the source file for repeatable scripts and use the verified copy
-and replacement flow from D29. If the source is a retained version, the staged
-copy becomes current and the original leaves the retention list with its file
-intact. Ambiguous identities still require a graphical review.
+installs open the selected file under that lock before recovery, which can
+prune versions. Recovery and retention compare file identities while the import
+inspects and stages from the open file. If the source is a retained version,
+the staged copy becomes current and the original leaves the retention list
+with its file intact. Ambiguous identities still require a graphical review.
+Relative apps folders resolve from the user's home so scripts and the desktop
+app use the same location regardless of their working directories.

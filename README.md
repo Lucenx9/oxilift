@@ -173,11 +173,11 @@ These commands use the desktop app’s library and work without a display.
 `path` for each installed app. It can run while the desktop app is open.
 
 `install` takes one local AppImage, prints its library ID, and leaves the
-original file in place. It uses the configured apps folder, applies your
-integration defaults for new apps, and keeps existing settings when replacing
-an unambiguous match. Installing the same bytes again succeeds without
-changing the existing installation. Close the desktop app before installing
-from the command line.
+original file in place. A relative apps folder resolves from your home directory.
+Installation applies your integration defaults for new apps and keeps existing
+settings when replacing an unambiguous match. Installing the same bytes again
+succeeds without changing the existing installation. Close the desktop app
+before installing from the command line.
 
 Use `list --help` or `install --help` for syntax. The exit status is `0` on
 success, `1` on an operation failure, or `2` for invalid command arguments.

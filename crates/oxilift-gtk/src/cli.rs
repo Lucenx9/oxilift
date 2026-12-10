@@ -43,7 +43,7 @@ fn report(result: anyhow::Result<()>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("oxilift: {error:#}");
+            eprintln!("oxilift: {error}");
             ExitCode::FAILURE
         }
     }
@@ -96,11 +96,12 @@ fn list(json: bool) -> anyhow::Result<()> {
 
 fn install(path: &Path) -> anyhow::Result<()> {
     let paths = Paths::from_env();
-    let mut library = Library::open_exclusive(paths.clone()).map_err(install_error)?;
+    let (mut library, image) =
+        Library::open_for_local_install(paths.clone(), path).map_err(install_error)?;
     let config = Config::load(&paths.config_file())?;
     library.set_apps_dir(paths.with_apps_dir(config.storage.apps_dir).apps_dir);
     let app = library
-        .install_local_copy(path, &config.integration, config.storage.keep_versions)
+        .install_local_copy(image, &config.integration, config.storage.keep_versions)
         .map_err(install_error)?;
     if let Some(((need_major, need_minor), (have_major, have_minor))) = app
         .glibc_required

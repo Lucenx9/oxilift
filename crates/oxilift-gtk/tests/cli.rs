@@ -88,12 +88,14 @@ fn installing_a_retained_version_preserves_the_source() {
 fn install_keeps_the_input_and_retries_without_changes() {
     let home = tempfile::tempdir().unwrap();
     let paths = Paths::under(home.path());
-    let input = home.path().join("-Demo.AppImage");
+    let downloads = home.path().join("Downloads");
+    fs::create_dir(&downloads).unwrap();
+    let input = downloads.join("-Demo.AppImage");
     let bytes = native_image("1.0").bytes();
     fs::write(&input, &bytes).unwrap();
     let mut config = Config::default();
     let apps_dir = home.path().join("Custom Apps");
-    config.storage.apps_dir = Some(apps_dir.clone());
+    config.storage.apps_dir = Some("Custom Apps".into());
     config.storage.move_on_import = true;
     config.integration.menu_entry = false;
     config.save(&paths.config_file()).unwrap();
@@ -101,6 +103,7 @@ fn install_keeps_the_input_and_retries_without_changes() {
     let install = || {
         success(
             oxilift(&home)
+                .current_dir(&downloads)
                 .args(["install", "--", "-Demo.AppImage"])
                 .output()
                 .unwrap(),
@@ -119,7 +122,8 @@ fn install_keeps_the_input_and_retries_without_changes() {
         apps,
         json!([{ "id": "cli-demo", "name": "Demo", "version": "1.0", "path": path }])
     );
-    assert_eq!(fs::read(path).unwrap(), bytes);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(paths.launcher("cli-demo").read_link().unwrap(), path);
     assert!(!paths.desktop_file("cli-demo").exists());
 }
 

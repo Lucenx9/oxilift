@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::reviewed::FileId;
 use super::{AppRecord, KeptVersion, Leftover, Library, LibraryError, Result};
 use crate::{appimage, fsutil, integration, launcher, paths::Paths};
 
@@ -50,8 +51,28 @@ impl PreviousLauncher {
 
 #[derive(Clone, Copy)]
 pub(super) struct InstallCleanup<'a> {
-    pub current: &'a AppRecord,
-    pub pruned: &'a [KeptVersion],
+    current: &'a AppRecord,
+    pruned: &'a [KeptVersion],
+    protected: Option<FileId>,
+}
+
+impl<'a> InstallCleanup<'a> {
+    pub(super) fn new(
+        current: &'a AppRecord,
+        pruned: &'a [KeptVersion],
+        protected: Option<FileId>,
+    ) -> Self {
+        Self {
+            current,
+            pruned,
+            protected,
+        }
+    }
+}
+
+struct Recovery<'a> {
+    metadata_backup: &'a Path,
+    protected: Option<FileId>,
 }
 
 impl PendingUpdate {
@@ -160,38 +181,43 @@ impl PendingUpdate {
         Ok(())
     }
 
-    fn restore_install(&self, paths: &Paths, app: &AppRecord, backup: &Path) -> io::Result<()> {
+    fn restore_install(
+        &self,
+        paths: &Paths,
+        app: &AppRecord,
+        recovery: Recovery<'_>,
+    ) -> io::Result<()> {
         if let Some(previous) = &self.previous_launcher {
             return previous.restore(&paths.launcher(&app.id));
         }
-        self.restore_metadata(paths, backup)?;
+        self.restore_metadata(paths, recovery.metadata_backup)?;
         let integration = integration::apply(paths, app);
         integration::remove_obsolete_command(paths, Some(&self.next), app)?;
-        self.discard_uncommitted_image()?;
+        self.discard_uncommitted_image(recovery.protected)?;
         integration
     }
 
-    fn discard_uncommitted_image(&self) -> io::Result<()> {
+    fn discard_uncommitted_image(&self, protected: Option<FileId>) -> io::Result<()> {
         let installed = &self.next.path;
         if *installed == self.source || *installed == self.previous.path {
             return Ok(());
         }
         if matches_digest(&self.source, &self.next.sha256) && !launcher::is_running(installed) {
-            Leftover::remove_kept(installed, &self.next.sha256)?;
+            Leftover::remove_kept_except(installed, &self.next.sha256, protected)?;
         }
         Ok(())
     }
 }
 
 impl Library {
-    pub(super) fn recover_updates(&mut self) -> Result<()> {
-        let mut first_error = self.recover_legacy_update().err();
+    pub(super) fn recover_updates(&mut self, protected: Option<FileId>) -> Result<()> {
+        let mut first_error = self.recover_legacy_update(protected).err();
         if let Some(error) = &first_error {
             tracing::warn!(%error, "could not finish legacy pending update recovery");
         }
         let dirs = pending_app_dirs(&self.paths)?;
         for dir in dirs {
-            if let Err(error) = self.recover_dir(&dir) {
+            if let Err(error) = self.recover_dir(&dir, protected) {
                 tracing::warn!(%error, path = %dir.display(), "could not finish pending update recovery");
                 first_error.get_or_insert(error);
             }
@@ -201,25 +227,36 @@ impl Library {
 
     pub(super) fn recover_update_for(&mut self, id: &str) -> Result<()> {
         if let Some(legacy) = read_recoverable_receipt(&legacy_receipt(&self.paths), id) {
-            self.recover_legacy_receipt(&legacy)?;
+            self.recover_legacy_receipt(&legacy, None)?;
         }
         let dir = app_directory(&self.paths, id);
-        self.recover_dir(&dir)
+        self.recover_dir(&dir, None)
     }
 
-    fn recover_legacy_update(&mut self) -> Result<()> {
+    fn recover_legacy_update(&mut self, protected: Option<FileId>) -> Result<()> {
         let Some(pending) = read_receipt(&legacy_receipt(&self.paths))? else {
             return Ok(());
         };
-        self.recover_legacy_receipt(&pending)
+        self.recover_legacy_receipt(&pending, protected)
     }
 
-    fn recover_legacy_receipt(&mut self, pending: &PendingUpdate) -> Result<()> {
-        self.reconcile_update(pending, &legacy_metadata_backup(&self.paths))?;
+    fn recover_legacy_receipt(
+        &mut self,
+        pending: &PendingUpdate,
+        protected: Option<FileId>,
+    ) -> Result<()> {
+        let metadata_backup = legacy_metadata_backup(&self.paths);
+        self.reconcile_update(
+            pending,
+            Recovery {
+                metadata_backup: &metadata_backup,
+                protected,
+            },
+        )?;
         clear_legacy(&self.paths).map_err(LibraryError::io("clearing pending update"))
     }
 
-    fn recover_dir(&mut self, dir: &Path) -> Result<()> {
+    fn recover_dir(&mut self, dir: &Path, protected: Option<FileId>) -> Result<()> {
         // A committed removal can leave a receipt behind even if it is unreadable.
         if dir
             .file_name()
@@ -231,11 +268,17 @@ impl Library {
         let Some(pending) = read_receipt(&dir.join("record.json"))? else {
             return Ok(());
         };
-        self.reconcile_update(&pending, &dir.join("previous-metadata"))?;
+        self.reconcile_update(
+            &pending,
+            Recovery {
+                metadata_backup: &dir.join("previous-metadata"),
+                protected,
+            },
+        )?;
         fsutil::remove_path(dir).map_err(LibraryError::io("clearing pending update"))
     }
 
-    fn reconcile_update(&mut self, pending: &PendingUpdate, backup: &Path) -> Result<()> {
+    fn reconcile_update(&mut self, pending: &PendingUpdate, recovery: Recovery<'_>) -> Result<()> {
         let Some(app) = self.get(&pending.previous.id) else {
             return Ok(());
         };
@@ -249,13 +292,12 @@ impl Library {
         if same_install(app, &pending.next) {
             return self.clean_committed_install(
                 Some(&pending.previous),
-                &app.clone(),
-                &pending.pruned,
+                InstallCleanup::new(&app.clone(), &pending.pruned, recovery.protected),
             );
         }
         if same_install(app, &pending.previous) {
             return pending
-                .restore_install(&self.paths, app, backup)
+                .restore_install(&self.paths, app, recovery)
                 .map_err(LibraryError::io("recovering pending update"));
         }
         Err(LibraryError::Changed(app.name.clone()))
@@ -267,8 +309,7 @@ impl Library {
         cleanup: InstallCleanup<'_>,
         pending: Option<PendingUpdate>,
     ) {
-        if let Err(error) = self.clean_committed_install(previous, cleanup.current, cleanup.pruned)
-        {
+        if let Err(error) = self.clean_committed_install(previous, cleanup) {
             tracing::warn!(%error, "could not finish install cleanup");
         } else if let Some(pending) = pending {
             pending.finish(&self.paths);
@@ -278,15 +319,20 @@ impl Library {
     fn clean_committed_install(
         &mut self,
         previous: Option<&AppRecord>,
-        current: &AppRecord,
-        pruned: &[KeptVersion],
+        cleanup: InstallCleanup<'_>,
     ) -> Result<()> {
-        let command = integration::remove_obsolete_command(&self.paths, previous, current)
+        let command = integration::remove_obsolete_command(&self.paths, previous, cleanup.current)
             .map_err(LibraryError::io("removing previous PATH command"));
-        self.prune_versions(&current.id, pruned).and(command)
+        self.prune_versions(&cleanup.current.id, cleanup.pruned, cleanup.protected)
+            .and(command)
     }
 
-    fn prune_versions(&mut self, id: &str, pruned: &[KeptVersion]) -> Result<()> {
+    fn prune_versions(
+        &mut self,
+        id: &str,
+        pruned: &[KeptVersion],
+        protected: Option<FileId>,
+    ) -> Result<()> {
         let candidates = pruned
             .iter()
             .filter(|version| self.check_source(&version.path, None).is_ok());
@@ -298,9 +344,10 @@ impl Library {
                     matches_digest(&version.path, &version.sha256).then(|| version.clone()),
                 );
             } else {
-                let result = Leftover::remove_kept(&version.path, &version.sha256)
-                    .map(|_| ())
-                    .map_err(LibraryError::io("pruning a previous version"));
+                let result =
+                    Leftover::remove_kept_except(&version.path, &version.sha256, protected)
+                        .map(|_| ())
+                        .map_err(LibraryError::io("pruning a previous version"));
                 cleanup = cleanup.and(result);
             }
         }
