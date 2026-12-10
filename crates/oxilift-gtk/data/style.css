@@ -203,7 +203,10 @@ gridview.ox-grid > child { padding: 6px; background: transparent; }
 .ox-card button.ox-library-action { min-height: 30px; padding: 0 6px; }
 .ox-card-actions { margin-left: -6px; }
 .ox-card-actions:dir(rtl) { margin-left: 0; margin-right: -6px; }
-gridview.ox-grid > child:hover .ox-card { border-color: @ox_border_strong; }
+gridview.ox-grid > child:hover .ox-card {
+  border-color: @ox_border_strong;
+  background-color: mix(@ox_surface, @ox_text, 0.03);
+}
 gridview.ox-grid > child:selected .ox-card { border-color: @ox_border_strong; background: @ox_surface_raised; }
 gridview.ox-grid > child:selected:hover .ox-card { background-color: mix(@ox_surface_raised, @ox_text, 0.04); }
 
