@@ -292,7 +292,7 @@ fn persist_image(
     Ok(path)
 }
 
-fn download_name_from_url(url: &str) -> Option<String> {
+pub(super) fn download_name_from_url(url: &str) -> Option<String> {
     let url = Url::parse(url).ok()?;
     let segment = url.path_segments()?.next_back()?;
     let bytes = glib::Uri::unescape_bytes(segment, Some("/")).ok()?;

@@ -443,9 +443,14 @@ fn redact_source(source: &str) -> String {
     match Source::parse(source) {
         Ok(Source::GithubReleases { owner, repo, .. })
         | Ok(Source::GithubDirect { owner, repo, .. })
-        | Ok(Source::GithubAsset { owner, repo, .. }) => {
+        | Ok(Source::GithubAsset { owner, repo, .. })
+        | Ok(Source::Codeberg { owner, repo, .. }) => {
             format!("{kind}|{owner}|{repo} (release fields hidden)")
         }
+        Ok(Source::GitLab { project, .. }) => {
+            format!("gitlab|{project} (release fields hidden)")
+        }
+        Ok(Source::Https { url, .. }) => format!("https|{}", url_origin(url.as_str())),
         _ => url_origin(source),
     }
 }
@@ -672,6 +677,20 @@ mod tests {
         assert_eq!(
             redact_source("github|invalid?owner|repo|https://host/path-secret"),
             "(unreadable, hidden)"
+        );
+        assert_eq!(
+            redact_source("codeberg|owner|repo|pattern-secret"),
+            "codeberg|owner|repo (release fields hidden)"
+        );
+        assert_eq!(
+            redact_source("gitlab|group/nested/demo|pattern-secret"),
+            "gitlab|group/nested/demo (release fields hidden)"
+        );
+        assert_eq!(
+            redact_source(
+                "https|https://example.com/a?sig=secret|https://hash.example.com/b?token=secret"
+            ),
+            "https|https://example.com (URL details hidden)"
         );
     }
 }

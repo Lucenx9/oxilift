@@ -51,8 +51,8 @@ See the [installation guide](#installing) for system requirements and other ways
 - **Moved AppImages** can be reconnected to their existing library entry. Choose **Locate…** and select the original file in its new folder.
 - **Watched folders** surface AppImages that are ready to import. The library shows which apps are in the app menu and which have updates available.
 - **Desktop integration**: menu entry, icon, URL scheme handlers, optional PATH entry.
-- **Updates** from embedded update info (GitHub Releases, zsync delta updates), with batch updates, staging while the app runs, checksum verification and history.
-- **Update sources** identify apps that manage their own updates. For an AppImage without update information, review a suggested GitHub match or paste the publisher’s repository or release URL.
+- **Updates** from GitHub Releases, Codeberg, GitLab Releases, direct HTTPS downloads and zsync, with batch updates, staging while the app runs, checksum verification and history.
+- **Update sources** identify apps that manage their own updates. For an AppImage without update information, review a suggested GitHub match or [configure a source](#configuring-update-sources).
 - **App overview** shows desktop integration and the update source. Open the Versions tab to roll back to a kept version after closing the app.
 - **Import review** reads the AppImage without running it. Check its type, system compatibility, SHA-256 checksum and signature presence, then choose how to store the file and integrate it with your desktop.
 - **Launch options**: arguments and environment variables per app.
@@ -159,6 +159,30 @@ Some older AppImages need FUSE 2 to launch. On Ubuntu 24.04 and Debian 13,
 install `libfuse2t64` if an AppImage reports a missing `libfuse.so.2`.
 See [AppImage’s FUSE instructions](https://github.com/AppImage/AppImageKit/wiki/FUSE)
 for other distributions.
+
+## Configuring update sources
+
+Open the app’s **Details → Overview → Set source…**, or use **Set source…** in
+**Updates**. Enter the publisher’s update string, GitHub repository or release
+link, or one of these source formats.
+
+| Source | Example |
+|---|---|
+| Latest stable release on Codeberg | `codeberg\|owner\|repo\|App-*.AppImage` |
+| Latest release on GitLab.com | `gitlab\|group/subgroup/project\|App-*.AppImage` |
+| Direct HTTPS download | `https\|https://example.org/downloads/App.AppImage` |
+| Direct HTTPS download with a publisher’s SHA-256 file | `https\|https://example.org/download\|https://example.org/app.sha256` |
+
+Release sources match `*` and `?` against asset filenames and prefer the
+installed architecture. GitLab projects can be nested in subgroups. For a
+direct download, you can also paste the bare HTTPS URL if its path ends in
+`.AppImage`.
+
+A configured checksum URL must serve a SHA-256 hash for the AppImage. A file
+containing only the digest also works when the download URL has no filename.
+Without a checksum URL, the direct download appears under **Release to
+check**. **Compare file** checks whether its bytes differ from the installed
+AppImage. Installation still follows your checksum setting.
 
 ## Building
 

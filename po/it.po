@@ -469,6 +469,10 @@ msgstr ""
 "AppImage stabile più recente. Puoi anche inserire una stringa di "
 "aggiornamento come github|owner|repo|App-*.AppImage."
 
+#: crates/oxilift-gtk/src/details/source_dialog.rs:202
+msgid "You can also use Codeberg, GitLab, or a direct HTTPS download."
+msgstr "Puoi anche usare Codeberg, GitLab o un download diretto tramite HTTPS."
+
 #: crates/oxilift-gtk/src/details/source_dialog.rs:203
 msgid "Leave it empty to use the source inside the AppImage."
 msgstr "Lascia il campo vuoto per usare la fonte contenuta nell’AppImage."
@@ -476,14 +480,6 @@ msgstr "Lascia il campo vuoto per usare la fonte contenuta nell’AppImage."
 #: crates/oxilift-gtk/src/details/source_dialog.rs:204
 msgid "Leave it empty to remove this source."
 msgstr "Lascia il campo vuoto per rimuovere questa fonte."
-
-#: crates/oxilift-gtk/src/details/source_dialog.rs:228
-msgid ""
-"Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or "
-"zsync|https://…"
-msgstr ""
-"Non è una fonte di aggiornamento nota a Oxilift, per esempio github|owner|"
-"repo|*.AppImage o zsync|https://…"
 
 #: crates/oxilift-gtk/src/details/versions.rs:43
 msgid "Keeps {n} previous"
@@ -1850,7 +1846,8 @@ msgstr "nuova versione"
 msgid "This app updates itself."
 msgstr "Questa app si aggiorna da sola."
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:88
+#: crates/oxilift-gtk/src/details/source_dialog.rs:231
+#: crates/oxilift-gtk/src/update_center/check_message.rs:90
 msgid "No supported update source."
 msgstr "Nessuna fonte di aggiornamento supportata."
 

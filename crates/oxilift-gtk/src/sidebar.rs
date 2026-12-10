@@ -208,6 +208,15 @@ impl Sidebar {
         }
         for (kind, text) in [
             (SourceKind::GitHub, "GitHub Releases".to_owned()),
+            (
+                SourceKind::Codeberg,
+                widgets::source_label(SourceKind::Codeberg),
+            ),
+            (
+                SourceKind::GitLab,
+                widgets::source_label(SourceKind::GitLab),
+            ),
+            (SourceKind::Https, widgets::source_label(SourceKind::Https)),
             (SourceKind::Zsync, "zsync".to_owned()),
             (SourceKind::InApp, gettext("In-app update")),
             (SourceKind::Unknown, gettext("Unknown source")),
@@ -564,7 +573,9 @@ fn build_steps() -> (gtk::Box, Vec<gtk::Box>) {
 fn source_row(kind: SourceKind) -> gtk::Box {
     let name = match kind {
         SourceKind::GitHub => "oxilift-source-github-symbolic",
-        SourceKind::Zsync => "view-refresh-symbolic",
+        SourceKind::Codeberg | SourceKind::GitLab | SourceKind::Https | SourceKind::Zsync => {
+            "view-refresh-symbolic"
+        }
         SourceKind::InApp => "oxilift-source-inapp-symbolic",
         SourceKind::Unknown => "oxilift-source-unknown-symbolic",
     };

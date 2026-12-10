@@ -456,6 +456,10 @@ msgstr ""
 "粘贴 GitHub 仓库或发行版链接，以跟踪其最新稳定版 AppImage。也可以输入更新字符"
 "串，例如 github|owner|repo|App-*.AppImage。"
 
+#: crates/oxilift-gtk/src/details/source_dialog.rs:202
+msgid "You can also use Codeberg, GitLab, or a direct HTTPS download."
+msgstr "你也可以使用 Codeberg、GitLab 或 HTTPS 直接下载链接。"
+
 #: crates/oxilift-gtk/src/details/source_dialog.rs:203
 msgid "Leave it empty to use the source inside the AppImage."
 msgstr "留空以使用 AppImage 内置的更新源。"
@@ -463,14 +467,6 @@ msgstr "留空以使用 AppImage 内置的更新源。"
 #: crates/oxilift-gtk/src/details/source_dialog.rs:204
 msgid "Leave it empty to remove this source."
 msgstr "留空以移除此更新源。"
-
-#: crates/oxilift-gtk/src/details/source_dialog.rs:228
-msgid ""
-"Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or "
-"zsync|https://…"
-msgstr ""
-"不是 Oxilift 支持的更新源格式，例如 github|owner|repo|*.AppImage 或 zsync|"
-"https://…"
 
 #: crates/oxilift-gtk/src/details/versions.rs:43
 msgid "Keeps {n} previous"
@@ -1809,7 +1805,8 @@ msgstr "新版本"
 msgid "This app updates itself."
 msgstr "此应用会自行更新。"
 
-#: crates/oxilift-gtk/src/update_center/check_message.rs:88
+#: crates/oxilift-gtk/src/details/source_dialog.rs:231
+#: crates/oxilift-gtk/src/update_center/check_message.rs:90
 msgid "No supported update source."
 msgstr "没有受支持的更新源。"
 

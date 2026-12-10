@@ -264,6 +264,9 @@ fn tint_index(name: &str) -> usize {
 pub fn source_label(kind: SourceKind) -> String {
     match kind {
         SourceKind::GitHub => "GitHub".into(),
+        SourceKind::Codeberg => "Codeberg".into(),
+        SourceKind::GitLab => "GitLab".into(),
+        SourceKind::Https => "HTTPS".into(),
         SourceKind::Zsync => "zsync".into(),
         SourceKind::InApp => gettext("In-app"),
         SourceKind::Unknown => gettext("Unknown"),

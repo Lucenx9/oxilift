@@ -43,7 +43,9 @@ impl From<&UpdateError> for CheckMessage {
             E::SizeMismatch { .. } => Reason::Failure(FailureReason::SizeMismatch),
             E::ImageTooLarge { .. } => Reason::Failure(FailureReason::ImageTooLarge),
             E::WrongArchitecture { .. } => Reason::Failure(FailureReason::WrongArchitecture),
-            E::InvalidRange(_) => Reason::Failure(FailureReason::InvalidDownload),
+            E::InvalidRange(_) | E::InvalidChecksumFile => {
+                Reason::Failure(FailureReason::InvalidDownload)
+            }
             E::DownloadReadTimeout => Reason::Failure(FailureReason::Timeout),
             E::HttpTimeout(error) => {
                 host(error).map_or(Reason::Failure(FailureReason::Timeout), Reason::Timeout)

@@ -52,6 +52,19 @@ pub enum Source {
         repo: String,
         template: String,
     },
+    Codeberg {
+        owner: String,
+        repo: String,
+        pattern: String,
+    },
+    GitLab {
+        project: String,
+        pattern: String,
+    },
+    Https {
+        url: Url,
+        checksum_url: Option<Url>,
+    },
     Zsync {
         url: String,
     },
@@ -60,27 +73,85 @@ pub enum Source {
 impl Source {
     pub fn parse(s: &str) -> Result<Self, UpdateError> {
         let fields: Vec<_> = s.split('|').collect();
-        let source = match fields.as_slice() {
-            ["zsync", url] => Url::parse(url)
-                .ok()
-                .filter(secure_url)
-                .map(|_| Self::Zsync { url: (*url).into() }),
-            ["github-asset", owner, repo, template]
-                if valid_repo(owner, repo) && asset_template_is_valid(template) =>
+        Self::parse_github(&fields)
+            .or_else(|| Self::parse_forge(&fields))
+            .or_else(|| Self::parse_url(&fields))
+            .ok_or_else(|| UpdateError::InvalidSource(s.into()))
+    }
+
+    fn parse_forge(fields: &[&str]) -> Option<Self> {
+        match *fields {
+            ["codeberg", owner, repo, pattern]
+                if valid_repo(owner, repo) && !pattern.trim().is_empty() =>
             {
-                Some(Self::GithubAsset {
-                    owner: (*owner).into(),
-                    repo: (*repo).into(),
-                    template: (*template).into(),
+                Some(Self::Codeberg {
+                    owner: owner.into(),
+                    repo: repo.into(),
+                    pattern: pattern.into(),
                 })
             }
-            github => Self::parse_github(github),
-        };
-        source.ok_or_else(|| UpdateError::InvalidSource(s.into()))
+            ["gitlab", project, pattern]
+                if valid_project(project) && !pattern.trim().is_empty() =>
+            {
+                Some(Self::GitLab {
+                    project: project.into(),
+                    pattern: pattern.into(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn parse_url(fields: &[&str]) -> Option<Self> {
+        match *fields {
+            ["zsync", url] => parse_secure_url(url).map(|_| Self::Zsync { url: url.into() }),
+            ["https", url, ref checksum @ ..] => {
+                let checksum_url = match checksum {
+                    [] => None,
+                    [url] => Some(parse_secure_url(url)?),
+                    _ => return None,
+                };
+                Some(Self::Https {
+                    url: parse_secure_url(url)?,
+                    checksum_url,
+                })
+            }
+            [url] => Self::parse_bare_https(url),
+            _ => None,
+        }
+    }
+
+    fn parse_bare_https(url: &str) -> Option<Self> {
+        let url = parse_secure_url(url).filter(|url| url.scheme() == "https")?;
+        let mut path = url.path_segments()?;
+        let name = path.next_back()?;
+        if !super::valid_image_filename(std::path::Path::new(name)) {
+            return None;
+        }
+        if GithubRepository::from_parsed_url(&url).is_some() {
+            match (path.nth(2), path.next(), path.next()) {
+                (Some("releases"), Some("download"), Some(_))
+                | (Some("releases"), Some("latest"), Some("download")) => {}
+                _ => return None,
+            }
+        }
+        Some(Self::Https {
+            url,
+            checksum_url: None,
+        })
     }
 
     fn parse_github(fields: &[&str]) -> Option<Self> {
         let (kind, owner, repo, tag, pattern) = match *fields {
+            ["github-asset", owner, repo, template]
+                if valid_repo(owner, repo) && asset_template_is_valid(template) =>
+            {
+                return Some(Self::GithubAsset {
+                    owner: owner.into(),
+                    repo: repo.into(),
+                    template: template.into(),
+                });
+            }
             [kind @ "github", owner, repo, pattern] => (kind, owner, repo, "latest", pattern),
             [kind @ ("gh-releases-zsync" | "gh-releases-direct"), owner, repo, tag, pattern] => {
                 (kind, owner, repo, tag, pattern)
@@ -111,12 +182,18 @@ impl Source {
 }
 
 pub(super) fn valid_repo(owner: &str, repo: &str) -> bool {
-    [owner, repo].into_iter().all(|part| {
-        !matches!(part, "" | "." | "..")
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    })
+    valid_repo_part(owner) && valid_repo_part(repo)
+}
+
+fn valid_project(project: &str) -> bool {
+    project.contains('/') && project.split('/').all(valid_repo_part)
+}
+
+fn valid_repo_part(part: &str) -> bool {
+    !matches!(part, "" | "." | "..")
+        && part
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 #[derive(Debug, Clone)]
@@ -128,11 +205,14 @@ pub struct GithubRepository {
 impl GithubRepository {
     /// Gets the repository from a GitHub link. Lookups always use the latest release.
     pub fn from_url(input: &str) -> Option<Self> {
-        let url = Url::parse(input).ok()?;
+        Self::from_parsed_url(&Url::parse(input).ok()?)
+    }
+
+    fn from_parsed_url(url: &Url) -> Option<Self> {
         if (url.scheme(), url.host_str(), url.port()) != ("https", Some("github.com"), None) {
             return None;
         }
-        if !secure_url(&url) {
+        if !secure_url(url) {
             return None;
         }
         let mut path = url.path().trim_matches('/').split('/');
@@ -213,6 +293,10 @@ pub(super) fn secure_url(url: &Url) -> bool {
     url.scheme() == "https"
 }
 
+fn parse_secure_url(url: &str) -> Option<Url> {
+    Url::parse(url).ok().filter(secure_url)
+}
+
 impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -248,6 +332,21 @@ impl fmt::Display for Source {
                 template,
             } => {
                 write!(f, "github-asset|{owner}|{repo}|{template}")
+            }
+            Self::Codeberg {
+                owner,
+                repo,
+                pattern,
+            } => {
+                write!(f, "codeberg|{owner}|{repo}|{pattern}")
+            }
+            Self::GitLab { project, pattern } => write!(f, "gitlab|{project}|{pattern}"),
+            Self::Https { url, checksum_url } => {
+                write!(f, "https|{url}")?;
+                if let Some(checksum_url) = checksum_url {
+                    write!(f, "|{checksum_url}")?;
+                }
+                Ok(())
             }
             Self::Zsync { url } => write!(f, "zsync|{url}"),
         }

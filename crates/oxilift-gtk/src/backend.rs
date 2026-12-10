@@ -58,9 +58,18 @@ pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourceKind {
     GitHub,
+    Codeberg,
+    GitLab,
+    Https,
     Zsync,
     InApp,
     Unknown,
+}
+
+impl SourceKind {
+    pub fn is_supported(self) -> bool {
+        !matches!(self, Self::InApp | Self::Unknown)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -440,6 +449,7 @@ impl Backend {
     pub async fn set_update_source(&self, id: &str, input: Option<String>) -> Result<()> {
         let Some(repo) = input
             .as_deref()
+            .filter(|text| Source::parse(text).is_err())
             .and_then(updates::GithubRepository::from_url)
         else {
             self.update_settings(id, move |settings| settings.update_source = input)
@@ -602,6 +612,9 @@ pub fn source_kind(record: &AppRecord) -> SourceKind {
             | Source::GithubDirect { .. }
             | Source::GithubAsset { .. },
         ) => SourceKind::GitHub,
+        Support::Supported(Source::Codeberg { .. }) => SourceKind::Codeberg,
+        Support::Supported(Source::GitLab { .. }) => SourceKind::GitLab,
+        Support::Supported(Source::Https { .. }) => SourceKind::Https,
         Support::Supported(Source::Zsync { .. }) => SourceKind::Zsync,
         Support::Unavailable => SourceKind::InApp,
         Support::Unknown => SourceKind::Unknown,

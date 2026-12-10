@@ -19,7 +19,7 @@ use oxilift_core::updates::{
 };
 use tokio::sync::{mpsc, watch};
 
-use crate::backend::{blocking, lock, runtime, Entry, SourceKind};
+use crate::backend::{blocking, lock, runtime, Entry};
 
 mod cache;
 mod check;
@@ -163,9 +163,7 @@ impl UpdateCenter {
     pub fn reconcile(&self, entries: &[Entry]) {
         let missing_images = entries
             .iter()
-            .filter(|entry| {
-                entry.missing && matches!(entry.source, SourceKind::GitHub | SourceKind::Zsync)
-            })
+            .filter(|entry| entry.missing && entry.source.is_supported())
             .filter_map(Entry::id)
             .map(str::to_owned)
             .collect();

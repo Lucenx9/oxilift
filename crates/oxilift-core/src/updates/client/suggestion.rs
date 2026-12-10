@@ -1,7 +1,6 @@
 use super::{
-    asset_arch, classify, file_metadata, published_sha256, source, Asset, AssetPattern,
-    CheckOutcome, Client, InstalledIdentity, Release, Source, Support, Tag, UpdateError,
-    ARCH_ALIASES,
+    asset_arch, classify, file_metadata, published_sha256, source, Asset, CheckOutcome, Client,
+    InstalledIdentity, Release, ReleaseSelection, Source, Support, Tag, UpdateError, ARCH_ALIASES,
 };
 use crate::appimage::{self, Arch};
 use crate::library::{AppRecord, Library, LibraryError};
@@ -232,13 +231,15 @@ impl Client {
         let release = self.release(owner, repo, &Tag::Latest).await?;
         let filename = source::asset_filename(template, &release.tag_name)
             .ok_or_else(|| UpdateError::NoAsset(template.into()))?;
-        let selection = AssetPattern {
+        let selection = ReleaseSelection {
             pattern: &filename,
             with_zsync: false,
             release_version: source::release_version(&release.tag_name),
+            source_label: format!("GitHub · {owner}/{repo}"),
         };
-        let mut outcome = self.github_update(app, &release, selection).await?;
-        let Some(update) = outcome.candidate_mut() else {
+        let outcome = self.release_update(app, &release, selection).await?;
+        let (CheckOutcome::Available(update) | CheckOutcome::NeedsVerification(update)) = &outcome
+        else {
             return Ok(outcome);
         };
         if asset_arch(&filename).is_none() {
@@ -255,7 +256,6 @@ impl Client {
                 });
             }
         }
-        update.source_label = format!("GitHub · {owner}/{repo}");
         Ok(outcome)
     }
 
