@@ -134,6 +134,9 @@ fn install_error(error: LibraryError) -> anyhow::Error {
             "This file is for {}. Choose the {} build for this computer.",
             &[&image.to_string(), &host.to_string()],
         )),
+        LibraryError::LauncherSource => anyhow::Error::msg(gettext(
+            "An Oxilift launcher was selected. Choose the AppImage file to install.",
+        )),
         other => other.into(),
     }
 }

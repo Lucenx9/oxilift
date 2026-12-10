@@ -238,6 +238,13 @@ impl Library {
     /// which can otherwise prune the selected file as an old version.
     pub fn open_for_local_install(paths: Paths, path: &Path) -> Result<(Self, LocalAppImage)> {
         let lock = Self::writer_lock(&paths)?;
+        if paths.launchers_dir().canonicalize().is_ok_and(|directory| {
+            super::removal::traversed_symlinks(path)
+                .iter()
+                .any(|link| link.parent() == Some(directory.as_path()))
+        }) {
+            return Err(LibraryError::LauncherSource);
+        }
         let image = LocalAppImage::open(path)?
             .ok_or_else(|| InspectError::NotAppImage("not a regular file".into()))?;
         let library = Self::load(paths, Some(lock), Some(image.identity))?;

@@ -378,7 +378,7 @@ fn installed_paths(apps: &[AppRecord]) -> Vec<PathBuf> {
         .collect()
 }
 
-fn traversed_symlinks(path: &Path) -> Vec<PathBuf> {
+pub(super) fn traversed_symlinks(path: &Path) -> Vec<PathBuf> {
     let mut unresolved = path.to_path_buf();
     let mut links = Vec::new();
     // Linux permits up to 40 symlink traversals during path resolution.

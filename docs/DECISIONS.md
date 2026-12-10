@@ -493,5 +493,7 @@ prune versions. Recovery and retention compare file identities while the import
 inspects and stages from the open file. If the source is a retained version,
 the staged copy becomes current and the original leaves the retention list
 with its file intact. Ambiguous identities still require a graphical review.
+Paths through Oxilift launchers are rejected before recovery, which can remove
+or retarget links used by the selected path.
 Relative apps folders resolve from the user's home so scripts and the desktop
 app use the same location regardless of their working directories.

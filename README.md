@@ -179,6 +179,9 @@ settings when replacing an unambiguous match. Installing the same bytes again
 succeeds without changing the existing installation. Close the desktop app
 before installing from the command line.
 
+Pass the AppImage file or a link to the file. Oxilift rejects paths that go
+through one of its launchers because library updates can change those links.
+
 Use `list --help` or `install --help` for syntax. The exit status is `0` on
 success, `1` on an operation failure, or `2` for invalid command arguments.
 Diagnostics go to standard error.

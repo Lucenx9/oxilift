@@ -60,6 +60,8 @@ pub enum LibraryError {
     ImageMismatch,
     #[error("the selected AppImage is already managed by Oxilift")]
     ImageManaged,
+    #[error("the selected path leads through an Oxilift launcher")]
+    LauncherSource,
     #[error(transparent)]
     Inspect(#[from] InspectError),
 }

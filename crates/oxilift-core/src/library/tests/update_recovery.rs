@@ -123,6 +123,24 @@ fn opening_for_local_install_preserves_the_selected_version_during_recovery() {
 }
 
 #[test]
+fn opening_a_launcher_alias_for_install_leaves_it_in_place() {
+    let env = env();
+    let paths = &env.paths;
+    let (_, new) = make_update(&env);
+    interrupt_child(paths, "after-save");
+    let alias = env.downloads.join("Selected.AppImage");
+    std::os::unix::fs::symlink(paths.bin_dir.join("obsidian"), &alias).unwrap();
+    assert_eq!(appimage::sha256_file(&alias).unwrap(), new.sha256);
+
+    assert!(matches!(
+        Library::open_for_local_install(paths.clone(), &alias),
+        Err(LibraryError::LauncherSource)
+    ));
+    assert_eq!(appimage::sha256_file(&alias).unwrap(), new.sha256);
+    assert!(paths.state_dir().join("pending-updates").join(ID).is_dir());
+}
+
+#[test]
 fn recovery_keeps_a_version_started_after_the_retention_limit_was_saved() {
     let env = env();
     let (old, _) = make_update(&env);

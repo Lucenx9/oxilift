@@ -13,6 +13,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: crates/oxilift-gtk/src/cli.rs:138
+msgid "An Oxilift launcher was selected. Choose the AppImage file to install."
+msgstr "選取的是 Oxilift 啟動器。請選擇要安裝的 AppImage 檔案。"
+
 #: crates/oxilift-gtk/src/cli.rs:25 crates/oxilift-gtk/src/cli.rs:35
 msgid "Usage: {}"
 msgstr "用法：{}"

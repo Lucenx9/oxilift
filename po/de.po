@@ -13,6 +13,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: crates/oxilift-gtk/src/cli.rs:138
+msgid "An Oxilift launcher was selected. Choose the AppImage file to install."
+msgstr "Es wurde ein Oxilift-Starter ausgewählt. Wählen Sie die zu installierende AppImage-Datei aus."
+
 #: crates/oxilift-gtk/src/cli.rs:25 crates/oxilift-gtk/src/cli.rs:35
 msgid "Usage: {}"
 msgstr "Aufruf: {}"
