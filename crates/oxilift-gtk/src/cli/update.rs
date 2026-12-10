@@ -7,15 +7,19 @@ use crate::i18n::{gettext, plural};
 
 pub(super) fn all() -> anyhow::Result<()> {
     let (library, config) = super::open_writer()?;
-    if config.updates.skip_metered && gio::NetworkMonitor::default().is_network_metered() {
-        anyhow::bail!("{}", gettext("Waiting for an unmetered connection."));
-    }
+    let metered =
+        config.updates.skip_metered && gio::NetworkMonitor::default().is_network_metered();
     let updater_config = (&config).into();
     let client = Client::new(config.updates.github_token)?;
     let results = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(updates::update_all(library, client, updater_config));
+        .block_on(updates::update_all(
+            library,
+            client,
+            updater_config,
+            metered,
+        ));
     let mut incomplete = false;
     let mut output = io::stdout().lock();
     if results.is_empty() {
@@ -27,6 +31,7 @@ pub(super) fn all() -> anyhow::Result<()> {
             status,
             BatchStatus::MissingImage
                 | BatchStatus::NeedsVerification
+                | BatchStatus::Metered
                 | BatchStatus::Failed(_)
                 | BatchStatus::Cancelled
         );
@@ -46,6 +51,7 @@ fn status_text(status: BatchStatus) -> String {
         BatchStatus::UnknownSource => gettext("No supported update source."),
         BatchStatus::MissingImage => gettext("File missing"),
         BatchStatus::NeedsVerification => plural("Release to check", "Releases to check", 1),
+        BatchStatus::Metered => gettext("Waiting for an unmetered connection."),
         BatchStatus::Failed(FailureReason::Other) => gettext("Update could not be completed."),
         BatchStatus::Failed(reason) => crate::widgets::update_failure_text(reason),
         BatchStatus::Cancelled => gettext("Cancelled."),

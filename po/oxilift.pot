@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-10 16:35+0100\n"
+"POT-Creation-Date: 2026-12-10 16:42+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -160,7 +160,7 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/cli/doctor.rs:41
 #: crates/oxilift-gtk/src/cli/doctor.rs:61
-#: crates/oxilift-gtk/src/cli/update.rs:47
+#: crates/oxilift-gtk/src/cli/update.rs:52
 #: crates/oxilift-gtk/src/details/hero.rs:87
 #: crates/oxilift-gtk/src/details/versions.rs:98
 #: crates/oxilift-gtk/src/library_page/rows.rs:79
@@ -181,57 +181,57 @@ msgstr ""
 msgid "Available"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:11
-#: crates/oxilift-gtk/src/updates_page/rows.rs:265
-msgid "Waiting for an unmetered connection."
-msgstr ""
-
-#: crates/oxilift-gtk/src/cli/update.rs:22
+#: crates/oxilift-gtk/src/cli/update.rs:26
 #: crates/oxilift-gtk/src/updates_page/mod.rs:602
 msgid "No updates found"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:35
+#: crates/oxilift-gtk/src/cli/update.rs:40
 msgid "Some updates could not be completed."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:42
+#: crates/oxilift-gtk/src/cli/update.rs:47
 #: crates/oxilift-gtk/src/updates_page/rows.rs:381
 msgid "Installed"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:43
+#: crates/oxilift-gtk/src/cli/update.rs:48
 msgid "Update staged. Open Oxilift after the app quits."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:44
+#: crates/oxilift-gtk/src/cli/update.rs:49
 msgid "Up to date"
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:45
+#: crates/oxilift-gtk/src/cli/update.rs:50
 #: crates/oxilift-gtk/src/update_center/check_message.rs:89
 #: crates/oxilift-gtk/src/widgets.rs:378
 msgid "This app updates itself."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:46
+#: crates/oxilift-gtk/src/cli/update.rs:51
 #: crates/oxilift-gtk/src/details/source_dialog.rs:231
 #: crates/oxilift-gtk/src/update_center/check_message.rs:90
 msgid "No supported update source."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:48
+#: crates/oxilift-gtk/src/cli/update.rs:53
 #: crates/oxilift-gtk/src/updates_page/mod.rs:338
 msgid "Release to check"
 msgid_plural "Releases to check"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:49
+#: crates/oxilift-gtk/src/cli/update.rs:54
+#: crates/oxilift-gtk/src/updates_page/rows.rs:265
+msgid "Waiting for an unmetered connection."
+msgstr ""
+
+#: crates/oxilift-gtk/src/cli/update.rs:55
 msgid "Update could not be completed."
 msgstr ""
 
-#: crates/oxilift-gtk/src/cli/update.rs:51
+#: crates/oxilift-gtk/src/cli/update.rs:57
 #: crates/oxilift-gtk/src/update_center/check_message.rs:100
 msgid "Cancelled."
 msgstr ""

@@ -122,7 +122,7 @@ impl Library {
     /// taking the writer lock. A missing file is an empty library.
     pub fn read_apps(paths: &Paths) -> Result<Vec<AppRecord>> {
         let file = paths.library_file();
-        match std::fs::read(&file) {
+        match fsutil::read_regular_follow(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|source| LibraryError::Corrupt { path: file, source }),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),

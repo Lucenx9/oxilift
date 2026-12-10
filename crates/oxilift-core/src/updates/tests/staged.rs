@@ -17,7 +17,49 @@ async fn polls_staged_app_after_it_exits() {
 }
 
 #[tokio::test]
-async fn update_all_stages_a_running_app_and_resumes_without_another_download() {
+async fn update_all_resumes_staged_updates_without_network_on_metered_connections() {
+    let (h, server, old, bytes, config) = make_staged_batch().await;
+    let other = "org.test.Other";
+    h.install(other, "1.0");
+    let resumed = run_batch(&h, &server, config, true).await;
+    assert_eq!(resumed.get(ID), Some(&BatchStatus::Installed));
+    assert_eq!(resumed.get(other), Some(&BatchStatus::Metered));
+    assert_eq!(
+        server.requests(),
+        [
+            "/repos/someone/demo/releases/latest",
+            "/assets/Demo-2.AppImage"
+        ]
+    );
+    assert_installed(&Library::read_apps(&h.paths).unwrap()[0], &old, &bytes);
+}
+
+#[tokio::test]
+async fn update_all_checks_an_app_again_after_recovering_a_stale_download() {
+    let (h, server, _, bytes, config) = make_staged_batch().await;
+    let old = {
+        let mut library = Library::open_exclusive(h.paths.clone()).unwrap();
+        library
+            .update_settings(ID, |settings| {
+                settings.update_source = Some("github|someone|demo|Demo-2.AppImage".into());
+            })
+            .unwrap();
+        library.get(ID).unwrap().clone()
+    };
+    let result = run_batch(&h, &server, config, false).await;
+    assert_eq!(result.get(ID), Some(&BatchStatus::Installed));
+    assert_eq!(
+        server.requests(),
+        [
+            "/repos/someone/demo/releases/latest",
+            "/assets/Demo-2.AppImage"
+        ]
+        .repeat(2)
+    );
+    assert_installed(&Library::read_apps(&h.paths).unwrap()[0], &old, &bytes);
+}
+
+async fn make_staged_batch() -> (Harness, Server, AppRecord, Vec<u8>, UpdaterConfig) {
     use sha2::Digest as _;
 
     let h = Harness::new();
@@ -43,6 +85,7 @@ async fn update_all_stages_a_running_app_and_resumes_without_another_download() 
             Library::open_exclusive(h.paths.clone()).unwrap(),
             server.client(),
             config,
+            false,
         ),
     )
     .await;
@@ -50,27 +93,26 @@ async fn update_all_stages_a_running_app_and_resumes_without_another_download() 
     process.wait().unwrap();
     assert_eq!(first.unwrap().get(ID), Some(&BatchStatus::Staged));
     assert_eq!(Library::read_apps(&h.paths).unwrap()[0], old);
+    (h, server, old, bytes, config)
+}
 
-    let resumed = tokio::time::timeout(
+async fn run_batch(
+    h: &Harness,
+    server: &Server,
+    config: UpdaterConfig,
+    metered: bool,
+) -> std::collections::BTreeMap<String, BatchStatus> {
+    tokio::time::timeout(
         TIMEOUT,
         update_all(
             Library::open_exclusive(h.paths.clone()).unwrap(),
             server.client(),
             config,
+            metered,
         ),
     )
     .await
-    .unwrap();
-    assert_eq!(resumed.get(ID), Some(&BatchStatus::Installed));
-    assert_eq!(
-        server.requests(),
-        [
-            "/repos/someone/demo/releases/latest",
-            "/assets/Demo-2.AppImage"
-        ]
-    );
-    let current = Library::read_apps(&h.paths).unwrap().remove(0);
-    assert_installed(&current, &old, &bytes);
+    .unwrap()
 }
 
 #[test]

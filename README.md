@@ -190,6 +190,8 @@ configured checksum policy. An update for a running app is staged. Once the app
 quits, open Oxilift or run `update --all` again to apply it. Releases that require
 a file comparison are listed as **Release to check** and leave the installed
 image in place. Apps without a supported source are reported and skipped.
+When metered downloads are disabled, the command can apply staged files and
+waits for an unmetered connection on apps that need network access.
 
 `rollback APP` restores the most recently retained version and prints the app
 ID. Use the ID from `list` or a unique app name or command name. Close the app

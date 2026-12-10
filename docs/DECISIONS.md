@@ -501,6 +501,8 @@ app use the same location regardless of their working directories.
 `update --all` is an explicit request to apply available updates, including
 verified staged jobs from a prior run. It uses the desktop updater, observes
 the checksum policy, and returns after staging downloads for running apps.
+Recovery applies local staged files before discovery, so the metered setting
+only blocks network work and stale staged entries can be checked again.
 It leaves releases that need an explicit file comparison (D46) for review.
 `rollback` selects the most recently retained version, then delegates digest
 checks and placement to the library. `doctor` checks the saved snapshot and

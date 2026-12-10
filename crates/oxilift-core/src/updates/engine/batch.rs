@@ -3,9 +3,11 @@ use std::sync::{Arc, Mutex};
 
 use tokio::runtime::Handle;
 
-use super::{Execution, Updater, UpdaterConfig};
+use super::{lock, Execution, Updater, UpdaterConfig};
 use crate::library::{AppRecord, Library};
-use crate::updates::{CheckOutcome, Client, FailureReason, JobState, UpdateError, UpdateEvent};
+use crate::updates::{
+    classify, CheckOutcome, Client, FailureReason, JobState, Support, UpdateError, UpdateEvent,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchStatus {
@@ -16,6 +18,7 @@ pub enum BatchStatus {
     UnknownSource,
     MissingImage,
     NeedsVerification,
+    Metered,
     Failed(FailureReason),
     Cancelled,
 }
@@ -26,22 +29,26 @@ pub async fn update_all(
     library: Library,
     client: Client,
     config: UpdaterConfig,
+    metered: bool,
 ) -> BTreeMap<String, BatchStatus> {
-    let mut apps = library.apps().to_vec();
+    let library = Arc::new(Mutex::new(library));
     let (updater, mut events, recovered) = Updater::start(
         client.clone(),
-        Arc::new(Mutex::new(library)),
+        library.clone(),
         config,
         Execution {
             runtime: Handle::current(),
             batch: true,
         },
     );
-    let mut pending: HashSet<_> = recovered.into_iter().collect();
     let mut results = BTreeMap::new();
-    apps.retain(|app| !pending.contains(&app.id));
+    finish_jobs(&mut events, recovered.into_iter().collect(), &mut results).await;
+    let mut apps = lock(&library).apps().to_vec();
+    apps.retain(|app| needs_check(results.get(&app.id)));
+    let mut pending = HashSet::new();
+    let network_allowed = !config.skip_metered || !metered;
     for app in apps {
-        if let Some(status) = check_and_enqueue(&client, &updater, &app).await {
+        if let Some(status) = check_and_enqueue(&client, &updater, &app, network_allowed).await {
             results.insert(app.id, status);
         } else {
             pending.insert(app.id);
@@ -49,6 +56,13 @@ pub async fn update_all(
     }
     finish_jobs(&mut events, pending, &mut results).await;
     results
+}
+
+fn needs_check(recovered: Option<&BatchStatus>) -> bool {
+    matches!(
+        recovered,
+        None | Some(BatchStatus::Failed(FailureReason::AppChanged))
+    )
 }
 
 async fn finish_jobs(
@@ -74,7 +88,15 @@ async fn check_and_enqueue(
     client: &Client,
     updater: &Updater,
     app: &AppRecord,
+    network_allowed: bool,
 ) -> Option<BatchStatus> {
+    if !network_allowed {
+        return Some(match classify(app) {
+            Support::Supported(_) => BatchStatus::Metered,
+            Support::Unavailable => BatchStatus::SelfUpdating,
+            Support::Unknown => BatchStatus::UnknownSource,
+        });
+    }
     Some(match client.check(app).await {
         Ok(CheckOutcome::UpToDate) => BatchStatus::UpToDate,
         Ok(CheckOutcome::NeedsVerification(_)) => BatchStatus::NeedsVerification,

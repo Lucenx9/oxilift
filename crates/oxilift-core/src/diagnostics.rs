@@ -1,9 +1,9 @@
 //! Read-only checks of the local runtime and saved library.
 
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 
-use crate::{appimage, config::Config, host::Host, library::Library, paths::Paths};
+use crate::{appimage, config::Config, fsutil, host::Host, library::Library, paths::Paths};
 
 pub struct AppCheck {
     pub id: String,
@@ -57,8 +57,32 @@ pub fn inspect(paths: &Paths) -> Report {
 
 fn image_status(path: &Path) -> ImageStatus {
     match path.metadata() {
-        Ok(meta) if meta.is_file() && meta.permissions().mode() & 0o111 != 0 => ImageStatus::Ready,
+        Ok(meta) if meta.is_file() && fsutil::check_executable(path).is_ok() => ImageStatus::Ready,
         Ok(meta) if meta.is_file() => ImageStatus::NotExecutable,
         _ => ImageStatus::Missing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn image_status_checks_execute_access_for_the_owner() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Demo.AppImage");
+        fs::write(&path, b"disposable fixture").unwrap();
+        let mode = if rustix::process::geteuid().is_root() {
+            0o600
+        } else {
+            0o601
+        };
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        assert!(image_status(&path) == ImageStatus::NotExecutable);
+
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(image_status(&path) == ImageStatus::Ready);
     }
 }

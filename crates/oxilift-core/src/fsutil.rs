@@ -1,6 +1,6 @@
 //! Small filesystem helpers shared by the core modules.
 
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -193,6 +193,18 @@ pub(crate) fn open_regular(path: &Path) -> io::Result<std::fs::File> {
 /// acquiring a controlling terminal. Returns `Ok(None)` for non-regular files.
 pub(crate) fn open_regular_follow(path: &Path) -> io::Result<Option<std::fs::File>> {
     open_regular_with(path, OFlags::empty())
+}
+
+pub(crate) fn read_regular_follow(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file =
+        open_regular_follow(path)?.ok_or_else(|| io::Error::other("expected a regular file"))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+pub(crate) fn check_executable(path: &Path) -> io::Result<()> {
+    fs::accessat(fs::CWD, path, fs::Access::EXEC_OK, AtFlags::EACCESS).map_err(Into::into)
 }
 
 /// A symlink loop resolves to nothing, so it counts as a missing path.
