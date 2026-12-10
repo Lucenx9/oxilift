@@ -199,6 +199,9 @@ impl SourceEditor {
 /// custom one, or nothing (then it isn't mentioned).
 fn source_dialog_body(current: Option<&str>, embedded: Option<&str>) -> String {
     let instructions = gettext("Paste a GitHub repository or release link to follow its latest stable AppImage. You can also enter an update string such as github|owner|repo|App-*.AppImage.");
+    let more = gettext("You can also use Codeberg, GitLab, or a direct HTTPS download.");
+    let examples = "codeberg|owner|repo|App-*.AppImage\ngitlab|group/project|App-*.AppImage\nhttps|https://example.org/App.AppImage\nzsync|https://example.org/App.AppImage.zsync";
+    let instructions = format!("{instructions}\n\n{more}\n{examples}");
     let empty = match (embedded, current) {
         (Some(_), _) => gettext("Leave it empty to use the source inside the AppImage."),
         (None, Some(_)) => gettext("Leave it empty to remove this source."),
@@ -225,7 +228,7 @@ fn validate_source(entry: &gtk::Entry, error: &gtk::Label, save: &gtk::Button, e
                 entry.remove_css_class("error");
             } else {
                 entry.add_css_class("error");
-                error.set_text(&gettext("Not an update source Oxilift knows, e.g. github|owner|repo|*.AppImage or zsync|https://…"));
+                error.set_text(&gettext("No supported update source."));
             }
         }
     );

@@ -66,7 +66,7 @@ pub enum UpdateError {
     UnknownSource,
     #[error("installed AppImage file is missing")]
     MissingImage { observed_at: std::time::Instant },
-    #[error("GitHub release has no matching AppImage for {0}")]
+    #[error("release has no matching AppImage for {0}")]
     NoAsset(String),
     #[error("invalid zsync control file: {0}")]
     Zsync(&'static str),
@@ -84,6 +84,12 @@ pub enum UpdateError {
     GithubResponseTooLarge { limit: usize },
     #[error("invalid GitHub response: {0}")]
     GithubResponse(#[from] serde_json::Error),
+    #[error("release response exceeds the {limit}-byte limit")]
+    ReleaseResponseTooLarge { limit: usize },
+    #[error("invalid release response: {0}")]
+    ReleaseResponse(serde_json::Error),
+    #[error("configured checksum file has no matching SHA-256")]
+    InvalidChecksumFile,
     #[error("downloaded AppImage has id {actual}, expected {expected}")]
     WrongApp { expected: String, actual: String },
     #[error("downloaded AppImage has architecture {actual}, expected {expected}")]

@@ -14,6 +14,7 @@ use super::{
 use crate::appimage::Arch;
 use crate::{appimage, library::AppRecord};
 
+mod providers;
 mod suggestion;
 pub use suggestion::{GithubSuggestion, SuggestionIdentity};
 
@@ -33,8 +34,8 @@ pub struct Available {
     pub url: String,
     #[serde(default)]
     pub(super) filename: Option<String>,
-    /// Publisher-assigned immutable asset ID (e.g. GitHub release asset ID),
-    /// when available. Changes if the publisher replaces an asset in place.
+    /// GitHub release asset ID, when available. Changes when the publisher
+    /// replaces an asset in place.
     #[serde(default)]
     pub asset_id: Option<u64>,
     pub size: Option<u64>,
@@ -135,25 +136,18 @@ pub enum CheckOutcome {
     NeedsVerification(Box<Available>),
 }
 
-impl CheckOutcome {
-    pub(super) fn candidate_mut(&mut self) -> Option<&mut Available> {
-        match self {
-            Self::Available(update) | Self::NeedsVerification(update) => Some(update),
-            Self::UpToDate => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Client {
     http: reqwest::Client,
     pub(super) download_read_timeout: Duration,
     api_base: String,
+    #[cfg(test)]
+    pub(super) forge_api_base: Option<String>,
     authorization: Option<header::HeaderValue>,
     suggestion_pause: Option<watch::Receiver<bool>>,
 }
 
-const MAX_GITHUB_JSON: usize = 8 * 1024 * 1024;
+const MAX_RELEASE_JSON: usize = 8 * 1024 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Deserialize)]
@@ -206,6 +200,8 @@ impl Client {
                 .build()?,
             download_read_timeout: read_timeout,
             api_base: "https://api.github.com".into(),
+            #[cfg(test)]
+            forge_api_base: None,
             authorization,
             suggestion_pause: None,
         })
@@ -225,7 +221,7 @@ impl Client {
         let path = app.path.clone();
         tokio::task::spawn_blocking(move || check_installed_image(&path)).await??;
         let with_zsync = matches!(source, Source::GithubReleases { zsync: true, .. });
-        let outcome = match source {
+        match source {
             Source::GithubReleases {
                 owner,
                 repo,
@@ -240,21 +236,17 @@ impl Client {
                 pattern,
             } => {
                 let release = self.release(&owner, &repo, &tag).await?;
-                let mut outcome = self
-                    .github_update(
-                        app,
-                        &release,
-                        AssetPattern {
-                            pattern: &pattern,
-                            with_zsync,
-                            release_version: None,
-                        },
-                    )
-                    .await?;
-                if let Some(available) = outcome.candidate_mut() {
-                    available.source_label = format!("GitHub · {owner}/{repo}");
-                }
-                outcome
+                self.release_update(
+                    app,
+                    &release,
+                    ReleaseSelection {
+                        pattern: &pattern,
+                        with_zsync,
+                        release_version: None,
+                        source_label: format!("GitHub · {owner}/{repo}"),
+                    },
+                )
+                .await
             }
             Source::GithubAsset {
                 owner,
@@ -262,11 +254,19 @@ impl Client {
                 template,
             } => {
                 self.check_github_asset(app, (&owner, &repo), &template)
-                    .await?
+                    .await
             }
-            Source::Zsync { url } => self.direct_update(app, url).await?,
-        };
-        Ok(outcome)
+            Source::Codeberg {
+                owner,
+                repo,
+                pattern,
+            } => self.check_codeberg(app, (&owner, &repo), &pattern).await,
+            Source::GitLab { project, pattern } => self.check_gitlab(app, &project, &pattern).await,
+            Source::Https { url, checksum_url } => {
+                self.check_https(app, url, checksum_url.as_ref()).await
+            }
+            Source::Zsync { url } => self.direct_update(app, url).await,
+        }
     }
 
     /// Downloads the release asset on demand without keeping it on disk,
@@ -339,27 +339,15 @@ impl Client {
     }
 
     async fn github_json<T: DeserializeOwned>(&self, url: Url) -> Result<T, UpdateError> {
-        let request = self
-            .github_request(url, "application/vnd.github+json")
-            .timeout(Duration::from_secs(30));
-        let mut response = request.send().await?.error_for_status()?;
-        let too_large = || UpdateError::GithubResponseTooLarge {
-            limit: MAX_GITHUB_JSON,
-        };
-        if response
-            .content_length()
-            .is_some_and(|len| len > MAX_GITHUB_JSON as u64)
-        {
-            return Err(too_large());
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            if chunk.len() > MAX_GITHUB_JSON - bytes.len() {
-                return Err(too_large());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(serde_json::from_slice(&bytes)?)
+        release_json(self.github_request(url, "application/vnd.github+json"))
+            .await
+            .map_err(|error| match error {
+                UpdateError::ReleaseResponseTooLarge { limit } => {
+                    UpdateError::GithubResponseTooLarge { limit }
+                }
+                UpdateError::ReleaseResponse(error) => UpdateError::GithubResponse(error),
+                error => error,
+            })
     }
 
     /// Fetch notes for a specific published release.
@@ -393,11 +381,11 @@ impl Client {
         }
     }
 
-    async fn github_update(
+    async fn release_update(
         &self,
         app: &AppRecord,
         release: &Release,
-        selection: AssetPattern<'_>,
+        selection: ReleaseSelection<'_>,
     ) -> Result<CheckOutcome, UpdateError> {
         let tag_version = strip_v(release.tag_name.trim());
         let version = selection.release_version.unwrap_or(tag_version);
@@ -420,7 +408,7 @@ impl Client {
         let control_name = format!("{}.zsync", asset.name);
         let control = release.assets.iter().find(|a| a.name == control_name);
         let zsync_url = control.map(|a| a.browser_download_url.clone());
-        let mut checksum = self.github_sha256(&release.assets, asset).await;
+        let mut checksum = self.release_sha256(&release.assets, asset).await;
         if let (None, Some(url)) = (&checksum, &zsync_url) {
             checksum = self
                 .read_zsync_header(url)
@@ -445,13 +433,13 @@ impl Client {
             size: asset.size,
             checksum,
             zsync_url,
-            source_label: String::new(),
+            source_label: selection.source_label,
             installed: Box::new(InstalledIdentity::from_record(app)),
         };
         check_content(app, update).await
     }
 
-    async fn github_sha256(&self, assets: &[Asset], asset: &Asset) -> Option<Checksum> {
+    async fn release_sha256(&self, assets: &[Asset], asset: &Asset) -> Option<Checksum> {
         if let Some(hash) = published_sha256(asset) {
             return Some(Checksum::Sha256(hash));
         }
@@ -465,7 +453,10 @@ impl Client {
         for sums in candidates {
             let sidecar = sums.name == sibling
                 || sums.name.strip_suffix(".sha256sum") == Some(asset.name.as_str());
-            match self.read_checksum(sums, asset, sidecar).await {
+            match self
+                .read_checksum(&sums.browser_download_url, &asset.name, sidecar)
+                .await
+            {
                 Ok(Some(hash)) => return Some(Checksum::Sha256(hash)),
                 Ok(None) => {}
                 Err(error) => {
@@ -478,11 +469,11 @@ impl Client {
 
     async fn read_checksum(
         &self,
-        sums: &Asset,
-        asset: &Asset,
+        url: &str,
+        filename: &str,
         sidecar: bool,
     ) -> Result<Option<String>, UpdateError> {
-        let mut response = self.metadata_request(&sums.browser_download_url).await?;
+        let mut response = self.metadata_request(url).await?;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             if bytes.len() + chunk.len() > 1024 * 1024 {
@@ -492,7 +483,7 @@ impl Client {
         }
         Ok(std::str::from_utf8(&bytes).ok().and_then(|text| {
             text.lines()
-                .find_map(|line| checksum_line(line, &asset.name, sidecar))
+                .find_map(|line| checksum_line(line, filename, sidecar))
         }))
     }
 
@@ -557,6 +548,31 @@ impl Client {
         }
         Err(UpdateError::Zsync("missing header terminator"))
     }
+}
+
+async fn release_json<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, UpdateError> {
+    let mut response = request
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await?
+        .error_for_status()?;
+    let too_large = || UpdateError::ReleaseResponseTooLarge {
+        limit: MAX_RELEASE_JSON,
+    };
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_RELEASE_JSON as u64)
+    {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > MAX_RELEASE_JSON - bytes.len() {
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).map_err(UpdateError::ReleaseResponse)
 }
 
 fn check_installed_image(path: &Path) -> Result<(), UpdateError> {
@@ -692,13 +708,14 @@ fn has_arch_alias(name: &str, alias: &str) -> bool {
     })
 }
 
-struct AssetPattern<'a> {
+struct ReleaseSelection<'a> {
     pattern: &'a str,
     with_zsync: bool,
     release_version: Option<&'a str>,
+    source_label: String,
 }
 
-impl AssetPattern<'_> {
+impl ReleaseSelection<'_> {
     fn find<'a>(&self, assets: &'a [Asset], arch: Arch) -> Option<&'a Asset> {
         assets
             .iter()

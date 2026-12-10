@@ -272,6 +272,18 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
             tag,
             pattern,
         }) => github_rows(owner, repo, tag, pattern),
+        Support::Supported(Source::Codeberg {
+            owner,
+            repo,
+            pattern,
+        }) => release_rows("Codeberg", &format!("{owner}/{repo}"), pattern),
+        Support::Supported(Source::GitLab { project, pattern }) => {
+            release_rows("GitLab", project, pattern)
+        }
+        Support::Supported(Source::Https { url, .. }) => vec![
+            (gettext("Provider"), text("HTTPS")),
+            (gettext("URL"), mono(url.as_str())),
+        ],
         Support::Supported(Source::Zsync { url }) => vec![
             (gettext("Provider"), text("zsync")),
             (gettext("URL"), mono(url)),
@@ -282,21 +294,26 @@ fn source_rows(support: &Support) -> Vec<(String, gtk::Widget)> {
 }
 
 fn github_rows(owner: &str, repo: &str, tag: &Tag, pattern: &str) -> Vec<(String, gtk::Widget)> {
-    let provider = hbox(4);
-    let source = wrapped("GitHub Releases ·", &[]);
-    source.set_valign(gtk::Align::BaselineCenter);
-    let slug = mono(&format!("{owner}/{repo}"));
-    slug.set_valign(gtk::Align::BaselineCenter);
-    provider.append(&source);
-    provider.append(&slug);
+    let mut rows = release_rows("GitHub Releases", &format!("{owner}/{repo}"), pattern);
     let channel = match tag {
         Tag::Latest => gettext("Stable"),
         Tag::LatestPre => gettext("Pre-release"),
         Tag::Named(t) => t.clone(),
     };
+    rows.insert(1, (gettext("Channel"), wrapped(&channel, &[]).upcast()));
+    rows
+}
+
+fn release_rows(provider: &str, project: &str, pattern: &str) -> Vec<(String, gtk::Widget)> {
+    let row = hbox(4);
+    let source = wrapped(&format!("{provider} ·"), &[]);
+    source.set_valign(gtk::Align::BaselineCenter);
+    let slug = mono(project);
+    slug.set_valign(gtk::Align::BaselineCenter);
+    row.append(&source);
+    row.append(&slug);
     vec![
-        (gettext("Provider"), provider.upcast()),
-        (gettext("Channel"), wrapped(&channel, &[]).upcast()),
+        (gettext("Provider"), row.upcast()),
         (gettext("Asset"), mono(pattern)),
     ]
 }

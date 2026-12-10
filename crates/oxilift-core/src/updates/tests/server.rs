@@ -28,6 +28,7 @@ struct ServerState {
 struct Request {
     path: String,
     range: Option<String>,
+    authorized: bool,
 }
 
 #[derive(Clone, Default)]
@@ -38,9 +39,18 @@ pub(super) struct Reply {
     redirect: Option<String>,
     chunked: bool,
     status: Option<&'static str>,
+    disposition: Option<&'static str>,
 }
 
 impl Reply {
+    pub(super) fn with_disposition(body: Vec<u8>, disposition: &'static str) -> Self {
+        Self {
+            body,
+            disposition: Some(disposition),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn gone() -> Self {
         Self {
             status: Some("410 Gone"),
@@ -180,6 +190,15 @@ impl Server {
             .collect()
     }
 
+    pub(super) fn sent_authorization(&self) -> bool {
+        self.shared
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|record| record.authorized)
+    }
+
     pub(super) fn ranges(&self) -> Vec<String> {
         self.shared
             .requests
@@ -252,6 +271,7 @@ async fn read_request(stream: &mut BufReader<TcpStream>) -> std::io::Result<Opti
     assert_eq!(request.next(), Some("GET"));
     let path = request.next().unwrap().to_owned();
     let mut range = None;
+    let mut authorized = false;
     loop {
         line.clear();
         if stream.read_line(&mut line).await? == 0 || line == "\r\n" {
@@ -263,8 +283,13 @@ async fn read_request(stream: &mut BufReader<TcpStream>) -> std::io::Result<Opti
         if name.eq_ignore_ascii_case("range") {
             range = Some(value.trim().to_owned());
         }
+        authorized |= name.eq_ignore_ascii_case("authorization");
     }
-    Ok(Some(Request { path, range }))
+    Ok(Some(Request {
+        path,
+        range,
+        authorized,
+    }))
 }
 
 async fn write_reply(
@@ -298,8 +323,11 @@ async fn write_reply(
         content_range = reply.select_range(&range);
         status = "206 Partial Content";
     }
+    let disposition = reply.disposition.map_or_else(String::new, |value| {
+        format!("Content-Disposition: {value}\r\n")
+    });
     let headers = format!(
-        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_range}Connection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_range}{disposition}Connection: close\r\n\r\n",
         reply.body.len()
     );
     stream.write_all(headers.as_bytes()).await?;

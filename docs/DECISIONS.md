@@ -160,12 +160,18 @@ round-trip losslessly (`details/launch.rs` tests).
 
 All update requests and redirects use HTTPS. Unit tests can use HTTP on
 loopback. Update downloads share a 16 GiB output limit and a 60-second
-read inactivity timeout. GitHub JSON is capped at 8 MiB. Full retries
+read inactivity timeout. Release API JSON is capped at 8 MiB. Only GitHub API
+requests use the configured GitHub token. Full retries
 verify any whole-file digest already read from the zsync header. Release
 discovery prefers the installed architecture and compares available content
 digests before version labels. A relative zsync `URL:` resolves against the
 configured control file URL, as in zsync2, because GitHub redirects release
 assets to storage paths that cannot serve sibling files.
+
+When release metadata and the download URL supply no AppImage filename, a
+valid filename from the HTTP response preserves the fallback package identity
+for images without embedded metadata. Inspection still verifies the package
+identity and architecture before installation.
 
 ## D23 — Bind updates to the installed image and commit before pruning
 
@@ -348,8 +354,8 @@ of the current AppImage so a cleanup error leaves the executable in place.
 
 ## D40 — Diagnostic reports summarize update sources
 
-Reports include the update source type and a validated GitHub repository
-or HTTP(S) origin. GitHub tags and asset patterns can contain arbitrary
+Reports include the update source type and a validated repository, GitLab
+project path or HTTP(S) origin. Release tags and asset patterns can contain arbitrary
 text, and URL paths can contain credentials. Reports omit those fields,
 along with URL user info, queries, and fragments.
 
@@ -466,3 +472,8 @@ the asset seen at discovery. Comparison results are cached across checks only
 when the release carries an immutable asset identifier, so replacing an asset
 under the same tag and length invalidates the cached decision. Retrying an
 update after a new check repeats the comparison if no cached result applies.
+
+A direct HTTPS URL can serve different releases under the same filename.
+Discovery uses the optional configured SHA-256 file as content identity.
+Without it, the candidate always needs an on-demand comparison because the
+URL cannot supply a reliable version label.

@@ -14,6 +14,7 @@ mod delta;
 mod discovery;
 mod identity;
 mod prerelease;
+mod providers;
 mod server;
 mod staged;
 mod suggestions;
