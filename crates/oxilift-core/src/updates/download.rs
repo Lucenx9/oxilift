@@ -12,6 +12,7 @@ use super::engine::{Job, JobState};
 use super::{Available, Checksum, Client, UpdateError};
 use crate::{appimage, fsutil, paths::Paths};
 
+mod content_disposition;
 mod delta;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -158,10 +159,11 @@ pub(super) async fn fetch(
 
 async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, UpdateError> {
     transfer.job.ready(JobState::Downloading).await?;
-    let temp = temporary_file(dir)?;
+    let mut temp = temporary_file(dir)?;
     let mut file = tokio::fs::File::from_std(temp.file.reopen()?);
     let response = transfer.client.get(&transfer.available.url)?.send();
     let mut response = transfer.read(response).await?.error_for_status()?;
+    temp.response_name = content_disposition::filename(response.headers());
     if let Some(size) = response.content_length() {
         check_image_size(size)?;
     }
@@ -234,12 +236,17 @@ fn temporary_file(dir: &Path) -> io::Result<TransferFile> {
     let prefix = format!("{TRANSFER_PREFIX}{}-", std::process::id());
     let dir = private_tempdir(dir, &prefix)?;
     let file = tempfile::NamedTempFile::new_in(dir.path())?;
-    Ok(TransferFile { file, dir })
+    Ok(TransferFile {
+        file,
+        dir,
+        response_name: None,
+    })
 }
 
 struct TransferFile {
     file: tempfile::NamedTempFile,
     dir: tempfile::TempDir,
+    response_name: Option<String>,
 }
 
 impl TransferFile {
@@ -249,8 +256,12 @@ impl TransferFile {
         sha256: String,
         checksum: Option<Checksum>,
     ) -> Result<Verified, UpdateError> {
-        let Self { file, dir } = self;
-        let path = persist_image(file, dir.path(), available)?;
+        let Self {
+            file,
+            dir,
+            response_name,
+        } = self;
+        let path = persist_image(file, dir.path(), available, response_name.as_deref())?;
         Ok(Verified {
             path,
             dir: Some(dir),
@@ -265,6 +276,7 @@ fn persist_image(
     mut file: tempfile::NamedTempFile,
     dir: &Path,
     available: &Available,
+    response_name: Option<&str>,
 ) -> io::Result<PathBuf> {
     let url_name = download_name_from_url(&available.url);
     let names = available
@@ -272,6 +284,7 @@ fn persist_image(
         .as_deref()
         .into_iter()
         .chain(url_name.as_deref())
+        .chain(response_name)
         .filter(|name| super::valid_image_filename(Path::new(name)));
     let name_too_long = rustix::io::Errno::NAMETOOLONG.raw_os_error();
     for name in names {

@@ -168,6 +168,11 @@ digests before version labels. A relative zsync `URL:` resolves against the
 configured control file URL, as in zsync2, because GitHub redirects release
 assets to storage paths that cannot serve sibling files.
 
+When release metadata and the download URL supply no AppImage filename, a
+valid filename from the HTTP response preserves the fallback package identity
+for images without embedded metadata. Inspection still verifies the package
+identity and architecture before installation.
+
 ## D23 — Bind updates to the installed image and commit before pruning
 
 Discovery records the installed SHA-256 and effective source. Apply checks

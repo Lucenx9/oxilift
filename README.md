@@ -181,6 +181,8 @@ release. Use the `https|` prefix to download from a fixed GitHub URL.
 
 A configured checksum URL must serve a SHA-256 hash for the AppImage. A file
 containing only the digest also works when the download URL has no filename.
+For AppImages that rely on their filename for package identity, a server can
+provide an AppImage filename in the download’s `Content-Disposition` header.
 Without a checksum URL, the direct download appears under **Release to
 check**. **Compare file** checks whether its bytes differ from the installed
 AppImage. Installation still follows your checksum setting.

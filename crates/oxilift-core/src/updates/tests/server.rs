@@ -39,9 +39,18 @@ pub(super) struct Reply {
     redirect: Option<String>,
     chunked: bool,
     status: Option<&'static str>,
+    disposition: Option<&'static str>,
 }
 
 impl Reply {
+    pub(super) fn with_disposition(body: Vec<u8>, disposition: &'static str) -> Self {
+        Self {
+            body,
+            disposition: Some(disposition),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn gone() -> Self {
         Self {
             status: Some("410 Gone"),
@@ -314,8 +323,11 @@ async fn write_reply(
         content_range = reply.select_range(&range);
         status = "206 Partial Content";
     }
+    let disposition = reply.disposition.map_or_else(String::new, |value| {
+        format!("Content-Disposition: {value}\r\n")
+    });
     let headers = format!(
-        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_range}Connection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_range}{disposition}Connection: close\r\n\r\n",
         reply.body.len()
     );
     stream.write_all(headers.as_bytes()).await?;

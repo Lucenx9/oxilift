@@ -211,3 +211,39 @@ async fn direct_https_compares_mutable_urls_and_installs_with_a_published_checks
     assert_installed(&h.app(), &old, &bytes);
     assert!(!server.sent_authorization());
 }
+
+#[tokio::test]
+async fn opaque_https_download_keeps_the_publisher_filename_for_package_identity() {
+    let h = Harness::empty();
+    h.install_named("Demo-1.0.AppImage", &Fixture::default().bytes());
+    let server = Server::start().await;
+    let bytes = Fixture::default().file("AppRun", b"new version").bytes();
+    server.reply(
+        "/download",
+        server::Reply::with_disposition(
+            bytes.clone(),
+            "attachment; filename=\"Other.AppImage\"; filename*=UTF-8''Demo%2D2.0.AppImage",
+        ),
+    );
+    server.body("/sha256", hex::encode(Sha256::digest(&bytes)));
+    let id = h.library.lock().unwrap().apps()[0].id.clone();
+    h.library
+        .lock()
+        .unwrap()
+        .update_settings(&id, |settings| {
+            settings.update_source = Some(format!(
+                "https|{}/download|{}/sha256",
+                server.base, server.base
+            ));
+        })
+        .unwrap();
+    let old = h.app_by_id(&id);
+    let CheckOutcome::Available(update) = server.client().check(&old).await.unwrap() else {
+        panic!("expected an update from the opaque HTTPS URL");
+    };
+
+    let (updater, mut events) = h.updater();
+    updater.enqueue(*update);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert_installed(&h.app_by_id(&id), &old, &bytes);
+}
