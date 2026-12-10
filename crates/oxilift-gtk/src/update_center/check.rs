@@ -7,8 +7,8 @@ use std::time::Instant;
 use oxilift_core::config::CheckInterval;
 use oxilift_core::library::{AppRecord, Library};
 use oxilift_core::updates::{
-    self, Available, CheckOutcome, Client, GithubSuggestion, InstalledIdentity, SuggestionIdentity,
-    Support, UpdateError,
+    self, Available, CheckOutcome, Client, FailureReason, GithubSuggestion, InstalledIdentity,
+    SuggestionIdentity, Support, UpdateError,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +16,7 @@ use super::check_message::{CheckMessage, Reason};
 use crate::backend::lock;
 
 /// What one check found.
-#[derive(Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct Found {
     pub(super) available: BTreeMap<String, Available>,
     pub(super) unverified: BTreeMap<String, Available>,
@@ -55,6 +55,24 @@ impl CheckFailure {
             && self.observed_at.is_none_or(|at| at < before)
     }
 
+    fn is_network_failure(&self) -> bool {
+        matches!(
+            self.message,
+            CheckMessage::Reason(
+                Reason::Timeout(_)
+                    | Reason::Failure(FailureReason::Network | FailureReason::Timeout)
+                    | Reason::Http {
+                        status: None | Some(408 | 429 | 500..=599),
+                        ..
+                    }
+            )
+        ) || matches!(
+            &self.message,
+            CheckMessage::Reason(Reason::Http { host, status: Some(403) })
+                if host == "api.github.com"
+        )
+    }
+
     pub(crate) fn text(&self) -> String {
         self.message.text()
     }
@@ -74,6 +92,27 @@ impl CheckFailure {
 }
 
 impl Found {
+    /// A failed follow-up cannot disprove the offer just received from the service.
+    pub(super) fn keep_after_network_failure(&mut self, previous: Self) {
+        let still_known = |id: &String| {
+            self.failures
+                .get(id)
+                .is_some_and(CheckFailure::is_network_failure)
+        };
+        self.available.extend(
+            previous
+                .available
+                .into_iter()
+                .filter(|(id, _)| still_known(id)),
+        );
+        self.unverified.extend(
+            previous
+                .unverified
+                .into_iter()
+                .filter(|(id, _)| still_known(id)),
+        );
+    }
+
     fn record(&mut self, app: AppRecord, outcome: Result<CheckOutcome, updates::UpdateError>) {
         match outcome {
             Ok(CheckOutcome::Available(a)) => {
@@ -91,41 +130,36 @@ impl Found {
     }
 }
 
-/// Runs on the tokio runtime: checks every app with an update source concurrently.
-pub(super) async fn check_all(client: Client, library: Arc<Mutex<Library>>) -> Found {
-    let apps: Vec<AppRecord> = lock(&library).apps().to_vec();
-    let expected_apps = installed_apps(apps.iter());
-    let mut checks = start_checks(&client, apps);
+pub(super) async fn check_all(client: Client, apps: Vec<AppRecord>) -> Found {
+    let examined = installed_apps(apps.iter());
+    let results = updates::discover(client, apps).await;
     let mut found = Found {
-        checked: checks.len(),
-        examined: expected_apps,
+        checked: results.len(),
+        examined,
         ..Found::default()
     };
-    while let Some(joined) = checks.join_next().await {
-        match joined {
-            Ok((app, outcome)) => found.record(app, outcome),
-            Err(e) => tracing::warn!("update check task failed: {e}"),
+    for (app, outcome) in results {
+        found.record(app, outcome);
+    }
+    found
+}
+
+impl Found {
+    // Drop results for apps whose source or installation changed during discovery.
+    pub(super) fn reconcile(&mut self, apps: &[AppRecord]) -> bool {
+        let unchanged = installed_apps(apps.iter()) == self.examined;
+        if !unchanged {
+            self.checked = 0;
         }
+        let current: HashMap<_, _> = apps.iter().map(|app| (&app.id, app)).collect();
+        self.available
+            .retain(|id, a| current.get(id).is_some_and(|r| a.still_applies(r)));
+        self.unverified
+            .retain(|id, a| current.get(id).is_some_and(|r| a.still_applies(r)));
+        self.failures
+            .retain(|id, failure| current.get(id).is_some_and(|r| failure.still_applies(r)));
+        unchanged
     }
-    // After the last network wait: apps updated or re-imported while this
-    // ran have stale finds.
-    let library = lock(&library);
-    if installed_apps(library.apps().iter()) != found.examined {
-        found.checked = 0;
-    }
-    found
-        .available
-        .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
-    found
-        .unverified
-        .retain(|id, a| library.get(id).is_some_and(|r| a.still_applies(r)));
-    found.failures.retain(|id, failure| {
-        library
-            .get(id)
-            .is_some_and(|app| failure.still_applies(app))
-    });
-    drop(library);
-    found
 }
 
 pub(super) fn installed_apps<'a>(
@@ -133,23 +167,6 @@ pub(super) fn installed_apps<'a>(
 ) -> HashMap<String, InstalledIdentity> {
     apps.map(|app| (app.id.clone(), InstalledIdentity::from_record(app)))
         .collect()
-}
-
-type Checks = tokio::task::JoinSet<(AppRecord, Result<CheckOutcome, updates::UpdateError>)>;
-
-/// Starts a check for each app with an update source.
-fn start_checks(client: &Client, apps: Vec<AppRecord>) -> Checks {
-    let mut checks = Checks::new();
-    for app in apps {
-        if matches!(updates::classify(&app), Support::Supported(_)) {
-            let client = client.clone();
-            checks.spawn(async move {
-                let outcome = client.check(&app).await;
-                (app, outcome)
-            });
-        }
-    }
-    checks
 }
 
 /// Looks up suggestions independently of checks against configured sources.
@@ -198,18 +215,41 @@ pub(super) async fn suggest(
 }
 
 pub(super) fn is_due(interval: CheckInterval, last_checked: Option<u64>, now: u64) -> bool {
-    let every = match interval {
-        CheckInterval::Never => return false,
-        CheckInterval::Hourly => 3600,
-        CheckInterval::Daily => 86_400,
-        CheckInterval::Weekly => 7 * 86_400,
-    };
-    last_checked.is_none_or(|t| now.saturating_sub(t) >= every)
+    interval
+        .seconds()
+        .is_some_and(|every| last_checked.is_none_or(|t| now.saturating_sub(t) >= every))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_github_rate_limit_keeps_the_offer_from_the_background_check() {
+        let offer = serde_json::from_value(serde_json::json!({
+            "app_id": "editor",
+            "new_version": "2",
+            "url": "https://example.org/editor.AppImage",
+            "source_label": "GitHub",
+            "installed": { "sha256": "old", "source": "https://example.org/editor.AppImage" }
+        }))
+        .unwrap();
+        let previous = Found {
+            available: BTreeMap::from([("editor".into(), offer)]),
+            ..Found::default()
+        };
+        let failure = serde_json::from_value(serde_json::json!({
+            "installed": { "sha256": "old", "source": "https://example.org/editor.AppImage" },
+            "message": { "kind": "http", "value": { "host": "api.github.com", "status": 403 } }
+        }))
+        .unwrap();
+        let mut found = Found {
+            failures: BTreeMap::from([("editor".into(), failure)]),
+            ..Found::default()
+        };
+        found.keep_after_network_failure(previous);
+        assert_eq!(found.available["editor"].new_version.as_deref(), Some("2"));
+    }
 
     #[test]
     fn periodic_checks() {

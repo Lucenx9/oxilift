@@ -73,6 +73,13 @@ impl CheckSaver {
 }
 
 impl LastCheck {
+    pub(super) fn read(file: &std::path::Path) -> Self {
+        std::fs::read(file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
     fn from_state(state: &State, seq: u64) -> Self {
         Self {
             at: state.last_checked,
@@ -109,10 +116,7 @@ impl LastCheck {
 
     /// Reads the file, dropping finds for apps that changed since.
     pub(super) fn load(file: &std::path::Path, library: &Mutex<Library>) -> Self {
-        let mut last: Self = std::fs::read(file)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let mut last = Self::read(file);
         let library = lock(library);
         let before = (
             last.available.len(),

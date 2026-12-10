@@ -33,6 +33,10 @@ struct Installation {
     helper: PathBuf,
 }
 
+pub(crate) fn stable_launcher() -> Option<PathBuf> {
+    Some(Installation::detect()?.prefix.join("bin/oxilift"))
+}
+
 impl Installation {
     fn detect() -> Option<Self> {
         let executable = std::env::current_exe().ok()?;

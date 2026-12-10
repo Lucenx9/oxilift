@@ -2501,3 +2501,23 @@ msgstr "No se pudo volver a vincular la AppImage: {}"
 
 #~ msgid "Runs with no extra arguments or environment."
 #~ msgstr "Se ejecuta sin argumentos ni variables de entorno adicionales."
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:12
+msgid "Check while Oxilift is closed"
+msgstr "Buscar actualizaciones con Oxilift cerrado"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:13
+msgid "Use a systemd user timer to check at the selected interval"
+msgstr "Usa un temporizador de usuario de systemd para comprobar en el intervalo seleccionado"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:19
+msgid "Requires a native installation"
+msgstr "Requiere una instalación nativa"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:57
+msgid "The systemd user manager is unavailable"
+msgstr "El gestor de usuario de systemd no está disponible"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:83
+msgid "Couldn’t change background update checks: {}"
+msgstr "No se pudo cambiar la búsqueda de actualizaciones en segundo plano: {}"

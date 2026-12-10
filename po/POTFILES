@@ -28,6 +28,7 @@ crates/oxilift-gtk/src/self_update/manual.rs
 crates/oxilift-gtk/src/settings_page/controls.rs
 crates/oxilift-gtk/src/settings_page/mod.rs
 crates/oxilift-gtk/src/settings_page/sections.rs
+crates/oxilift-gtk/src/settings_page/sections/background.rs
 crates/oxilift-gtk/src/settings_page/system.rs
 crates/oxilift-gtk/src/shortcuts.rs
 crates/oxilift-gtk/src/sidebar.rs
@@ -35,6 +36,7 @@ crates/oxilift-gtk/src/sidebar/footer.rs
 crates/oxilift-gtk/src/sidebar/locations.rs
 crates/oxilift-gtk/src/sidebar/release_notes.rs
 crates/oxilift-gtk/src/update_center/check_message.rs
+crates/oxilift-gtk/src/update_center/scheduled.rs
 crates/oxilift-gtk/src/update_center/state.rs
 crates/oxilift-gtk/src/updates_page/history.rs
 crates/oxilift-gtk/src/updates_page/mod.rs

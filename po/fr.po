@@ -2508,3 +2508,23 @@ msgstr "Impossible de relier l’AppImage à son fichier : {}"
 
 #~ msgid "Runs with no extra arguments or environment."
 #~ msgstr "S’exécute sans argument ni variable d’environnement supplémentaire."
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:12
+msgid "Check while Oxilift is closed"
+msgstr "Vérifier les mises à jour quand Oxilift est fermé"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:13
+msgid "Use a systemd user timer to check at the selected interval"
+msgstr "Utilise un minuteur utilisateur systemd pour vérifier à la fréquence choisie"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:19
+msgid "Requires a native installation"
+msgstr "Nécessite une installation native"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:57
+msgid "The systemd user manager is unavailable"
+msgstr "Le gestionnaire utilisateur systemd est indisponible"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:83
+msgid "Couldn’t change background update checks: {}"
+msgstr "Impossible de modifier la vérification des mises à jour en arrière-plan : {}"

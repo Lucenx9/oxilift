@@ -2418,3 +2418,23 @@ msgstr "無法重新連結 AppImage：{}"
 
 #~ msgid "Runs with no extra arguments or environment."
 #~ msgstr "執行時不附加額外參數或環境變數。"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:12
+msgid "Check while Oxilift is closed"
+msgstr "在 Oxilift 關閉時檢查更新"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:13
+msgid "Use a systemd user timer to check at the selected interval"
+msgstr "使用 systemd 使用者計時器依所選間隔檢查更新"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:19
+msgid "Requires a native installation"
+msgstr "需要原生安裝"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:57
+msgid "The systemd user manager is unavailable"
+msgstr "systemd 使用者管理員無法使用"
+
+#: crates/oxilift-gtk/src/settings_page/sections/background.rs:83
+msgid "Couldn’t change background update checks: {}"
+msgstr "無法變更背景更新檢查設定：{}"

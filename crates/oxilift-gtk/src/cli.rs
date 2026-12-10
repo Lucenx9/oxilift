@@ -17,6 +17,7 @@ mod update;
 enum Command {
     List,
     Install,
+    Check,
     Update,
     Rollback,
     Doctor,
@@ -27,6 +28,7 @@ impl Command {
         Some(match name {
             "list" => (Self::List, "oxilift list [--json]"),
             "install" => (Self::Install, "oxilift install [--] FILE"),
+            "check" => (Self::Check, "oxilift check --scheduled"),
             "update" => (Self::Update, "oxilift update --all"),
             "rollback" => (Self::Rollback, "oxilift rollback [--] APP"),
             "doctor" => (Self::Doctor, "oxilift doctor"),
@@ -38,18 +40,23 @@ impl Command {
         Some(match (self, args) {
             (Self::List, []) => list(false),
             (Self::List, [flag]) if flag == "--json" => list(true),
-            (Self::Install, [path]) if !path.as_encoded_bytes().starts_with(b"-") => {
-                install(Path::new(path))
+            (Self::Install, args) => install(Path::new(operand(args)?)),
+            (Self::Check, [flag]) if flag == "--scheduled" => {
+                crate::update_center::scheduled::run()
             }
-            (Self::Install, [separator, path]) if separator == "--" => install(Path::new(path)),
             (Self::Update, [flag]) if flag == "--all" => update::all(),
-            (Self::Rollback, [id]) if !id.as_encoded_bytes().starts_with(b"-") => {
-                rollback(id.to_str()?)
-            }
-            (Self::Rollback, [separator, id]) if separator == "--" => rollback(id.to_str()?),
+            (Self::Rollback, args) => rollback(operand(args)?.to_str()?),
             (Self::Doctor, []) => doctor::run(),
             _ => return None,
         })
+    }
+}
+
+fn operand(args: &[OsString]) -> Option<&std::ffi::OsStr> {
+    match args {
+        [arg] if !arg.as_encoded_bytes().starts_with(b"-") => Some(arg),
+        [separator, arg] if separator == "--" => Some(arg),
+        _ => None,
     }
 }
 
