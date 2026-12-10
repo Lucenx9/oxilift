@@ -1,0 +1,67 @@
+use super::*;
+use crate::testing::PNG_1X1;
+
+#[test]
+fn formats_appimage_metadata_types() {
+    assert_eq!(AppImageKind::Type1.to_string(), "Type 1");
+    assert_eq!(AppImageKind::Type2.to_string(), "Type 2");
+
+    for (arch, label) in [
+        (Arch::X86_64, "x86_64"),
+        (Arch::Aarch64, "aarch64"),
+        (Arch::Armhf, "armhf"),
+        (Arch::I686, "i686"),
+        (Arch::Other(42), "elf-machine-42"),
+    ] {
+        assert_eq!(arch.to_string(), label);
+    }
+    #[cfg(target_arch = "x86_64")]
+    assert_eq!(Arch::host(), Arch::X86_64);
+
+    let icon = Icon {
+        format: IconFormat::Png,
+        bytes: PNG_1X1.to_vec(),
+        size: Some(48),
+    };
+    assert_eq!(
+        format!("{icon:?}"),
+        format!(
+            "Icon {{ format: Png, bytes: {}, size: Some(48) }}",
+            PNG_1X1.len()
+        )
+    );
+}
+
+#[test]
+fn validates_reverse_dns_ids_and_complete_appimage_magic() {
+    for valid in ["org.example.Tool", "io.github.some-project.App_2"] {
+        assert!(reverse_dns_id(valid));
+    }
+    for invalid in ["example.Tool", "org..Tool", "org.example.Tool!"] {
+        assert!(!reverse_dns_id(invalid));
+    }
+
+    let mut magic = [0u8; 11];
+    magic[..4].copy_from_slice(b"\x7fELF");
+    magic[8..10].copy_from_slice(b"AI");
+    magic[10] = 2;
+    assert!(has_appimage_magic(magic.as_slice()));
+    for index in [0, 8, 9, 10] {
+        let mut partial = magic;
+        partial[index] = 0;
+        assert!(!has_appimage_magic(partial.as_slice()));
+    }
+    assert!(!has_appimage_magic(&magic[..10]));
+}
+
+#[test]
+fn prerelease_versions_stop_before_architecture_tokens() {
+    assert_eq!(
+        name_and_version_from_filename("Tool-1.0-beta-x86_64.AppImage"),
+        ("Tool".into(), Some("1.0-beta".into()))
+    );
+    assert_eq!(
+        name_and_version_from_filename("Tool-1.0-beta2-aarch64.AppImage"),
+        ("Tool".into(), Some("1.0-beta2".into()))
+    );
+}

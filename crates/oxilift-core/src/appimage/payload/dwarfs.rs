@@ -124,3 +124,43 @@ fn exact_pattern(name: &str) -> String {
     }
     pattern
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Fixture;
+
+    const DESKTOP: &[u8] = b"[Desktop Entry]\nType=Application\nName=Example Tool\nTerminal=true\nExec=tool --open %U\nIcon=tool\nCategories=Utility;\nMimeType=text/plain;\n";
+
+    fn fixture_reader() -> (tempfile::TempDir, Readers) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut image = Fixture::default().runtime();
+        let offset = image.len() as u64;
+        image.extend_from_slice(include_bytes!("../fixtures/desktop.dwarfs"));
+        let path = dir.path().join("fixture.AppImage");
+        std::fs::write(&path, image).unwrap();
+        let reader = Readers::open(File::open(path).unwrap(), offset).unwrap();
+        (dir, reader)
+    }
+
+    #[test]
+    fn reader_enforces_size_boundaries_and_regular_files() {
+        let (_dir, reader) = fixture_reader();
+        let path = Path::new("/share/applications/Tool[1].desktop");
+        let size = DESKTOP.len() as u64;
+
+        assert_eq!(
+            reader.read_file(path, &size, size as usize).unwrap(),
+            DESKTOP
+        );
+        assert_eq!(reader.read_file(path, &size, size as usize - 1), None);
+        assert_eq!(
+            reader.read_file(Path::new("/resources/app-update.yml"), &0, 0),
+            Some(Vec::new())
+        );
+        assert_eq!(
+            reader.read_file(Path::new("/org.example.Tool.desktop"), &0, 0),
+            None
+        );
+    }
+}

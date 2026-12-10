@@ -1,0 +1,7 @@
+target
+artifacts
+coverage
+corpus/*
+!corpus/appimage_inspect/
+corpus/appimage_inspect/*
+!corpus/appimage_inspect/base-image

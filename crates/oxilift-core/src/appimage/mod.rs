@@ -7,6 +7,16 @@
 mod payload;
 mod runtime;
 
+#[cfg(test)]
+#[path = "tests/metadata_boundaries.rs"]
+mod metadata_boundaries_tests;
+#[cfg(test)]
+#[path = "tests/payload_boundaries.rs"]
+mod payload_boundaries_tests;
+#[cfg(test)]
+#[path = "tests/runtime_boundaries.rs"]
+mod runtime_boundaries_tests;
+
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};

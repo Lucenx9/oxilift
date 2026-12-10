@@ -162,3 +162,33 @@ fn tools_directory() -> io::Result<PathBuf> {
             )
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_with_output_cap(cap: u64) -> (std::process::ExitStatus, u64) {
+        let dir = tempfile::tempdir().unwrap();
+        let output_path = dir.path().join("output");
+        let output = File::create(&output_path).unwrap();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "printf x"]).stdout(Stdio::from(output));
+        apply_limits(&mut command, 1 << 30, cap);
+
+        let status = command.status().unwrap();
+        let len = std::fs::metadata(output_path).unwrap().len();
+        (status, len)
+    }
+
+    #[test]
+    fn process_limits_enforce_the_output_cap() {
+        let (allowed, allowed_len) = write_with_output_cap(1);
+        assert!(allowed.success());
+        assert_eq!(allowed_len, 1);
+
+        let (blocked, blocked_len) = write_with_output_cap(0);
+
+        assert!(!blocked.success());
+        assert_eq!(blocked_len, 0);
+    }
+}

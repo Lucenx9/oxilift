@@ -34,7 +34,9 @@ jobs:
       - name: fmt
         run: cargo fmt --all -- --check
       - name: clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
       - name: test
         run: |
           build-aux/dwarfs-readers.sh "$RUNNER_TEMP/oxilift-readers"
@@ -70,6 +72,8 @@ jobs:
             "$audit_dir/$asset" | sha256sum --check
           tar -xzf "$audit_dir/$asset" -C "$audit_dir" --strip-components=1
           "$audit_dir/cargo-deny" --locked check advisories licenses sources
+          "$audit_dir/cargo-deny" --manifest-path fuzz/Cargo.toml --config deny.toml \
+            --locked check advisories licenses sources
       - name: Audit GitHub Actions
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
