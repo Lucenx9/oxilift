@@ -19,9 +19,9 @@ use std::path::PathBuf;
 
 pub use record::{command_name, AppRecord, AppSettings, Integration, KeptVersion, LaunchOptions};
 pub use removal::{user_data_sizes, RemovalItem, RemovalKind, RemovalPlan};
-pub use reviewed::{stage, Leftover, Review, Seen, Staged};
+pub use reviewed::{stage, Leftover, LocalAppImage, Review, Seen, Staged};
 
-use crate::appimage::{self, InspectError};
+use crate::appimage::{self, Arch, InspectError};
 use crate::paths::Paths;
 use crate::{fsutil, integration, launcher};
 
@@ -46,6 +46,8 @@ pub enum LibraryError {
     NotFound(String),
     #[error("{0} is running; quit it first")]
     Running(String),
+    #[error("the AppImage is for {image}; this system is {host}")]
+    WrongArchitecture { image: Arch, host: Arch },
     #[error("no kept version {version} of {id}")]
     NoSuchVersion { id: String, version: String },
     #[error("package identity conflicts with {0}; review the import to keep both or replace it")]
@@ -58,6 +60,8 @@ pub enum LibraryError {
     ImageMismatch,
     #[error("the selected AppImage is already managed by Oxilift")]
     ImageManaged,
+    #[error("the selected path leads through an Oxilift launcher")]
+    LauncherSource,
     #[error(transparent)]
     Inspect(#[from] InspectError),
 }
@@ -114,34 +118,51 @@ pub struct Library {
 }
 
 impl Library {
-    /// Loads the library; a missing file is an empty library.
-    pub fn open(paths: Paths) -> Result<Self> {
+    /// Reads the last atomically saved library without running recovery or
+    /// taking the writer lock. A missing file is an empty library.
+    pub fn read_apps(paths: &Paths) -> Result<Vec<AppRecord>> {
         let file = paths.library_file();
-        let apps = match std::fs::read(&file) {
-            Ok(bytes) => {
-                serde_json::from_slice(&bytes).map_err(|source| LibraryError::Corrupt {
-                    path: file.clone(),
-                    source,
-                })?
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(LibraryError::io(format!("reading {}", file.display()))(e)),
-        };
+        match fsutil::read_regular_follow(&file) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|source| LibraryError::Corrupt { path: file, source }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(LibraryError::io(format!("reading {}", file.display()))(
+                error,
+            )),
+        }
+    }
+
+    /// Loads the library and recovers interrupted writes.
+    pub fn open(paths: Paths) -> Result<Self> {
+        Self::load(paths, None, None)
+    }
+
+    fn load(
+        paths: Paths,
+        writer_lock: Option<std::fs::File>,
+        protected: Option<reviewed::FileId>,
+    ) -> Result<Self> {
+        let apps = Self::read_apps(&paths)?;
         let mut library = Self {
             paths,
             apps,
-            _writer_lock: None,
+            _writer_lock: writer_lock,
         };
-        if let Err(error) = library.recover_updates() {
+        if let Err(error) = library.recover_updates(protected) {
             tracing::warn!(%error, "could not finish pending update recovery");
         }
         library.recover_removals()?;
         Ok(library)
     }
 
-    /// Opens the desktop application's library with a single writer across sessions.
+    /// Opens the library with a single writer across processes.
     pub fn open_exclusive(paths: Paths) -> Result<Self> {
-        let lock = (|| {
+        let lock = Self::writer_lock(&paths)?;
+        Self::load(paths, Some(lock), None)
+    }
+
+    fn writer_lock(paths: &Paths) -> Result<std::fs::File> {
+        (|| {
             let dir = paths.state_dir();
             std::fs::create_dir_all(&dir)?;
             let file = std::fs::OpenOptions::new()
@@ -154,10 +175,7 @@ impl Library {
         })()
         .map_err(LibraryError::io(
             "locking the Oxilift library for this session",
-        ))?;
-        let mut library = Self::open(paths)?;
-        library._writer_lock = Some(lock);
-        Ok(library)
+        ))
     }
 
     pub fn paths(&self) -> &Paths {
@@ -264,6 +282,7 @@ impl Library {
             install::InstallTarget {
                 id,
                 previous: install::PreviousVersion::Archive,
+                source: install::VersionSource::Path(&info.path),
             },
         )
         .map(|_| ())

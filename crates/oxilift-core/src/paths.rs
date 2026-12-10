@@ -49,9 +49,10 @@ impl Paths {
         }
     }
 
+    /// Resolves a configured relative apps folder against the user's home.
     pub fn with_apps_dir(mut self, dir: Option<PathBuf>) -> Self {
         if let Some(dir) = dir {
-            self.apps_dir = dir;
+            self.apps_dir = self.home.join(dir);
         }
         self
     }
@@ -89,7 +90,11 @@ impl Paths {
     /// Stable symlink to the current AppImage; menu entries point here so
     /// updates never break them.
     pub fn launcher(&self, id: &str) -> PathBuf {
-        self.state_dir().join("bin").join(id)
+        self.launchers_dir().join(id)
+    }
+
+    pub(crate) fn launchers_dir(&self) -> PathBuf {
+        self.state_dir().join("bin")
     }
 
     pub fn versions_dir(&self, id: &str) -> PathBuf {

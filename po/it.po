@@ -13,6 +13,76 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: crates/oxilift-gtk/src/cli.rs:159 crates/oxilift-gtk/src/cli/doctor.rs:31
+msgid "Configuration: unreadable"
+msgstr "Configurazione: illeggibile"
+
+#: crates/oxilift-gtk/src/cli.rs:182
+msgid "Choose an unambiguous app ID from oxilift list."
+msgstr "Scegli un ID app univoco da oxilift list."
+
+#: crates/oxilift-gtk/src/cli.rs:191
+msgid "No previous version to restore."
+msgstr "Nessuna versione precedente da ripristinare."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:25
+msgid "DwarFS readers"
+msgstr "Lettori DwarFS"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:29
+msgid "Configuration: readable"
+msgstr "Configurazione: leggibile"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:34
+msgid "Library: unreadable"
+msgstr "Libreria: illeggibile"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:35
+#: crates/oxilift-gtk/src/cli/doctor.rs:52
+msgid "Diagnostics found problems."
+msgstr "La diagnostica ha rilevato problemi."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:59
+msgid "Available"
+msgstr "Disponibile"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:42
+msgid "AppImage is not executable."
+msgstr "L’AppImage non è eseguibile."
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:44
+msgid "The launcher link is missing or incorrect."
+msgstr "Il collegamento di avvio è mancante o errato."
+
+#: crates/oxilift-gtk/src/cli/update.rs:35
+msgid "Some updates could not be completed."
+msgstr "Impossibile completare alcuni aggiornamenti."
+
+#: crates/oxilift-gtk/src/cli/update.rs:43
+msgid "Update staged. Open Oxilift after the app quits."
+msgstr "Aggiornamento pronto. Apri Oxilift dopo aver chiuso l’app."
+
+#: crates/oxilift-gtk/src/cli/update.rs:44
+msgid "Up to date"
+msgstr "Aggiornata"
+
+#: crates/oxilift-gtk/src/cli/update.rs:49
+msgid "Update could not be completed."
+msgstr "Impossibile completare l’aggiornamento."
+
+#: crates/oxilift-gtk/src/cli.rs:138
+msgid "An Oxilift launcher was selected. Choose the AppImage file to install."
+msgstr "Hai selezionato un collegamento di avvio di Oxilift. Scegli il file AppImage da installare."
+
+#: crates/oxilift-gtk/src/cli.rs:25 crates/oxilift-gtk/src/cli.rs:35
+msgid "Usage: {}"
+msgstr "Uso: {}"
+
+#: crates/oxilift-gtk/src/cli.rs:130
+msgid ""
+"The library is busy. Close Oxilift or wait for the other command to finish."
+msgstr "La libreria è occupata. Chiudi Oxilift o attendi che l’altro comando termini."
+
 #: crates/oxilift-gtk/src/app.rs:119
 msgid "Oxilift can’t start"
 msgstr "Impossibile avviare Oxilift"

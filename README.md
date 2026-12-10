@@ -160,6 +160,53 @@ install `libfuse2t64` if an AppImage reports a missing `libfuse.so.2`.
 See [AppImage’s FUSE instructions](https://github.com/AppImage/AppImageKit/wiki/FUSE)
 for other distributions.
 
+## Command line
+
+```sh
+oxilift list
+oxilift list --json
+oxilift install ./app.AppImage
+oxilift update --all
+oxilift rollback obsidian
+oxilift doctor
+```
+
+These commands use the desktop app’s library and work without a display.
+`list --json` writes an array with `id`, `name`, `version` (or `null`) and
+`path` for each installed app. It can run while the desktop app is open.
+
+`install` takes one local AppImage, prints its library ID, and leaves the
+original file in place. A relative apps folder resolves from your home directory.
+Installation applies your integration defaults for new apps and keeps existing
+settings when replacing an unambiguous match. Installing the same bytes again
+succeeds without changing the existing installation. Close the desktop app
+before installing from the command line.
+
+Pass the AppImage file or a link to the file. Oxilift rejects paths that go
+through one of its launchers because library updates can change those links.
+
+`update --all` checks supported sources and applies available updates using the
+configured checksum policy. An update for a running app is staged. Once the app
+quits, open Oxilift or run `update --all` again to apply it. Releases that require
+a file comparison are listed as **Release to check** and leave the installed
+image in place. Apps without a supported source are reported and skipped.
+When metered downloads are disabled, the command can still apply staged files.
+It reports apps that need an unmetered connection and exits with status `1`
+if any were deferred. Run it again on an unmetered connection.
+
+`rollback APP` restores the most recently retained version and prints the app
+ID. Use the ID from `list` or a unique app name or command name. Close the app
+being rolled back before running the command.
+
+`doctor` checks configuration, installed files, launcher links, and local
+runtime support. It works while the desktop app is open. FUSE and DwarFS
+availability are informational.
+
+Close the desktop app before running `update --all` or `rollback`. Use `--help`
+after a command for syntax. The exit status is `0` on
+success, `1` on an operation failure, or `2` for invalid command arguments.
+Diagnostics go to standard error.
+
 ## Configuring update sources
 
 Open the app’s **Details → Overview → Set source…**, or use **Set source…** in

@@ -7,6 +7,10 @@
 mod payload;
 mod runtime;
 
+pub(crate) fn dwarfs_readers_available() -> bool {
+    payload::dwarfs::readers_available()
+}
+
 #[cfg(test)]
 #[path = "tests/metadata_boundaries.rs"]
 mod metadata_boundaries_tests;

@@ -18,6 +18,16 @@ pub fn init() {
     let _ = FILTER.set(handle);
 }
 
+pub fn init_cli() {
+    let filter = EnvFilter::try_from_env("OXILIFT_LOG")
+        .unwrap_or_else(|_| "oxilift_core::library=warn".into());
+    fmt::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .init();
+}
+
 /// Applies the Settings level (`error` … `trace`), unless `OXILIFT_LOG`
 /// overrides it.
 pub fn set_level(level: &str) {

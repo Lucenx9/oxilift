@@ -213,13 +213,7 @@ impl Client {
     }
 
     pub async fn check(&self, app: &AppRecord) -> Result<CheckOutcome, UpdateError> {
-        let source = match classify(app) {
-            Support::Supported(source) => source,
-            Support::Unavailable => return Err(UpdateError::SelfUpdating),
-            Support::Unknown => return Err(UpdateError::UnknownSource),
-        };
-        let path = app.path.clone();
-        tokio::task::spawn_blocking(move || check_installed_image(&path)).await??;
+        let source = checkable_source(app).await?;
         let with_zsync = matches!(source, Source::GithubReleases { zsync: true, .. });
         match source {
             Source::GithubReleases {
@@ -573,6 +567,17 @@ async fn release_json<T: DeserializeOwned>(request: RequestBuilder) -> Result<T,
         bytes.extend_from_slice(&chunk);
     }
     serde_json::from_slice(&bytes).map_err(UpdateError::ReleaseResponse)
+}
+
+pub(super) async fn checkable_source(app: &AppRecord) -> Result<Source, UpdateError> {
+    let source = match classify(app) {
+        Support::Supported(source) => source,
+        Support::Unavailable => return Err(UpdateError::SelfUpdating),
+        Support::Unknown => return Err(UpdateError::UnknownSource),
+    };
+    let path = app.path.clone();
+    tokio::task::spawn_blocking(move || check_installed_image(&path)).await??;
+    Ok(source)
 }
 
 fn check_installed_image(path: &Path) -> Result<(), UpdateError> {

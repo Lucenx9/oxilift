@@ -70,12 +70,10 @@ fn reconnect_launcher(
     (file, stamp): (File, FileStamp),
     launcher: &Path,
 ) -> Result<()> {
-    use rustix::fs::{accessat, Access, AtFlags, CWD};
-
     require_missing(&current.path)?;
     fsutil::ensure_executable(&file).map_err(LibraryError::io("making the AppImage executable"))?;
-    accessat(CWD, path, Access::EXEC_OK, AtFlags::EACCESS)
-        .map_err(|error| LibraryError::io("checking whether the AppImage can run")(error.into()))?;
+    fsutil::check_executable(path)
+        .map_err(LibraryError::io("checking whether the AppImage can run"))?;
     if FileStamp::target(path) != Some(stamp) {
         return Err(LibraryError::Changed(current.name.clone()));
     }

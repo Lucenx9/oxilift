@@ -34,6 +34,34 @@ fn reviewed_move_of_a_symlink_installs_the_target_bytes() {
 }
 
 #[test]
+fn staged_copy_keeps_its_retained_input_after_the_alias_changes() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let first = fixture(&env, "Obsidian-1.0.AppImage", "1.0");
+    let second = fixture(&env, "Obsidian-2.0.AppImage", "2.0");
+    let installed = lib
+        .install(&first, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let review = review_of(&second, Some(&installed), InstallMode::Copy);
+    let current = install_reviewed(&mut lib, &env, &second.path, review).unwrap();
+    let retained = &current.versions[0].path;
+    let alias = env.downloads.join("Kept.AppImage");
+    std::os::unix::fs::symlink(retained, &alias).unwrap();
+    let input = appimage::inspect(&alias).unwrap();
+    let review = review_of(&input, Some(&current), InstallMode::Copy);
+    let staged = stage(&env.paths, &alias, review).unwrap();
+    std::fs::remove_file(&alias).unwrap();
+    std::os::unix::fs::symlink(&second.path, &alias).unwrap();
+
+    let (installed, _) = lib.install_reviewed(staged, 1).unwrap();
+    assert_eq!(installed.sha256, first.sha256);
+    assert_eq!(appimage::sha256_file(retained).unwrap(), first.sha256);
+    assert_eq!(installed.versions.len(), 1);
+    assert_eq!(installed.versions[0].sha256, second.sha256);
+}
+
+#[test]
 fn a_move_keeps_an_original_rewritten_after_the_review() {
     let env = env();
     let info = fixture(&env, "Obsidian-1.7.4.AppImage", "1.7.4");

@@ -477,3 +477,35 @@ A direct HTTPS URL can serve different releases under the same filename.
 Discovery uses the optional configured SHA-256 file as content identity.
 Without it, the candidate always needs an on-demand comparison because the
 URL cannot supply a reliable version label.
+
+## D47 — Scriptable access to the desktop library
+
+The installed `oxilift` executable handles terminal commands before starting
+GTK. Desktop launchers and file associations still invoke the same binary.
+`list` reads the last saved library snapshot without acquiring the writer
+lock or running recovery. The atomic library save gives it a complete snapshot
+even when the desktop app is saving a change.
+
+`install` takes the same exclusive writer lock as the desktop app. The desktop
+app holds it for the session because it keeps the library in memory. Terminal
+installs open the selected file under that lock before recovery, which can
+prune versions. Recovery and retention compare file identities while the import
+inspects and stages from the open file. Retained versions use their original
+filename for inspection and staging so an archive prefix cannot change a
+filename-based package ID. The staged copy becomes current and the original
+leaves the retention list with its file intact. Ambiguous identities still
+require a graphical review.
+Paths through Oxilift launchers are rejected before recovery, which can remove
+or retarget links used by the selected path.
+Relative apps folders resolve from the user's home so scripts and the desktop
+app use the same location regardless of their working directories.
+
+`update --all` is an explicit request to apply available updates, including
+verified staged jobs from a prior run. It uses the desktop updater, observes
+the checksum policy, and returns after staging downloads for running apps.
+Recovery applies local staged files before discovery, so the metered setting
+only blocks network work and stale staged entries can be checked again.
+It leaves releases that need an explicit file comparison (D46) for review.
+`rollback` selects the most recently retained version, then delegates digest
+checks and placement to the library. `doctor` checks the saved snapshot and
+system capabilities without locking the library or running recovery.

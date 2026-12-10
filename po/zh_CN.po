@@ -13,6 +13,76 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: crates/oxilift-gtk/src/cli.rs:159 crates/oxilift-gtk/src/cli/doctor.rs:31
+msgid "Configuration: unreadable"
+msgstr "配置：无法读取"
+
+#: crates/oxilift-gtk/src/cli.rs:182
+msgid "Choose an unambiguous app ID from oxilift list."
+msgstr "请从 oxilift list 中选择唯一的应用 ID。"
+
+#: crates/oxilift-gtk/src/cli.rs:191
+msgid "No previous version to restore."
+msgstr "没有可恢复的旧版本。"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:25
+msgid "DwarFS readers"
+msgstr "DwarFS 读取工具"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:29
+msgid "Configuration: readable"
+msgstr "配置：可以读取"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:34
+msgid "Library: unreadable"
+msgstr "应用库：无法读取"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:35
+#: crates/oxilift-gtk/src/cli/doctor.rs:52
+msgid "Diagnostics found problems."
+msgstr "诊断发现了问题。"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:59
+msgid "Available"
+msgstr "可用"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:42
+msgid "AppImage is not executable."
+msgstr "AppImage 文件不可执行。"
+
+#: crates/oxilift-gtk/src/cli/doctor.rs:44
+msgid "The launcher link is missing or incorrect."
+msgstr "启动链接缺失或不正确。"
+
+#: crates/oxilift-gtk/src/cli/update.rs:35
+msgid "Some updates could not be completed."
+msgstr "部分更新未能完成。"
+
+#: crates/oxilift-gtk/src/cli/update.rs:43
+msgid "Update staged. Open Oxilift after the app quits."
+msgstr "更新已准备就绪。请在应用退出后打开 Oxilift。"
+
+#: crates/oxilift-gtk/src/cli/update.rs:44
+msgid "Up to date"
+msgstr "已是最新版本"
+
+#: crates/oxilift-gtk/src/cli/update.rs:49
+msgid "Update could not be completed."
+msgstr "更新未能完成。"
+
+#: crates/oxilift-gtk/src/cli.rs:138
+msgid "An Oxilift launcher was selected. Choose the AppImage file to install."
+msgstr "选中的是 Oxilift 启动器。请选择要安装的 AppImage 文件。"
+
+#: crates/oxilift-gtk/src/cli.rs:25 crates/oxilift-gtk/src/cli.rs:35
+msgid "Usage: {}"
+msgstr "用法：{}"
+
+#: crates/oxilift-gtk/src/cli.rs:130
+msgid ""
+"The library is busy. Close Oxilift or wait for the other command to finish."
+msgstr "应用库正忙。请关闭 Oxilift 或等待另一个命令完成。"
+
 #: crates/oxilift-gtk/src/app.rs:119
 msgid "Oxilift can’t start"
 msgstr "无法启动 Oxilift"

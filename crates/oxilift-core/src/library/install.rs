@@ -7,6 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use super::pending_update::{InstallCleanup, PendingUpdate};
+use super::reviewed::FileId;
 use super::{AppRecord, InstallMode, InstallOptions, KeptVersion, Library, LibraryError, Result};
 use crate::appimage::AppImageInfo;
 use crate::{fsutil, integration, launcher};
@@ -14,6 +15,29 @@ use crate::{fsutil, integration, launcher};
 pub(super) struct InstallTarget<'a> {
     pub id: &'a str,
     pub previous: PreviousVersion,
+    pub source: VersionSource<'a>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum VersionSource<'a> {
+    Path(&'a Path),
+    File(FileId),
+}
+
+impl VersionSource<'_> {
+    fn file_id(self) -> Option<FileId> {
+        match self {
+            Self::Path(_) => None,
+            Self::File(id) => Some(id),
+        }
+    }
+
+    fn matches(&self, path: &Path) -> bool {
+        match self {
+            Self::Path(source) => same_file(source, path),
+            Self::File(source) => source.matches(path),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,6 +61,7 @@ impl Library {
             InstallTarget {
                 id: &id,
                 previous: PreviousVersion::Archive,
+                source: VersionSource::Path(&info.path),
             },
         )
     }
@@ -65,6 +90,7 @@ impl Library {
             InstallTarget {
                 id,
                 previous: PreviousVersion::KeepVerified,
+                source: VersionSource::Path(&info.path),
             },
         )
         .map(|_| ())
@@ -74,11 +100,13 @@ impl Library {
         &mut self,
         info: &AppImageInfo,
         opts: &InstallOptions,
-        InstallTarget { id, previous }: InstallTarget<'_>,
+        target: InstallTarget<'_>,
     ) -> Result<&AppRecord> {
+        let InstallTarget { id, previous, .. } = target;
         self.check_source(&info.path, Some(id))?;
-        let old = self.get(id).cloned();
-        let replaced = old.as_ref().filter(|o| !same_file(&o.path, &info.path));
+        let old_record = self.get(id).cloned();
+        let old = old_record.as_ref();
+        let replaced = old.filter(|o| !same_file(&o.path, &info.path));
         if let Some(old) = replaced.filter(|o| launcher::is_running(&o.path)) {
             return Err(LibraryError::Running(old.name.clone()));
         }
@@ -95,18 +123,13 @@ impl Library {
             dest.clone(),
             opts.settings
                 .clone()
-                .or_else(|| old.as_ref().map(|old| old.settings.clone()))
+                .or_else(|| old.map(|old| old.settings.clone()))
                 .unwrap_or_default(),
         );
-        inherit_versions(&mut record, old.as_ref(), kept.as_ref(), &info.path);
+        inherit_versions(&mut record, old, kept.as_ref(), target.source);
         let pruned = versions_to_prune(&mut record, opts.keep_versions);
-        let cleanup = InstallCleanup {
-            current: &record,
-            pruned: &pruned,
-        };
-        let update_from = old
-            .as_ref()
-            .filter(|_| previous == PreviousVersion::KeepVerified);
+        let cleanup = InstallCleanup::new(&record, &pruned, target.source.file_id());
+        let update_from = old.filter(|_| previous == PreviousVersion::KeepVerified);
         let pending = update_from
             .map(|old| PendingUpdate::begin(&self.paths, old, &info.path, cleanup))
             .transpose()?;
@@ -137,7 +160,7 @@ impl Library {
         if pending.is_none() {
             PendingUpdate::clear_for(&self.paths, id);
         }
-        self.finish_install(old.as_ref(), cleanup, pending);
+        self.finish_install(old, cleanup, pending);
         Ok(&self.apps[idx])
     }
 
@@ -259,19 +282,25 @@ impl Library {
 
     /// Only the specified record may already own the source of a placement.
     pub(super) fn check_source(&self, path: &Path, owner: Option<&str>) -> Result<()> {
-        let overlaps = self
-            .apps
+        if self.source_is_managed(owner, |managed| same_file(managed, path)) {
+            return Err(LibraryError::Changed(path.display().to_string()));
+        }
+        Ok(())
+    }
+
+    pub(super) fn source_is_managed(
+        &self,
+        owner: Option<&str>,
+        matches: impl Fn(&Path) -> bool,
+    ) -> bool {
+        self.apps
             .iter()
             .filter(|app| Some(app.id.as_str()) != owner)
             .any(|app| {
                 std::iter::once(&app.path)
                     .chain(app.versions.iter().map(|v| &v.path))
-                    .any(|managed| same_file(managed, path))
-            });
-        if overlaps {
-            return Err(LibraryError::Changed(path.display().to_string()));
-        }
-        Ok(())
+                    .any(|managed| matches(managed))
+            })
     }
 
     fn install_destination(
@@ -329,14 +358,15 @@ fn inherit_versions(
     record: &mut AppRecord,
     old: Option<&AppRecord>,
     kept: Option<&KeptVersion>,
-    source: &Path,
+    source: VersionSource<'_>,
 ) {
     if let Some(old) = old {
         record.last_used = old.last_used;
         record.versions.clone_from(&old.versions);
-        // The new current image can come from or reuse a kept path.
+        // A kept version used as input leaves the retention list, including
+        // when installation uses a private copy and the original stays put.
         record.versions.retain(|version| {
-            !same_file(source, &version.path) && !same_file(&record.path, &version.path)
+            !source.matches(&version.path) && !same_file(&record.path, &version.path)
         });
     }
     if let Some(kept) = kept {

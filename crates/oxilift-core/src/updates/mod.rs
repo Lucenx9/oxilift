@@ -12,7 +12,7 @@ pub use client::{
 };
 pub use download::DownloadProgress;
 pub use engine::history::HistoryEntry;
-pub use engine::{JobState, UpdateEvent, Updater, UpdaterConfig};
+pub use engine::{update_all, BatchStatus, JobState, UpdateEvent, Updater, UpdaterConfig};
 pub use source::{classify, GithubRepository, Source, Support, Tag};
 
 use crate::{appimage::InspectError, library::LibraryError};

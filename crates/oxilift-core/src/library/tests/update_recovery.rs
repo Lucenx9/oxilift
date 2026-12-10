@@ -106,6 +106,41 @@ fn committed_update_survives_interruption_before_cleanup() {
 }
 
 #[test]
+fn opening_for_local_install_preserves_the_selected_version_during_recovery() {
+    let env = env();
+    let paths = &env.paths;
+    let (old, new) = make_update(&env);
+    let selected = &old.versions[0];
+    interrupt_child(paths, "after-save");
+
+    let (library, _input) = Library::open_for_local_install(paths.clone(), &selected.path).unwrap();
+    assert_eq!(library.get(ID).unwrap().sha256, new.sha256);
+    assert_eq!(
+        appimage::sha256_file(&selected.path).unwrap(),
+        selected.sha256
+    );
+    assert!(!paths.state_dir().join("pending-updates").join(ID).exists());
+}
+
+#[test]
+fn opening_a_launcher_alias_for_install_leaves_it_in_place() {
+    let env = env();
+    let paths = &env.paths;
+    let (_, new) = make_update(&env);
+    interrupt_child(paths, "after-save");
+    let alias = env.downloads.join("Selected.AppImage");
+    std::os::unix::fs::symlink(paths.bin_dir.join("obsidian"), &alias).unwrap();
+    assert_eq!(appimage::sha256_file(&alias).unwrap(), new.sha256);
+
+    assert!(matches!(
+        Library::open_for_local_install(paths.clone(), &alias),
+        Err(LibraryError::LauncherSource)
+    ));
+    assert_eq!(appimage::sha256_file(&alias).unwrap(), new.sha256);
+    assert!(paths.state_dir().join("pending-updates").join(ID).is_dir());
+}
+
+#[test]
 fn recovery_keeps_a_version_started_after_the_retention_limit_was_saved() {
     let env = env();
     let (old, _) = make_update(&env);

@@ -136,7 +136,7 @@ fn wait(child: &mut Child, deadline: Instant, tool: &str) -> io::Result<()> {
     ))
 }
 
-fn tools_directory() -> io::Result<PathBuf> {
+pub(super) fn tools_directory() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let private = exe
         .parent()
@@ -151,9 +151,10 @@ fn tools_directory() -> io::Result<PathBuf> {
         .chain(private)
         .chain(["/usr/local/bin", "/usr/bin"].map(PathBuf::from))
         .find(|dir| {
-            ["dwarfsck", "dwarfsextract"]
-                .iter()
-                .all(|name| dir.join(name).is_file())
+            ["dwarfsck", "dwarfsextract"].iter().all(|name| {
+                let tool = dir.join(name);
+                tool.is_file() && crate::fsutil::check_executable(&tool).is_ok()
+            })
         })
         .ok_or_else(|| {
             io::Error::new(

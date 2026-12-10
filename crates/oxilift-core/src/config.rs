@@ -1,6 +1,7 @@
 //! `~/.config/oxilift/config.toml`. Every field has a default, so a missing
 //! or partial file is fine; unknown keys are ignored.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{renameat_with, RenameFlags, CWD};
@@ -261,7 +262,11 @@ pub enum ConfigError {
 impl Config {
     /// Loads `path`; a missing file yields the defaults.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        match std::fs::read_to_string(path) {
+        let text = fsutil::read_regular_follow(path).and_then(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        });
+        match text {
             Ok(text) => toml::from_str(&text).map_err(|source| ConfigError::Parse {
                 path: path.into(),
                 source,

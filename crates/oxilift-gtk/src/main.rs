@@ -3,6 +3,7 @@
 mod app;
 mod backend;
 mod cards;
+mod cli;
 mod details;
 mod i18n;
 mod import_page;
@@ -41,6 +42,9 @@ fn main() -> gtk::glib::ExitCode {
             return print_desktop_entry(std::path::Path::new(executable));
         }
         _ => (),
+    }
+    if let Some(status) = cli::run(args.get(1..).unwrap_or_default()) {
+        return status;
     }
     // SAFETY: this runs on the only thread, before logging, GTK or Tokio starts.
     unsafe { gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "") };
