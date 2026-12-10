@@ -13,6 +13,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: crates/oxilift-gtk/src/cli.rs:25 crates/oxilift-gtk/src/cli.rs:35
+msgid "Usage: {}"
+msgstr "Uso: {}"
+
+#: crates/oxilift-gtk/src/cli.rs:129
+msgid ""
+"The library is busy. Close Oxilift or wait for the other command to finish."
+msgstr "A biblioteca está ocupada. Feche o Oxilift ou aguarde o outro comando terminar."
+
 #: crates/oxilift-gtk/src/app.rs:119
 msgid "Oxilift can’t start"
 msgstr "Não foi possível iniciar o Oxilift"

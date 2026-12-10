@@ -160,6 +160,29 @@ install `libfuse2t64` if an AppImage reports a missing `libfuse.so.2`.
 See [AppImage’s FUSE instructions](https://github.com/AppImage/AppImageKit/wiki/FUSE)
 for other distributions.
 
+## Command line
+
+```sh
+oxilift list
+oxilift list --json
+oxilift install ./app.AppImage
+```
+
+These commands use the desktop app’s library and work without a display.
+`list --json` writes an array with `id`, `name`, `version` (or `null`) and
+`path` for each installed app. It can run while the desktop app is open.
+
+`install` takes one local AppImage, prints its library ID, and leaves the
+original file in place. It uses the configured apps folder, applies your
+integration defaults for new apps, and keeps existing settings when replacing
+an unambiguous match. Installing the same bytes again succeeds without
+changing the existing installation. Close the desktop app before installing
+from the command line.
+
+Use `list --help` or `install --help` for syntax. The exit status is `0` on
+success, `1` on an operation failure, or `2` for invalid command arguments.
+Diagnostics go to standard error.
+
 ## Configuring update sources
 
 Open the app’s **Details → Overview → Set source…**, or use **Set source…** in

@@ -477,3 +477,17 @@ A direct HTTPS URL can serve different releases under the same filename.
 Discovery uses the optional configured SHA-256 file as content identity.
 Without it, the candidate always needs an on-demand comparison because the
 URL cannot supply a reliable version label.
+
+## D47 — Scriptable access to the desktop library
+
+The installed `oxilift` executable handles terminal commands before starting
+GTK. Desktop launchers and file associations still invoke the same binary.
+`list` reads the last saved library snapshot without acquiring the writer
+lock or running recovery. The atomic library save gives it a complete snapshot
+even when the desktop app is saving a change.
+
+`install` takes the same exclusive writer lock as the desktop app. The desktop
+app holds it for the session because it keeps the library in memory. Terminal
+installs keep the source file for repeatable scripts and use the verified copy
+and replacement flow from D29. Ambiguous identities still require a graphical
+review.

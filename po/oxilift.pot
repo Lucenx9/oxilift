@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: oxilift\n"
 "Report-Msgid-Bugs-To: https://github.com/Lucenx9/oxilift/issues\n"
-"POT-Creation-Date: 2026-12-10 12:09+0000\n"
+"POT-Creation-Date: 2026-12-10 15:00+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -70,6 +70,43 @@ msgid_plural "Open {n} file types"
 msgstr[0] ""
 msgstr[1] ""
 
+#: crates/oxilift-gtk/src/cli.rs:25 crates/oxilift-gtk/src/cli.rs:35
+msgid "Usage: {}"
+msgstr ""
+
+#: crates/oxilift-gtk/src/cli.rs:80 crates/oxilift-gtk/src/details/files.rs:75
+#: crates/oxilift-gtk/src/import_page/review.rs:347
+msgid "App ID"
+msgstr ""
+
+#: crates/oxilift-gtk/src/cli.rs:81
+#: crates/oxilift-gtk/src/library_page/mod.rs:65
+#: crates/oxilift-gtk/src/library_page/views.rs:247
+msgid "Name"
+msgstr ""
+
+#: crates/oxilift-gtk/src/cli.rs:82
+#: crates/oxilift-gtk/src/import_page/review.rs:342
+#: crates/oxilift-gtk/src/library_page/views.rs:241
+#: crates/oxilift-gtk/src/library_page/views.rs:770
+msgid "Version"
+msgstr ""
+
+#: crates/oxilift-gtk/src/cli.rs:113
+#: crates/oxilift-gtk/src/import_page/checks.rs:78
+msgid "Needs {}; this system has {}. It may not start."
+msgstr ""
+
+#: crates/oxilift-gtk/src/cli.rs:129
+msgid ""
+"The library is busy. Close Oxilift or wait for the other command to finish."
+msgstr ""
+
+#: crates/oxilift-gtk/src/cli.rs:133
+#: crates/oxilift-gtk/src/import_page/checks.rs:66
+msgid "This file is for {}. Choose the {} build for this computer."
+msgstr ""
+
 #: crates/oxilift-gtk/src/details/files.rs:46
 #: crates/oxilift-gtk/src/details/hero.rs:146
 msgid "Show in file manager"
@@ -85,11 +122,6 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/details/files.rs:70
 msgid "Location"
-msgstr ""
-
-#: crates/oxilift-gtk/src/details/files.rs:75
-#: crates/oxilift-gtk/src/import_page/review.rs:347
-msgid "App ID"
 msgstr ""
 
 #: crates/oxilift-gtk/src/details/files.rs:76
@@ -570,14 +602,6 @@ msgstr ""
 msgid "No embedded GPG signature"
 msgstr ""
 
-#: crates/oxilift-gtk/src/import_page/checks.rs:66
-msgid "This file is for {}. Choose the {} build for this computer."
-msgstr ""
-
-#: crates/oxilift-gtk/src/import_page/checks.rs:78
-msgid "Needs {}; this system has {}. It may not start."
-msgstr ""
-
 #: crates/oxilift-gtk/src/import_page/checks.rs:87
 msgid "Matches this system: {}"
 msgstr ""
@@ -824,12 +848,6 @@ msgstr ""
 msgid "App ID, updates, SHA-256"
 msgstr ""
 
-#: crates/oxilift-gtk/src/import_page/review.rs:342
-#: crates/oxilift-gtk/src/library_page/views.rs:241
-#: crates/oxilift-gtk/src/library_page/views.rs:770
-msgid "Version"
-msgstr ""
-
 #: crates/oxilift-gtk/src/import_page/review.rs:345
 #: crates/oxilift-gtk/src/library_page/mod.rs:66
 msgid "Size"
@@ -991,11 +1009,6 @@ msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/mod.rs:64
 msgid "Recently used"
-msgstr ""
-
-#: crates/oxilift-gtk/src/library_page/mod.rs:65
-#: crates/oxilift-gtk/src/library_page/views.rs:247
-msgid "Name"
 msgstr ""
 
 #: crates/oxilift-gtk/src/library_page/mod.rs:70

@@ -1,0 +1,143 @@
+use std::fs;
+use std::process::{Command, Output};
+
+use oxilift_core::appimage::Arch;
+use oxilift_core::config::Config;
+use oxilift_core::library::Library;
+use oxilift_core::paths::Paths;
+use oxilift_core::testing::Fixture;
+use serde_json::json;
+use tempfile::TempDir;
+
+fn oxilift(home: &TempDir) -> Command {
+    let paths = Paths::under(home.path());
+    let mut command = Command::new(env!("CARGO_BIN_EXE_oxilift"));
+    command
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env("XDG_DATA_HOME", paths.data_home)
+        .env("XDG_CONFIG_HOME", paths.config_home)
+        .env("XDG_CACHE_HOME", paths.cache_home)
+        .env("XDG_RUNTIME_DIR", home.path().join("runtime"))
+        .env("LC_ALL", "C")
+        .env_remove("LANGUAGE")
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS");
+    command
+}
+
+fn success(output: Output) -> Vec<u8> {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+#[test]
+fn list_json_on_a_fresh_home_has_no_side_effects() {
+    let home = tempfile::tempdir().unwrap();
+    let output = success(oxilift(&home).args(["list", "--json"]).output().unwrap());
+    assert_eq!(output, b"[]\n");
+    assert_eq!(home.path().read_dir().unwrap().count(), 0);
+}
+
+fn native_image(version: &str) -> Fixture {
+    let machine = match Arch::host() {
+        Arch::X86_64 => 62,
+        Arch::Aarch64 => 183,
+        Arch::Armhf => 40,
+        Arch::I686 => 3,
+        Arch::Other(machine) => machine,
+    };
+    Fixture::app("cli-demo", "Demo", version).machine(machine)
+}
+
+#[test]
+fn install_keeps_the_input_and_retries_without_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    let input = home.path().join("-Demo.AppImage");
+    let bytes = native_image("1.0").bytes();
+    fs::write(&input, &bytes).unwrap();
+    let mut config = Config::default();
+    let apps_dir = home.path().join("Custom Apps");
+    config.storage.apps_dir = Some(apps_dir.clone());
+    config.storage.move_on_import = true;
+    config.integration.menu_entry = false;
+    config.save(&paths.config_file()).unwrap();
+
+    let install = || {
+        success(
+            oxilift(&home)
+                .args(["install", "--", "-Demo.AppImage"])
+                .output()
+                .unwrap(),
+        )
+    };
+    assert_eq!(install(), b"cli-demo\n");
+    let saved = fs::read(paths.library_file()).unwrap();
+    assert_eq!(install(), b"cli-demo\n");
+    assert_eq!(fs::read(paths.library_file()).unwrap(), saved);
+    assert_eq!(fs::read(&input).unwrap(), bytes);
+
+    let output = success(oxilift(&home).args(["list", "--json"]).output().unwrap());
+    let apps: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    let path = apps_dir.join("-Demo.AppImage");
+    assert_eq!(
+        apps,
+        json!([{ "id": "cli-demo", "name": "Demo", "version": "1.0", "path": path }])
+    );
+    assert_eq!(fs::read(path).unwrap(), bytes);
+    assert!(!paths.desktop_file("cli-demo").exists());
+}
+
+#[test]
+fn a_writer_allows_lists_and_blocks_installs_until_it_closes() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    let writer = Library::open_exclusive(paths.clone()).unwrap();
+    native_image("1.0")
+        .write_to(&home.path().join("Demo.AppImage"))
+        .unwrap();
+    let install = || {
+        oxilift(&home)
+            .args(["install", "Demo.AppImage"])
+            .output()
+            .unwrap()
+    };
+    let busy = install();
+    assert_eq!(busy.status.code(), Some(1));
+    assert!(busy.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("The library is busy"));
+    let output = success(oxilift(&home).args(["list", "--json"]).output().unwrap());
+    assert_eq!(output, b"[]\n");
+    assert!(!paths.library_file().exists());
+
+    drop(writer);
+    assert_eq!(success(install()), b"cli-demo\n");
+}
+
+#[test]
+fn install_rejects_an_appimage_for_another_architecture() {
+    let home = tempfile::tempdir().unwrap();
+    let other_machine = if Arch::host() == Arch::X86_64 {
+        183
+    } else {
+        62
+    };
+    native_image("1.0")
+        .machine(other_machine)
+        .write_to(&home.path().join("Demo.AppImage"))
+        .unwrap();
+    let output = oxilift(&home)
+        .args(["install", "Demo.AppImage"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Choose the"));
+    assert!(!Paths::under(home.path()).library_file().exists());
+}

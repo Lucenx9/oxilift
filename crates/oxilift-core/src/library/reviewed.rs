@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use super::install::{InstallTarget, PreviousVersion};
 use super::{AppRecord, InstallMode, InstallOptions, Integration, Library, LibraryError, Result};
 use crate::appimage::{self, AppImageInfo};
+use crate::config::IntegrationDefaults;
 use crate::paths::Paths;
 
 /// What the user approved on the review screen.
@@ -190,6 +191,53 @@ pub fn stage(paths: &Paths, source: &Path, review: Review) -> Result<Staged> {
 }
 
 impl Library {
+    /// Verifies and copies a local AppImage without interactive review.
+    /// The caller must own the writer lock. Existing settings are preserved.
+    pub fn install_local_copy(
+        &mut self,
+        path: &Path,
+        defaults: &IntegrationDefaults,
+        keep_versions: u32,
+    ) -> Result<AppRecord> {
+        let info = appimage::inspect(path)?;
+        let host = appimage::Arch::host();
+        if info.arch != host {
+            return Err(LibraryError::WrongArchitecture {
+                image: info.arch,
+                host,
+            });
+        }
+        let (current, ambiguous) = self.import_match(&info);
+        if ambiguous {
+            return Err(LibraryError::Ambiguous(info.app_id));
+        }
+        self.check_source(path, current.map(|app| app.id.as_str()))?;
+        if let Some(app) = current.filter(|app| app.sha256 == info.sha256) {
+            if appimage::sha256_file(&app.path).is_ok_and(|hash| hash == info.sha256) {
+                return Ok(app.clone());
+            }
+        }
+        let review = Review {
+            installed: current.map(Seen::of),
+            keep_both: false,
+            integration: current.map_or(
+                Integration {
+                    menu_entry: defaults.menu_entry,
+                    icon: defaults.icon,
+                    mime_handlers: defaults.mime_handlers,
+                    add_to_path: defaults.add_to_path,
+                },
+                |app| app.settings.integration,
+            ),
+            menu_name: current.and_then(|app| app.settings.menu_name.clone()),
+            sha256: info.sha256,
+            mode: InstallMode::Copy,
+        };
+        let staged = stage(self.paths(), path, review)?;
+        self.install_reviewed(staged, keep_versions)
+            .map(|(app, _)| app)
+    }
+
     /// Installs a [`stage`]d file with the reviewed choices. Refuses if the
     /// installed app (its file or its integration) changed since the
     /// review. Settings the review doesn't show (launch options, update
