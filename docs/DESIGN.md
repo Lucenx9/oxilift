@@ -25,6 +25,8 @@ Tokens: [`design/tokens/tokens.json`](../design/tokens/tokens.json) is the sourc
 Headerbar: 52 px. The sidebar header holds the app mark, name and version. As space tightens, the Library switches the update check to an icon. At larger text sizes the add action can also switch to an icon. Both keep their tooltips and accessible names.
 Sidebar: Library · Updates (badge) · Import, then *Locations*, *Update sources*, storage meter, Settings.
 
+When Library filters or Details tabs overflow, a horizontal scrollbar stays visible below them.
+
 ## Screens
 
 ### 1. Library

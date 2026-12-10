@@ -68,9 +68,23 @@ pub fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
 
 pub fn horizontal_strip(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     let scroll = gtk::ScrolledWindow::new();
-    scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never);
+    scroll.set_policy(gtk::PolicyType::External, gtk::PolicyType::Never);
+    scroll.set_overlay_scrolling(false);
     scroll.set_propagate_natural_height(true);
     scroll.set_child(Some(child));
+    scroll.hadjustment().connect_changed(glib::clone!(
+        #[weak]
+        scroll,
+        move |adjustment| {
+            // GTK reserves height for the scrollbar only with Always.
+            let policy = if adjustment.upper() - adjustment.lower() > adjustment.page_size() {
+                gtk::PolicyType::Always
+            } else {
+                gtk::PolicyType::External
+            };
+            scroll.set_policy(policy, gtk::PolicyType::Never);
+        }
+    ));
     scroll
 }
 
