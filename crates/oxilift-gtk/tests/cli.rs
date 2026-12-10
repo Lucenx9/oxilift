@@ -56,6 +56,35 @@ fn native_image(version: &str) -> Fixture {
 }
 
 #[test]
+fn installing_a_retained_version_preserves_the_source() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    let mut config = Config::default();
+    config.storage.keep_versions = 1;
+    config.save(&paths.config_file()).unwrap();
+    let install = |source: &std::path::Path| {
+        success(oxilift(&home).arg("install").arg(source).output().unwrap())
+    };
+    for (name, version) in [("Demo-1.AppImage", "1"), ("Demo-2.AppImage", "2")] {
+        let source = home.path().join(name);
+        native_image(version).write_to(&source).unwrap();
+        assert_eq!(install(&source), b"cli-demo\n");
+    }
+
+    let retained = paths.apps_dir.join("Demo-1.AppImage");
+    let bytes = fs::read(&retained).unwrap();
+    let alias = home.path().join("Kept.AppImage");
+    std::os::unix::fs::symlink(&retained, &alias).unwrap();
+    assert_eq!(install(&alias), b"cli-demo\n");
+    assert_eq!(fs::read(&alias).unwrap(), bytes);
+
+    let records = Library::read_apps(&paths).unwrap();
+    assert_eq!(records[0].version.as_deref(), Some("1"));
+    assert_eq!(records[0].versions.len(), 1);
+    assert_eq!(records[0].versions[0].version.as_deref(), Some("2"));
+}
+
+#[test]
 fn install_keeps_the_input_and_retries_without_changes() {
     let home = tempfile::tempdir().unwrap();
     let paths = Paths::under(home.path());

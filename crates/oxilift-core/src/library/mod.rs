@@ -270,6 +270,7 @@ impl Library {
             install::InstallTarget {
                 id,
                 previous: install::PreviousVersion::Archive,
+                source: &info.path,
             },
         )
         .map(|_| ())

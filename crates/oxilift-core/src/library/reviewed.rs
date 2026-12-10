@@ -286,6 +286,7 @@ impl Library {
                 InstallTarget {
                     id: &id,
                     previous: PreviousVersion::VerifyAndKeep,
+                    source: &source.path,
                 },
             )?
             .clone();

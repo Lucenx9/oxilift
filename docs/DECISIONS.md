@@ -489,5 +489,6 @@ even when the desktop app is saving a change.
 `install` takes the same exclusive writer lock as the desktop app. The desktop
 app holds it for the session because it keeps the library in memory. Terminal
 installs keep the source file for repeatable scripts and use the verified copy
-and replacement flow from D29. Ambiguous identities still require a graphical
-review.
+and replacement flow from D29. If the source is a retained version, the staged
+copy becomes current and the original leaves the retention list with its file
+intact. Ambiguous identities still require a graphical review.
