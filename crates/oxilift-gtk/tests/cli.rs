@@ -154,6 +154,33 @@ fn a_writer_allows_lists_and_blocks_installs_until_it_closes() {
 }
 
 #[test]
+fn install_rejects_a_launcher_given_as_a_basename() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    native_image("1.0")
+        .write_to(&home.path().join("Demo.AppImage"))
+        .unwrap();
+    success(
+        oxilift(&home)
+            .args(["install", "Demo.AppImage"])
+            .output()
+            .unwrap(),
+    );
+
+    let launcher = paths.launcher("cli-demo");
+    let target = launcher.read_link().unwrap();
+    let output = oxilift(&home)
+        .current_dir(launcher.parent().unwrap())
+        .args(["install", "cli-demo"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Choose the AppImage file to install"));
+    assert_eq!(launcher.read_link().unwrap(), target);
+}
+
+#[test]
 fn install_rejects_an_appimage_for_another_architecture() {
     let home = tempfile::tempdir().unwrap();
     let other_machine = if Arch::host() == Arch::X86_64 {
