@@ -46,6 +46,10 @@ msgstr "诊断发现了问题。"
 msgid "Available"
 msgstr "可用"
 
+#: crates/oxilift-gtk/src/cli/doctor.rs:61
+msgid "Unavailable"
+msgstr "不可用"
+
 #: crates/oxilift-gtk/src/cli/doctor.rs:42
 msgid "AppImage is not executable."
 msgstr "AppImage 文件不可执行。"
@@ -1097,8 +1101,9 @@ msgid_plural "{n} AppImages"
 msgstr[0] "{n} 个 AppImage"
 
 #: crates/oxilift-gtk/src/library_page/mod.rs:587
-msgid "{} of {} AppImages"
-msgstr "{} / {} 个 AppImage"
+msgid "{} of {n} AppImage"
+msgid_plural "{} of {n} AppImages"
+msgstr[0] "{} / {n} 个 AppImage"
 
 #: crates/oxilift-gtk/src/library_page/mod.rs:594
 msgid "{} in {}"

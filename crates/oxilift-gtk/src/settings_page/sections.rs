@@ -106,7 +106,7 @@ fn apps_folder(ctx: &C) -> (String, gtk::Box) {
                         }
                         (c.emit)(SettingsAction::Reload);
                     }
-                    Err(e) => (c.emit)(SettingsAction::Toast(format!("{e:#}"))),
+                    Err(e) => (c.emit)(SettingsAction::Toast(crate::widgets::error_text(&e))),
                 }
             });
         });

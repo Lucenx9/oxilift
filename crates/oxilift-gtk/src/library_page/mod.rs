@@ -583,9 +583,11 @@ fn result_count(shown: usize, total: usize, location: &str) -> String {
     let count = if shown == total {
         plural("{n} AppImage", "{n} AppImages", shown)
     } else {
-        fill(
-            "{} of {} AppImages",
-            &[&shown.to_string(), &total.to_string()],
+        // The noun agrees with the total: "0 of 1 AppImage".
+        plural("{} of {n} AppImage", "{} of {n} AppImages", total).replacen(
+            "{}",
+            &shown.to_string(),
+            1,
         )
     };
     if location.is_empty() {
@@ -658,6 +660,13 @@ mod tests {
         page.set_updates(HashMap::new());
 
         assert_eq!(page.store.item(0), Some(before));
+    }
+
+    #[test]
+    fn filtered_counts_agree_with_the_total() {
+        assert_eq!(result_count(0, 1, ""), "0 of 1 AppImage");
+        assert_eq!(result_count(2, 5, ""), "2 of 5 AppImages");
+        assert_eq!(result_count(1, 1, ""), "1 AppImage");
     }
 
     #[test]

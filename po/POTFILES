@@ -43,4 +43,5 @@ crates/oxilift-gtk/src/updates_page/mod.rs
 crates/oxilift-gtk/src/updates_page/rows.rs
 crates/oxilift-gtk/src/widgets.rs
 crates/oxilift-gtk/src/window.rs
+crates/oxilift-gtk/src/window/drop.rs
 crates/oxilift-gtk/src/window/locate.rs
