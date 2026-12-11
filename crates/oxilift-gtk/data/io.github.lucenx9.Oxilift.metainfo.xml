@@ -56,6 +56,17 @@
     <mediatype>application/x-iso9660-appimage</mediatype>
   </provides>
   <releases>
+    <release version="0.1.3" date="2026-12-11">
+      <description>
+        <ul>
+          <li>Install Oxilift from signed APT and DNF repositories or the Nix flake.</li>
+          <li>Use a systemd user timer to check for AppImage updates while Oxilift is closed.</li>
+          <li>Configure AppImage updates from Codeberg, GitLab, and direct HTTPS downloads.</li>
+          <li>Update, roll back, and diagnose AppImage installations from the command line.</li>
+          <li>Recognize more GitHub release tags and pick the assets that match your architecture.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-09">
       <description>
         <ul>
