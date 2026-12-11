@@ -34,7 +34,7 @@ Oxilift needs Rust 1.92 or newer, GTK 4.14 or newer and libadwaita 1.5 or
 newer. On Debian and Ubuntu, install the build dependencies:
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev gettext python3 curl xz-utils
+sudo apt install build-essential libgtk-4-dev libadwaita-1-dev gettext python3 curl xz-utils
 ```
 
 Download the DwarFS readers that the tests use, then build, test and run:

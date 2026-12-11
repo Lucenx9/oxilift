@@ -284,8 +284,8 @@ oxilift update --all
 oxilift rollback obsidian
 ```
 
-The [command line reference](docs/USAGE.md#command-line) describes every
-command, its output and its exit status.
+The [command line reference](docs/USAGE.md#command-line) describes each
+command and the exit status.
 
 ## Documentation
 
