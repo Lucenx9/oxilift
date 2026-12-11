@@ -88,9 +88,10 @@ the sidebar and rail while keeping navigation visible beside the content.
 `AdwNavigationSplitView` collapses to a page stack with a back button.
 
 ## D13 — App id and icons
-Application id `io.github.lucenx9.Oxilift`. The icon set from `assets/icons/` is
-copied under `crates/oxilift-gtk/data/icons/hicolor/` with that name; in
-development the binary adds that folder to the icon search path. The
+Application id `io.github.lucenx9.Oxilift`. Keep the shipping icons under
+`crates/oxilift-gtk/data/icons/hicolor/` so the GTK app and installer share one
+copy. The app adds `data/icons` to its search path in a checkout, and the
+installer copies that tree into `share/icons`. The
 Updates (arrow up) and Import (arrow into tray) glyphs ship as
 `oxilift-updates-symbolic` / `oxilift-import-symbolic`, because Adwaita's
 `software-update-available-symbolic` reads as a second gear next to Settings.

@@ -2,8 +2,8 @@
 
 Implementation reference for Oxilift’s screens, layouts and interactions.
 
-Tokens: [`design/tokens/tokens.json`](../design/tokens/tokens.json) is the source of truth.
-[`Theme.qml`](../design/tokens/Theme.qml) and [`oxilift.css`](../design/tokens/oxilift.css) mirror it for Qt/QML and GTK4.
+Oxilift generates the GTK palette from [`design/tokens/tokens.json`](../design/tokens/tokens.json).
+Component styles live in [`data/style.css`](../crates/oxilift-gtk/data/style.css).
 
 ## Principles
 
@@ -103,8 +103,8 @@ Search spans every category and groups matching rows by category. In a narrow wi
 
 ## Icon
 
-`assets/icons/oxilift.svg` (48 px and up, with verdigris corner) and `oxilift-small.svg` (16–32 px, no corner).
-`oxilift-symbolic.svg` for panels and tray (`currentColor`).
+The [hicolor theme](../crates/oxilift-gtk/data/icons/hicolor/) contains the full app icon (48 px and up, with verdigris corner), small PNGs (16–32 px, no corner), and the symbolic app icon for panels and tray (`currentColor`).
+[`assets/icons/oxilift-small.svg`](../assets/icons/oxilift-small.svg) is the source for the small PNGs.
 Concept: a package (AppImage) whose lid is lifted (integration), in three copper tones from polished to oxidized.
 
 ## Toolkit mapping

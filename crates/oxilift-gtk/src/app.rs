@@ -192,7 +192,7 @@ fn set_accels(app: &adw::Application) {
 }
 
 /// Icon search paths: the installed hicolor theme next to the binary, or
-/// the repository's `assets/icons` when running from a checkout.
+/// the GTK crate's `data/icons` when running from a checkout.
 fn icon_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(prefix) = std::env::current_exe()

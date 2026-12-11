@@ -48,7 +48,6 @@ install -Dm644 "$data/$id.metainfo.xml" "$share/metainfo/$id.metainfo.xml"
 (cd "$data/icons" && find . -type f) | while read -r f; do
     install -Dm644 "$data/icons/$f" "$share/icons/$f"
 done
-install -Dm644 assets/icons/oxilift.svg "$share/icons/hicolor/scalable/apps/$id.svg"
 for lang in $(cat po/LINGUAS); do
     mkdir -p "$prefix/share/locale/$lang/LC_MESSAGES"
     msgfmt -o "$prefix/share/locale/$lang/LC_MESSAGES/oxilift.mo" "po/$lang.po"

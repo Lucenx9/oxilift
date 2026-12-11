@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icons/oxilift.svg" width="96" alt="Oxilift icon">
+  <img src="crates/oxilift-gtk/data/icons/hicolor/scalable/apps/io.github.lucenx9.Oxilift.svg" width="96" alt="Oxilift icon">
 </p>
 
 <h1 align="center">Oxilift</h1>
@@ -61,12 +61,12 @@ See the [installation guide](#installing) for system requirements and other ways
 ## Repository layout
 
 ```
-assets/icons/        App icon (full, small sizes, symbolic) as SVG + PNG
+assets/icons/        Small app icon SVG source
 build-aux/           install.sh, appimage.sh, update-pot.sh
 crates/oxilift-core/ All logic: inspection, library, integration, updates (no GTK)
 crates/oxilift-gtk/  The GTK 4 / libadwaita app; data/ holds CSS, icons, desktop entry, metainfo
 po/                  Translations
-design/tokens/       tokens.json (source of truth), Theme.qml, oxilift.css
+design/tokens/       tokens.json (source of truth for the GTK theme)
 docs/DESIGN.md       Screen-by-screen spec, interaction rules, toolkit mapping
 ```
 
