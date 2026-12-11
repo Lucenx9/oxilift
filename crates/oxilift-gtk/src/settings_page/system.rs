@@ -524,7 +524,7 @@ mod tests {
         for dir in &dirs {
             std::fs::create_dir_all(dir.join("applications")).unwrap();
         }
-        let desktop = b"[Desktop Entry]\nType=Application\nName=Oxilift\nExec=/bin/true %F\n";
+        let desktop = b"[Desktop Entry]\nType=Application\nName=Oxilift\nExec=true %F\n";
         for id in DESKTOP_IDS {
             std::fs::write(bundled_data.join("applications").join(id), desktop).unwrap();
             assert!(find_host_handler(id, &dirs, Some(&mount)).is_none());

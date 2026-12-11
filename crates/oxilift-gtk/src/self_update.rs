@@ -316,7 +316,7 @@ mod tests {
         let installation = Installation {
             prefix: prefix.to_owned(),
             store: prefix.join("lib/oxilift"),
-            helper: PathBuf::from("/bin/true"),
+            helper: PathBuf::from("true"),
         };
         let current = installation.store.join("current");
         let running = PathBuf::from("releases").join(env!("CARGO_PKG_VERSION"));

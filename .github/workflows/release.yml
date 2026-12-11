@@ -12,77 +12,170 @@ concurrency:
   group: release
   queue: max
 
-env:
-  CARGO_TERM_COLOR: always
-  RUSTFLAGS: -D warnings
-
 jobs:
   build:
-    name: Build the x86_64 release
-    runs-on: ubuntu-24.04
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Tag matches Cargo.toml
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          echo "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'
-          [ "$TAG" = "v$version" ] || { echo "tag $TAG does not match Cargo version $version" >&2; exit 1; }
-      - name: System dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libadwaita-1-dev gettext desktop-file-utils
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - name: Test the installer
-        run: build-aux/test-setup.sh
-      - name: Test
-        run: |
-          build-aux/dwarfs-readers.sh "$RUNNER_TEMP/oxilift-readers"
-          OXILIFT_DWARFS_TOOLS="$RUNNER_TEMP/oxilift-readers" cargo test --workspace --locked
-      - name: Build the release
-        run: build-aux/release.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release
-          path: dist/*
-          if-no-files-found: error
+    uses: $/.github/workflows/packages.yml
 
-  publish:
-    name: Publish the GitHub release
+  prepare:
+    name: Sign packages and stage the release
     needs: build
     runs-on: ubuntu-24.04
     environment: release
     permissions:
       contents: write
+      pages: read
+    outputs:
+      pages_artifact: ${{ steps.repository.outputs.artifact }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: dist
-      - name: Create the release
+      - name: Repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c rpm
+      - name: Verify the build and sign the repositories
+        id: repository
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
+          SIGNING_FINGERPRINT: ${{ vars.PACKAGE_SIGNING_FINGERPRINT }}
         run: |
+          build-aux/check-release-order.sh
+          version=${TAG#v}
+          archive="oxilift-$version-x86_64.tar.gz"
+          deb="oxilift_${version}_amd64.deb"
+          rpm="oxilift-$version-1.x86_64.rpm"
           cd dist
-          archive="oxilift-${TAG#v}-x86_64.tar.gz"
           test -f setup.sh
           test -f "$archive"
           test "$(wc -l <oxilift-x86_64.sha256)" -eq 1
           test "$(cut -d' ' -f3 oxilift-x86_64.sha256)" = "$archive"
           grep -Eqx '[0-9a-f]{64}  oxilift-[0-9]+\.[0-9]+\.[0-9]+-x86_64\.tar\.gz' oxilift-x86_64.sha256
           sha256sum --check --strict oxilift-x86_64.sha256
-          if state=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
-            test "$state" = true || { echo "Release $TAG is already public"; exit 1; }
+          cd ..
+
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
+          printf '%s' "$SIGNING_KEY" | gpg --batch --import
+          printf '%s\n' "$SIGNING_FINGERPRINT" | grep -Eqx '[0-9A-F]{40}'
+          gpg --batch --list-secret-keys "$SIGNING_FINGERPRINT"
+
+          releases=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100")
+          state=$(jq -r --arg tag "$TAG" 'first(.[][] | select(.tag_name == $tag) | .draft)' <<< "$releases")
+          if [ "$state" = false ]; then
+            # Immutable public assets also provide the exact bytes for a deploy retry.
+            gh release download "$TAG" --pattern "$deb" --pattern "$rpm" \
+              --pattern oxilift-packages.sha256 --dir dist --clobber
+            (cd dist && sha256sum --check --strict oxilift-packages.sha256)
           else
-            gh release create "$TAG" --verify-tag --draft --title "Oxilift ${TAG#v}" --generate-notes
+            build-aux/sign-rpm.sh "$SIGNING_FINGERPRINT" "dist/$rpm"
+            (cd dist && sha256sum "$deb" "$rpm" > oxilift-packages.sha256)
           fi
-          gh release upload "$TAG" "$archive" oxilift-x86_64.sha256 setup.sh --clobber
-          gh release edit "$TAG" --draft=false --prerelease=false
+          site_url=$(gh api "repos/$GH_REPO/pages" --jq .html_url)
+          history=$(build-aux/package-history.sh "$site_url" "$TAG" "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+          retained=$(jq -r '.retired | keys[]' <<< "$history")
+          retained_packages=()
+          mkdir "$RUNNER_TEMP/previous-packages"
+          while IFS= read -r previous; do
+            [ -n "$previous" ] || continue
+            previous_deb="oxilift_${previous#v}_amd64.deb"
+            previous_rpm="oxilift-${previous#v}-1.x86_64.rpm"
+            gh release download "$previous" --pattern "$previous_deb" --pattern "$previous_rpm" \
+              --dir "$RUNNER_TEMP/previous-packages"
+            retained_packages+=("$RUNNER_TEMP/previous-packages/$previous_deb" "$RUNNER_TEMP/previous-packages/$previous_rpm")
+          done <<< "$retained"
+          build-aux/package-repositories.sh "$RUNNER_TEMP/package-site" \
+            "$SIGNING_FINGERPRINT" "dist/$deb" "dist/$rpm" "${retained_packages[@]}"
+          printf '%s\n' "$history" > "$RUNNER_TEMP/package-site/release-history.json"
+          echo "artifact=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: ${{ steps.repository.outputs.artifact }}
+          path: ${{ runner.temp }}/package-site
+          retention-days: 7
+      - name: Upload the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          version=${TAG#v}
+          if state=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            [ "$state" = true ] || exit 0
+          else
+            gh release create "$TAG" --verify-tag --draft --title "Oxilift $version" --generate-notes
+          fi
+          gh release upload "$TAG" "oxilift-$version-x86_64.tar.gz" oxilift-x86_64.sha256 setup.sh \
+            "oxilift_${version}_amd64.deb" "oxilift-$version-1.x86_64.rpm" oxilift-packages.sha256 --clobber
+
+  repositories:
+    name: Deploy the package repositories
+    needs: [prepare, publish]
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Check that the release is current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$TAG"
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
+        with:
+          artifact_name: ${{ needs.prepare.outputs.pages_artifact }}
+
+  publish:
+    name: Publish the release and advance Nix stable
+    needs: prepare
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the verified version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          build-aux/check-release-order.sh
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+            gh release edit "$TAG" --draft=false --prerelease=false --latest
+          fi
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$TAG"
+      - name: Advance Nix stable
+        env:
+          GH_TOKEN: ${{ secrets.STABLE_REF_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          stable_ref=$(git ls-remote origin refs/heads/stable)
+          stable=$(cut -f1 <<< "$stable_ref")
+          [ "$stable" != "$commit" ] || exit 0
+          if [ -n "$stable_ref" ]; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/heads/stable" -f sha="$commit" -F force=false
+          else
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref=refs/heads/stable -f sha="$commit"
+          fi

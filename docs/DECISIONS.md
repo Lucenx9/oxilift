@@ -530,3 +530,25 @@ It leaves releases that need an explicit file comparison (D46) for review.
 `rollback` selects the most recently retained version, then delegates digest
 checks and placement to the library. `doctor` checks the saved snapshot and
 system capabilities without locking the library or running recovery.
+
+## D48 — Let package managers update packaged installations
+
+The release archive, Debian package and RPM share the Ubuntu 24.04 build
+and desktop assets. The two packages install into `/usr` and include the
+verified DwarFS readers. Nix builds the same workspace from the tagged source
+and uses the DwarFS tools from its locked Nixpkgs input. The systemd user
+timer runs the Nix wrapper so scheduled checks get the package environment.
+It keeps the profile launcher path when available so upgrades preserve the timer.
+
+APT verifies the signed repository index and DNF verifies the repository
+metadata and RPM. The release workflow publishes their packages on GitHub
+Pages and advances Nix's `stable` branch to the published tag. Package
+managers own the installed files and apply upgrades according to user
+configuration. Each Pages deployment records when replaced package URLs can
+expire and serves them for at least a week after their indexes are replaced.
+This keeps cached indexes usable across successive deployments. The
+`setup.sh` updater continues to use its release archive and one-entry checksum manifest.
+
+CI checks signed repository upgrades from an older package version on Ubuntu,
+Debian and Fedora, checks preserved user state and launches the installed
+desktop entry. Nix CI builds the flake and installs it into a temporary profile.
