@@ -292,7 +292,7 @@ command and the exit status.
 - [Using Oxilift](docs/USAGE.md): the command line, update checks while Oxilift is closed, and update source formats.
 - [Design spec](docs/DESIGN.md) and [design decisions](docs/DECISIONS.md).
 - [Progress](docs/PROGRESS.md): what is verified and what remains.
-- [Comparison with other AppImage tools](docs/APPIMAGE-COMPARISON.md) (in Italian).
+- [Comparison with other AppImage tools](docs/APPIMAGE-COMPARISON.md).
 
 ## Contributing
 
