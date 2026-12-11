@@ -89,7 +89,7 @@ To install elsewhere, append `-s -- --prefix DIR` to `sh`.
 Releases need an x86_64 distribution based on glibc, with GTK 4.14 and
 libadwaita 1.5 or newer. Ubuntu 24.04, Debian 13, Fedora 40, Linux Mint 22,
 openSUSE Tumbleweed, Arch Linux and later releases qualify. Debian 12 and
-Ubuntu 22.04 are too old. Alpine and NixOS need a build from source. When
+Ubuntu 22.04 are too old. For NixOS, see [Nix](#nix). When
 GTK or libadwaita is missing, the installer offers to install them with your
 package manager and asks for your password through `sudo`. To install them
 yourself, use the command for your distribution:
@@ -137,6 +137,77 @@ rm -rf ~/.local/lib/oxilift ~/.local/bin/oxilift \
     "$share/applications/io.github.lucenx9.Oxilift.desktop"
 find "$share/icons" "$share/metainfo" -lname '*/lib/oxilift/current/*' -delete
 ```
+
+### Debian, Ubuntu and Fedora packages
+
+The [release page](https://github.com/Lucenx9/oxilift/releases/latest) provides
+`.deb` and `.rpm` downloads for x86_64. Install a downloaded file with
+`sudo apt install ./oxilift_VERSION_amd64.deb` on Ubuntu 24.04 or Debian 13,
+or `sudo dnf install ./oxilift-VERSION-1.x86_64.rpm` on Fedora 44 or 45. Before
+installing the downloaded RPM, import the project's signing key with
+`sudo rpmkeys --import https://lucenx9.github.io/oxilift/oxilift-archive-key.asc`.
+
+When switching from a `setup.sh` installation, follow the uninstall steps
+under [From a binary release](#from-a-binary-release) first so the previous
+launcher does not take precedence. Those steps keep your library and preferences.
+
+Enable the signed Oxilift repository once to receive new versions through
+system updates. A downloaded package can also be updated through the
+repository after it is enabled.
+
+**APT**
+
+```sh
+sudo install -d -m755 /etc/apt/keyrings
+key=$(mktemp)
+curl -fsSLo "$key" https://lucenx9.github.io/oxilift/oxilift-archive-key.asc &&
+  sudo install -m644 "$key" /etc/apt/keyrings/oxilift.asc
+rm -f -- "$key"
+sudo tee /etc/apt/sources.list.d/oxilift.list >/dev/null <<'EOF'
+deb [arch=amd64 signed-by=/etc/apt/keyrings/oxilift.asc] https://lucenx9.github.io/oxilift/apt/ ./
+EOF
+sudo apt update
+sudo apt install oxilift
+```
+
+APT offers updates during `apt upgrade`. To install them unattended, allow
+the `Oxilift` origin in your [unattended-upgrades configuration](https://ubuntu.com/server/docs/how-to/software/automatic-updates/).
+
+**DNF**
+
+```sh
+sudo tee /etc/yum.repos.d/oxilift.repo >/dev/null <<'EOF'
+[oxilift]
+name=Oxilift
+baseurl=https://lucenx9.github.io/oxilift/rpm/
+gpgkey=https://lucenx9.github.io/oxilift/oxilift-archive-key.asc
+gpgcheck=1
+repo_gpgcheck=1
+EOF
+sudo dnf install oxilift
+```
+
+DNF offers updates during `dnf upgrade`. Configure
+[`dnf5-automatic`](https://dnf5.readthedocs.io/en/latest/dnf5_plugins/automatic.8.html)
+if you want the system to apply them in the background.
+
+### Nix
+
+For x86_64 Linux with flakes enabled, install from the stable release branch:
+
+```sh
+nix profile install github:Lucenx9/oxilift/stable#oxilift
+nix profile upgrade oxilift
+```
+
+For a declarative configuration, use that flake as an input and add its
+`packages.x86_64-linux.oxilift` to your packages. Update the input in your
+lockfile and rebuild to apply a new release. Follow a `vX.Y.Z` tag to keep
+an installation at a specific version.
+
+For direct AppImage launches on NixOS, enable `programs.appimage.enable` and
+`programs.appimage.binfmt` in your system configuration. See
+[AppImage on NixOS](https://wiki.nixos.org/wiki/Appimage).
 
 ### From source
 

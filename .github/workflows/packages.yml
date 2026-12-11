@@ -1,0 +1,120 @@
+name: Release packages
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  native:
+    name: Build and upgrade the Debian and RPM packages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev gettext desktop-file-utils dpkg-dev \
+            apt-utils createrepo-c rpm
+      - name: Verify the release tag and test the workspace
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'
+          [ "$TAG" = "v$version" ] || { echo "tag $TAG does not match Cargo version $version" >&2; exit 1; }
+          build-aux/test-setup.sh
+          build-aux/dwarfs-readers.sh "$RUNNER_TEMP/oxilift-readers"
+          OXILIFT_DWARFS_TOOLS="$RUNNER_TEMP/oxilift-readers" cargo test --workspace --locked
+      - name: Build the release archive and packages
+        env:
+          FEDORA_BUILD: fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+        run: |
+          build-aux/release.sh
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          archive="dist/oxilift-$version-x86_64.tar.gz"
+          export SOURCE_DATE_EPOCH
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          build-aux/package-native.sh deb "$archive" dist "$version"
+          build-aux/package-native.sh deb "$archive" target/package-previous 0.0.0
+          docker run --rm -e SOURCE_DATE_EPOCH -v "$PWD:/src:ro" -v "$PWD/dist:/output" \
+            -v "$PWD/target/package-previous:/previous" -w /src "$FEDORA_BUILD" \
+            sh -ec '
+              dnf -y install rpm-build
+              build-aux/package-native.sh rpm "$1" /output "$2"
+              build-aux/package-native.sh rpm "$1" /previous 0.0.0
+            ' sh "$archive" "$version"
+      - name: Test signed repository upgrades and GTK launches
+        env:
+          UBUNTU: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+          DEBIAN: debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+          FEDORA_44: fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+          FEDORA_45: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          work=$(mktemp -d)
+          export GNUPGHOME="$work/gnupg"
+          mkdir -m700 "$GNUPGHOME"
+          trap 'gpgconf --kill gpg-agent; rm -rf "$work"' EXIT
+          gpg --batch --passphrase '' --quick-generate-key 'Oxilift repository test' rsa2048 sign 1d
+          key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+          rpm="oxilift-$version-1.x86_64.rpm"
+          mkdir "$work/previous"
+          cp "dist/$rpm" "$work/"
+          cp target/package-previous/* "$work/previous/"
+          build-aux/sign-rpm.sh "$key" "$work/$rpm" "$work/previous/oxilift-0.0.0-1.x86_64.rpm"
+          build-aux/package-repositories.sh "$work/site" "$key" \
+            "dist/oxilift_${version}_amd64.deb" "$work/$rpm" "$work/previous/"*
+          for target in "deb $UBUNTU" "deb $DEBIAN" "rpm $FEDORA_44" "rpm $FEDORA_45"; do
+            read -r format image <<< "$target"
+            docker run --rm -v "$PWD/build-aux:/tests:ro" -v "$work/site:/packages:ro" \
+              "$image" /tests/test-package-upgrade.sh "$format" "$version"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: release
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true
+
+  nix:
+    name: Build the Nix flake
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@19effe9fe722874e6d46dd7182e4b8b7a43c4a99 # v31.10.0
+        with:
+          enable_kvm: false
+          set_as_trusted_user: false
+      - name: Install and check the package in an isolated profile
+        run: |
+          profile="$RUNNER_TEMP/oxilift-profile"
+          stable_ref=$(git ls-remote origin refs/heads/stable)
+          if [ -n "$stable_ref" ]; then
+            channel="$RUNNER_TEMP/oxilift-channel.git"
+            git clone --quiet --bare --single-branch --branch stable "$(git remote get-url origin)" "$channel"
+            nix profile install --no-update-lock-file --profile "$profile" "git+file://$channel?ref=stable#oxilift"
+            git -C "$channel" fetch --quiet "$PWD" HEAD
+            git -C "$channel" update-ref refs/heads/stable FETCH_HEAD
+            nix profile upgrade --refresh --no-update-lock-file --profile "$profile" oxilift
+          else
+            nix profile install --no-update-lock-file --profile "$profile" .#oxilift
+          fi
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$("$profile/bin/oxilift" --version)" = "Oxilift $version"
+          test -f "$profile/share/applications/io.github.lucenx9.Oxilift.desktop"
+          test -f "$profile/share/locale/it/LC_MESSAGES/oxilift.mo"

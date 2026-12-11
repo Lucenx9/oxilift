@@ -14,6 +14,9 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  packages:
+    uses: $/.github/workflows/packages.yml
+
   check:
     name: Native build and tests
     runs-on: ubuntu-24.04

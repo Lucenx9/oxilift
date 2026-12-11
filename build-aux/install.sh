@@ -12,7 +12,6 @@ if [ "$mode" != "--appdir" ] && [ -n "${HOME:-}" ] && [ "$prefix" = "$(realpath 
     case ${XDG_DATA_HOME:-} in /*) share=$(realpath -m -- "$XDG_DATA_HOME") ;; esac
 fi
 id=io.github.lucenx9.Oxilift
-data=crates/oxilift-gtk/data
 
 artifacts=$(mktemp)
 trap 'rm -f -- "$artifacts"' EXIT
@@ -36,22 +35,12 @@ if [ "$mode" != "--system-dwarfs" ]; then
     build-aux/dwarfs-readers.sh "$prefix/libexec/oxilift"
 fi
 install -Dm755 "$binary" "$prefix/bin/oxilift"
+build-aux/install-data.sh "$prefix" "$share"
 desktop="$share/applications/$id.desktop"
-if [ "$mode" = "--appdir" ]; then
-    install -Dm644 "$data/$id.desktop" "$desktop"
-else
+if [ "$mode" != "--appdir" ]; then
     entry=$("$prefix/bin/oxilift" --desktop-entry-for "$prefix/bin/oxilift")
-    mkdir -p "$share/applications"
     printf '%s\n' "$entry" > "$desktop"
 fi
-install -Dm644 "$data/$id.metainfo.xml" "$share/metainfo/$id.metainfo.xml"
-(cd "$data/icons" && find . -type f) | while read -r f; do
-    install -Dm644 "$data/icons/$f" "$share/icons/$f"
-done
-for lang in $(cat po/LINGUAS); do
-    mkdir -p "$prefix/share/locale/$lang/LC_MESSAGES"
-    msgfmt -o "$prefix/share/locale/$lang/LC_MESSAGES/oxilift.mo" "po/$lang.po"
-done
 # So the system finds Oxilift for AppImage files right away.
 if command -v update-desktop-database >/dev/null; then
     update-desktop-database -q "$share/applications" || true
