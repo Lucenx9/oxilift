@@ -116,7 +116,9 @@ impl Library {
             .map(|old| self.keep_version(old, previous))
             .transpose()?
             .flatten();
-        let dest = self.install_destination(id, info, opts.mode)?;
+        let dest = self
+            .install_destination(id, info, opts.mode)
+            .inspect_err(|_| restore_previous(replaced, kept.as_ref()))?;
         let mut record = AppRecord::from_info(
             id,
             info,
