@@ -45,8 +45,16 @@ const HIGH_CONTRAST: &str = "
   box-shadow: inset 0 0 0 1px @ox_border_strong;
 }
 .ox-dropzone { background-color: @ox_bg_window; border-color: @ox_accent_text; }
+.ox-drop-backdrop.ox-drop-active { filter: none; }
 .ox-dropzone-prompt { border-color: @ox_border_strong; box-shadow: none; }
 .ox-danger-panel, button.ox-danger-outline { border-color: @ox_danger; }
+";
+
+/// Dark only: a light top edge on raised fills, like the selected view switch.
+/// On light surfaces a white edge disappears or reads as a gloss line.
+const DARK: &str = "
+button.suggested-action { box-shadow: inset 0 1px alpha(#FFFFFF, 0.16); }
+.ox-dropzone-prompt { box-shadow: inset 0 1px alpha(#FFFFFF, 0.08), 0 4px 14px alpha(#000000, 0.23); }
 ";
 
 pub struct Styler {
@@ -106,6 +114,9 @@ impl Styler {
             "{}\n{style}",
             palette_css(dark, self.system_accent.get(), adw::minor_version() >= 6)
         );
+        if dark {
+            css.push_str(DARK);
+        }
         if manager.is_high_contrast() {
             css.push_str(HIGH_CONTRAST);
         }
