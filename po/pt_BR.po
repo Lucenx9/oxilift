@@ -25,6 +25,18 @@ msgstr "Escolha um ID de aplicativo inequívoco em oxilift list."
 msgid "No previous version to restore."
 msgstr "Não há nenhuma versão anterior para restaurar."
 
+#: crates/oxilift-gtk/src/cli.rs:75
+msgid "Commands:"
+msgstr "Comandos:"
+
+#: crates/oxilift-gtk/src/cli.rs:251
+msgid ""
+"Trash is unavailable for {} ({}). Enable Trash on this volume or remove the "
+"app in Oxilift."
+msgstr ""
+"A Lixeira não está disponível para {} ({}). Ative a Lixeira neste volume ou "
+"remova o aplicativo no Oxilift."
+
 #: crates/oxilift-gtk/src/cli/doctor.rs:25
 msgid "DwarFS readers"
 msgstr "Leitores DwarFS"

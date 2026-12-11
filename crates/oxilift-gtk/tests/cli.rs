@@ -78,6 +78,46 @@ fn rollback_restores_the_previous_version_by_command_name() {
 }
 
 #[test]
+fn remove_forgets_the_app_and_keeps_its_user_data() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    for (name, version) in [("Demo-1.AppImage", "1"), ("Demo-2.AppImage", "2")] {
+        native_image(version)
+            .write_to(&home.path().join(name))
+            .unwrap();
+        success(oxilift(&home).args(["install", name]).output().unwrap());
+    }
+    let app = Library::read_apps(&paths).unwrap().remove(0);
+    let data = paths.config_home.join("cli-demo");
+    fs::create_dir_all(&data).unwrap();
+    let output = success(oxilift(&home).args(["remove", "Demo"]).output().unwrap());
+    assert_eq!(output, b"cli-demo\n");
+    assert!(Library::read_apps(&paths).unwrap().is_empty());
+    let mut removed = app.versions.iter().map(|version| version.path.clone());
+    let command = paths.bin_dir.join(app.command_name());
+    assert!(removed.all(|path| !path.exists()) && !app.path.exists() && !command.exists());
+    assert!(data.is_dir());
+}
+
+#[test]
+fn remove_rejects_an_unknown_app() {
+    let home = tempfile::tempdir().unwrap();
+    let output = oxilift(&home).args(["remove", "missing"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("oxilift list"));
+}
+
+#[test]
+fn help_lists_the_commands() {
+    let home = tempfile::tempdir().unwrap();
+    let output = success(oxilift(&home).arg("--help").output().unwrap());
+    let help = String::from_utf8(output).unwrap();
+    for syntax in ["oxilift list [--json]", "oxilift remove [--] APP"] {
+        assert!(help.contains(syntax), "{help}");
+    }
+}
+
+#[test]
 fn doctor_reports_a_broken_library_without_writing_to_it() {
     let home = tempfile::tempdir().unwrap();
     let paths = Paths::under(home.path());

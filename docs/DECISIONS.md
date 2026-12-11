@@ -528,8 +528,10 @@ Recovery applies local staged files before discovery, so the metered setting
 only blocks network work and stale staged entries can be checked again.
 It leaves releases that need an explicit file comparison (D46) for review.
 `rollback` selects the most recently retained version, then delegates digest
-checks and placement to the library. `doctor` checks the saved snapshot and
-system capabilities without locking the library or running recovery.
+checks and placement to the library. `remove` uses the library's removal
+plan with user data unselected: the terminal cannot show those folders for
+review, and it never falls back to permanent deletion when Trash is
+unavailable. `doctor` checks the saved snapshot and system capabilities without locking the library or running recovery.
 
 ## D48 — Let package managers update packaged installations
 

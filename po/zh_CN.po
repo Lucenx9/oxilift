@@ -25,6 +25,16 @@ msgstr "请从 oxilift list 中选择唯一的应用 ID。"
 msgid "No previous version to restore."
 msgstr "没有可恢复的旧版本。"
 
+#: crates/oxilift-gtk/src/cli.rs:75
+msgid "Commands:"
+msgstr "命令："
+
+#: crates/oxilift-gtk/src/cli.rs:251
+msgid ""
+"Trash is unavailable for {} ({}). Enable Trash on this volume or remove the "
+"app in Oxilift."
+msgstr "{} 无法使用回收站（{}）。请在此卷上启用回收站，或在 Oxilift 中移除该应用。"
+
 #: crates/oxilift-gtk/src/cli/doctor.rs:25
 msgid "DwarFS readers"
 msgstr "DwarFS 读取工具"

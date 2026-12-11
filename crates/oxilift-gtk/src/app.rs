@@ -22,6 +22,7 @@ pub fn run() -> glib::ExitCode {
         .application_id(crate::APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
+    app.set_option_context_description(Some(&crate::cli::help()));
     let ui: Rc<std::cell::RefCell<Option<Rc<Ui>>>> = Rc::default();
     let restart = RestartTarget::default();
 

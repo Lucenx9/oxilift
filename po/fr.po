@@ -25,6 +25,18 @@ msgstr "Choisissez un identifiant d’application unique dans oxilift list."
 msgid "No previous version to restore."
 msgstr "Aucune version précédente à restaurer."
 
+#: crates/oxilift-gtk/src/cli.rs:75
+msgid "Commands:"
+msgstr "Commandes :"
+
+#: crates/oxilift-gtk/src/cli.rs:251
+msgid ""
+"Trash is unavailable for {} ({}). Enable Trash on this volume or remove the "
+"app in Oxilift."
+msgstr ""
+"La corbeille n’est pas disponible pour {} ({}). Activez la corbeille sur ce "
+"volume ou supprimez l’application dans Oxilift."
+
 #: crates/oxilift-gtk/src/cli/doctor.rs:25
 msgid "DwarFS readers"
 msgstr "Outils de lecture DwarFS"

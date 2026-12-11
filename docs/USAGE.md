@@ -13,6 +13,7 @@ oxilift install ./app.AppImage
 oxilift check --scheduled
 oxilift update --all
 oxilift rollback obsidian
+oxilift remove obsidian
 oxilift doctor
 ```
 
@@ -43,13 +44,18 @@ if any were deferred. Run it again on an unmetered connection.
 ID. Use the ID from `list` or a unique app name or command name. Close the app
 being rolled back before running the command.
 
+`remove APP` moves the AppImage to Trash, deletes its older versions and menu
+integration, and prints the app ID. It selects the app the same way as
+`rollback`. Configuration and data folders stay in place; remove them from the
+desktop app's review dialog. Close the app before removing it.
+
 `doctor` checks configuration, installed files, launcher links, and local
 runtime support. It works while the desktop app is open. FUSE and DwarFS
 availability are informational.
 
-Close the desktop app before running `update --all` or `rollback`. Use `--help`
-after a command for syntax. The exit status is `0` on
-success, `1` on an operation failure, or `2` for invalid command arguments.
+Close the desktop app before running `update --all`, `rollback` or `remove`.
+`oxilift --help` lists the commands. Use `--help` after a command for syntax.
+The exit status is `0` on success, `1` on an operation failure, or `2` for invalid command arguments.
 Diagnostics go to standard error.
 
 ## Checking for updates while Oxilift is closed
