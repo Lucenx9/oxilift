@@ -45,6 +45,8 @@ impl Pages {
 
         let root = adw::BreakpointBin::new();
         root.set_size_request(640, 480);
+        // Blurs while a file is dragged over the window (see window/drop.rs).
+        root.add_css_class("ox-drop-backdrop");
         root.set_child(Some(&shell));
         let pages = Self {
             root,

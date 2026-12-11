@@ -21,19 +21,17 @@ impl Ui {
         let (prompt, title, file) = drop_prompt();
         zone.append(&prompt);
         overlay.add_overlay(&zone);
-        let backdrop = overlay.child();
-        if let Some(page) = &backdrop {
-            page.add_css_class("ox-drop-backdrop");
-        }
 
         let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
         target.set_preload(true);
         let show = {
             let zone = zone.clone();
+            // Changing the language replaces the page under the overlay.
+            let overlay = overlay.downgrade();
             move |visible: bool| {
                 zone.set_visible(visible);
                 zone.set_opacity(if visible { 1.0 } else { 0.0 });
-                if let Some(page) = &backdrop {
+                if let Some(page) = overlay.upgrade().and_then(|o| o.child()) {
                     if visible {
                         page.add_css_class("ox-drop-active");
                     } else {
