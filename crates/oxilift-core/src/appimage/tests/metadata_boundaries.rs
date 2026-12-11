@@ -65,3 +65,20 @@ fn prerelease_versions_stop_before_architecture_tokens() {
         ("Tool".into(), Some("1.0-beta2".into()))
     );
 }
+
+#[test]
+fn download_counters_are_not_part_of_the_version() {
+    assert_eq!(
+        name_and_version_from_filename("Tool (1).AppImage"),
+        ("Tool (1)".into(), None)
+    );
+    for (filename, version) in [
+        ("Tool-v1.2.3 (1).AppImage", "1.2.3"),
+        ("Tool-1.2.3-rc.1 (12).AppImage", "1.2.3-rc.1"),
+    ] {
+        assert_eq!(
+            name_and_version_from_filename(filename),
+            ("Tool".into(), Some(version.into()))
+        );
+    }
+}
