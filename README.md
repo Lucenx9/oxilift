@@ -54,28 +54,12 @@ Fedora and Nix packages, and building from source.
 - **Watched folders** surface AppImages that are ready to import. The library shows which apps are in the app menu and which have updates available.
 - **Desktop integration**: menu entry, icon, URL scheme handlers, optional PATH entry.
 - **Updates** from GitHub Releases, Codeberg, GitLab Releases, direct HTTPS downloads and zsync, with batch updates, staging while the app runs, checksum verification and history.
-- **Update sources** identify apps that manage their own updates. For an AppImage without update information, review a suggested GitHub match or [configure a source](#configuring-update-sources).
+- **Update sources** identify apps that manage their own updates. For an AppImage without update information, review a suggested GitHub match or [configure a source](docs/USAGE.md#configuring-update-sources).
 - **App overview** shows desktop integration and the update source. Open the Versions tab to roll back to a kept version after closing the app.
 - **Import review** reads the AppImage without running it. Check its type, system compatibility, SHA-256 checksum and signature presence, then choose how to store the file and integrate it with your desktop.
 - **Launch options**: arguments and environment variables per app.
 - **Clean removal** with itemized cleanup.
-
-## Repository layout
-
-```
-assets/icons/        Small app icon SVG source
-build-aux/           install.sh, appimage.sh, update-pot.sh
-crates/oxilift-core/ All logic: inspection, library, integration, updates (no GTK)
-crates/oxilift-gtk/  The GTK 4 / libadwaita app; data/ holds CSS, icons, desktop entry, metainfo
-po/                  Translations
-design/tokens/       tokens.json (source of truth for the GTK theme)
-docs/DESIGN.md       Screen-by-screen spec, interaction rules, toolkit mapping
-```
-
-## Design
-
-All screens exist in dark and light themes, sized for a 1100 × 750 window with a compact layout below 900 px.
-Read [`docs/DESIGN.md`](docs/DESIGN.md) first.
+- **Languages**: English, Italian, German, Spanish, French, Simplified and Traditional Chinese, and Portuguese for Portugal and Brazil. Choose one in **Settings → Appearance → Language** to switch immediately, or keep **Auto** to follow your system language.
 
 ## Installing
 
@@ -289,116 +273,32 @@ install `libfuse2t64` if an AppImage reports a missing `libfuse.so.2`.
 See [AppImage’s FUSE instructions](https://github.com/AppImage/AppImageKit/wiki/FUSE)
 for other distributions.
 
-## Command line
+## Use Oxilift from the command line
+
+The `oxilift` command uses the same library as the desktop app and works
+without a display. Close the desktop app before you run these commands:
 
 ```sh
-oxilift list
-oxilift list --json
 oxilift install ./app.AppImage
-oxilift check --scheduled
 oxilift update --all
 oxilift rollback obsidian
-oxilift doctor
 ```
 
-These commands use the desktop app’s library and work without a display.
-`list --json` writes an array with `id`, `name`, `version` (or `null`) and
-`path` for each installed app. It can run while the desktop app is open.
+The [command line reference](docs/USAGE.md#command-line) describes each
+command and the exit status.
 
-`install` takes one local AppImage, prints its library ID, and leaves the
-original file in place. A relative apps folder resolves from your home directory.
-Installation applies your integration defaults for new apps and keeps existing
-settings when replacing an unambiguous match. Installing the same bytes again
-succeeds without changing the existing installation. Close the desktop app
-before installing from the command line.
+## Documentation
 
-Pass the AppImage file or a link to the file. Oxilift rejects paths that go
-through one of its launchers because library updates can change those links.
+- [Using Oxilift](docs/USAGE.md): the command line, update checks while Oxilift is closed, and update source formats.
+- [Design spec](docs/DESIGN.md) and [design decisions](docs/DECISIONS.md).
+- [Progress](docs/PROGRESS.md): what is verified and what remains.
+- [Comparison with other AppImage tools](docs/APPIMAGE-COMPARISON.md) (in Italian).
 
-`update --all` checks supported sources and applies available updates using the
-configured checksum policy. An update for a running app is staged. Once the app
-quits, open Oxilift or run `update --all` again to apply it. Releases that require
-a file comparison are listed as **Release to check** and leave the installed
-image in place. Apps without a supported source are reported and skipped.
-When metered downloads are disabled, the command can still apply staged files.
-It reports apps that need an unmetered connection and exits with status `1`
-if any were deferred. Run it again on an unmetered connection.
+## Contributing
 
-`rollback APP` restores the most recently retained version and prints the app
-ID. Use the ID from `list` or a unique app name or command name. Close the app
-being rolled back before running the command.
-
-`doctor` checks configuration, installed files, launcher links, and local
-runtime support. It works while the desktop app is open. FUSE and DwarFS
-availability are informational.
-
-Close the desktop app before running `update --all` or `rollback`. Use `--help`
-after a command for syntax. The exit status is `0` on
-success, `1` on an operation failure, or `2` for invalid command arguments.
-Diagnostics go to standard error.
-
-## Checking for updates while Oxilift is closed
-
-On a native installation with a systemd user manager, enable **Check while
-Oxilift is closed** in **Settings → Updates**. The user timer follows **Check
-automatically**, pauses on **Never**, and can catch up on a missed check when
-you log back in. The service runs `oxilift check --scheduled` and exits when
-the check finishes. The results appear in **Updates** when you open Oxilift.
-**Settings → Notifications → Updates available** controls the desktop alert
-for newly found releases.
-
-The service checks the installed AppImages against their configured update
-sources and defers on a metered connection if that option is enabled. You
-can download or install from the Updates page or with `oxilift update --all`.
-
-## Configuring update sources
-
-Open the app’s **Details → Overview → Set source…**, or use **Set source…** in
-**Updates**. Enter the publisher’s update string, GitHub repository or release
-link, or one of these source formats.
-
-| Source | Example |
-|---|---|
-| Latest stable release on Codeberg | `codeberg\|owner\|repo\|App-*.AppImage` |
-| Latest release on GitLab.com | `gitlab\|group/subgroup/project\|App-*.AppImage` |
-| Direct HTTPS download | `https\|https://example.org/downloads/App.AppImage` |
-| Direct HTTPS download with a publisher’s SHA-256 file | `https\|https://example.org/download\|https://example.org/app.sha256` |
-
-Release sources match `*` and `?` against asset filenames and prefer the
-installed architecture. GitLab projects can be nested in subgroups. For a
-direct download, you can also paste a bare HTTPS URL that ends in `.AppImage`.
-A bare GitHub release or asset link follows the repository’s latest stable
-release. Use the `https|` prefix to download from a fixed GitHub URL.
-
-A configured checksum URL must serve a SHA-256 hash for the AppImage. A file
-containing only the digest also works when the download URL has no filename.
-For AppImages that rely on their filename for package identity, a server can
-provide an AppImage filename in the download’s `Content-Disposition` header.
-Without a checksum URL, the direct download appears under **Release to
-check**. **Compare file** checks whether its bytes differ from the installed
-AppImage. Installation still follows your checksum setting.
-
-## Building
-
-```sh
-build-aux/dwarfs-readers.sh "$PWD/target/readers"
-export OXILIFT_DWARFS_TOOLS="$PWD/target/readers"
-cargo test --workspace
-cargo run -p oxilift-gtk
-```
-
-CI checks the locked Rust dependencies with `cargo-deny` and audits the
-GitHub Actions workflow with `zizmor`. The native smoke test installs to a
-temporary prefix, launches Oxilift under Xvfb, and checks its AppImage file
-association. The development AppImage build runs on manual dispatch.
-
-## Translations
-
-Choose **Settings → Appearance → Language** to switch immediately. **Auto** follows your system language. Oxilift includes English, Italian, German, Spanish, French, Simplified and Traditional Chinese, and Portuguese for Portugal and Brazil.
-
-Run `build-aux/update-pot.sh` to extract strings into `po/oxilift.pot`. To add a language, copy the template to `po/<lang>.po` and add its code to `po/LINGUAS`. Use `msgmerge -U po/<lang>.po po/oxilift.pot` to refresh an existing translation. Cargo compiles and bundles the listed catalogs when you build Oxilift. To preview a compiled override, place it at `<directory>/<lang>/LC_MESSAGES/oxilift.mo` and set `OXILIFT_LOCALEDIR=<directory>`.
-
-Rust 1.92 or newer, GTK 4 + libadwaita ≥ 1.5. `crates/oxilift-core` holds the application logic and `crates/oxilift-gtk` provides the UI. Decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+To build Oxilift, run the tests or add a translation, see
+[`CONTRIBUTING.md`](CONTRIBUTING.md). To report a vulnerability, see
+[`SECURITY.md`](SECURITY.md).
 
 ## Privacy
 

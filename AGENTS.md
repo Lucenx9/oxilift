@@ -12,7 +12,7 @@ Oxilift is a native Linux AppImage manager built with Rust, GTK 4 and libadwaita
 - Keep AppImage inspection, library state, desktop integration and update logic in [`oxilift-core`](crates/oxilift-core). Keep it independent of GTK.
 - Read the [design spec](docs/DESIGN.md) before changing [`oxilift-gtk`](crates/oxilift-gtk) UI behavior or layout. Build widgets in Rust and follow the existing libadwaita patterns.
 - Read the relevant [design decisions](docs/DECISIONS.md) before changing inspection, installation, updates, rollback or removal. Inspect AppImages without executing them, verify downloads before changing the library, and keep `Library` as the owner of library writes.
-- Use the existing gettext helpers for user-facing strings. After changing translatable strings, regenerate the catalog and update affected translations using the [translation workflow](README.md#translations).
+- Use the existing gettext helpers for user-facing strings. After changing translatable strings, regenerate the catalog and update affected translations using the [translation workflow](CONTRIBUTING.md#translations).
 - Update the relevant design spec or decision when its guidance changes. Record the reasons for durable constraints that the source alone cannot explain.
 
 ## Verify APIs and tools
@@ -25,7 +25,7 @@ Your training data can be old. Before you use an API, a tool option or version-s
 
 ## Verify the change
 
-- Read the [build instructions](README.md#building) for setup and use [CI](.github/workflows/ci.yml) as the source for check commands and dependencies.
+- Read the [build instructions](CONTRIBUTING.md#building) for setup and use [CI](.github/workflows/ci.yml) as the source for check commands and dependencies.
 - Rust changes. Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, and the workspace tests with the DwarFS reader setup from CI.
 - Regression tests. Check observable behavior at the lowest layer that exposes the bug. Extend an existing test when it fits, and verify that the case fails without the fix when practical.
 - User-visible changes. Exercise each affected entry point and any applicable cancellation, retry or rollback path in the running GTK app. For layout or input changes, check the relevant compact layout, large fonts and keyboard interaction described in the design spec. Capture before and after when it helps show a visible change. Keep PR-only captures out of commits.
