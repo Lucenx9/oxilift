@@ -35,6 +35,11 @@ impl LibraryPage {
         self.add_tight_setters(bp);
         bp.add_setter(&self.header.add_label, "visible", Some(&false.to_value()));
         bp.add_setter(&self.states.grid, "min-columns", Some(&1u32.to_value()));
+        bp.add_setter(
+            &self.states.no_results.icon,
+            "visible",
+            Some(&false.to_value()),
+        );
         self.states.add_inline_status_setter(bp);
         self.toolbar.add_compact_control_setters(bp);
     }

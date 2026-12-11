@@ -26,6 +26,34 @@ pub fn header_bar() -> adw::HeaderBar {
     bar
 }
 
+pub fn wrapping_button(title: &str, wrap_mode: gtk::pango::WrapMode) -> gtk::Button {
+    let button = gtk::Button::with_label(title);
+    if let Some(caption) = button.child().and_downcast::<gtk::Label>() {
+        caption.set_wrap(true);
+        caption.set_wrap_mode(wrap_mode);
+        // Prefer a full line when there is room, even in a taller container.
+        caption.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+        caption.set_justify(gtk::Justification::Center);
+    }
+    button
+}
+
+pub fn feedback_actions(buttons: &[&gtk::Button]) -> gtk::FlowBox {
+    let actions = gtk::FlowBox::new();
+    actions.set_selection_mode(gtk::SelectionMode::None);
+    actions.set_max_children_per_line(3);
+    actions.set_row_spacing(8);
+    actions.set_column_spacing(8);
+    actions.set_halign(gtk::Align::Center);
+    for &button in buttons {
+        let child = gtk::FlowBoxChild::new();
+        child.set_focusable(false);
+        child.set_child(Some(button));
+        actions.append(&child);
+    }
+    actions
+}
+
 pub fn label(text: &str, classes: &[&str]) -> gtk::Label {
     let l = gtk::Label::new(Some(text));
     l.set_xalign(0.0);
