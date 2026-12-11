@@ -102,6 +102,11 @@ fn window(
     if let Some(ui) = slot.borrow().as_ref() {
         return Some(ui.clone());
     }
+    // Without a Ui, the only window explains why Oxilift couldn't start.
+    if let Some(error) = app.windows().first() {
+        error.present();
+        return None;
+    }
     let styler = Styler::install();
     let loaded = Backend::load().and_then(|b| {
         let center = {

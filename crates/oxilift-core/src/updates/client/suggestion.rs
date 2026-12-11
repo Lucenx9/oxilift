@@ -59,6 +59,10 @@ impl SuggestionIdentity {
 }
 
 impl GithubSuggestion {
+    pub fn app_id(&self) -> &str {
+        &self.app_id
+    }
+
     pub fn applies_to(&self, app: &AppRecord) -> bool {
         self.app_id == app.id && self.identity.validate(app).is_ok()
     }

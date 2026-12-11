@@ -47,6 +47,8 @@ pub struct Ui {
     reload_generation: std::cell::Cell<u64>,
     reload_in_progress: std::cell::Cell<bool>,
     locating_appimage: std::cell::Cell<bool>,
+    /// A refresh can rebuild the Updates rows and enable "Use GitHub" again.
+    accepting_sources: RefCell<BTreeSet<String>>,
     folders: FolderWatch,
 }
 
@@ -161,6 +163,7 @@ impl Ui {
                 reload_generation: std::cell::Cell::new(0),
                 reload_in_progress: std::cell::Cell::new(false),
                 locating_appimage: std::cell::Cell::new(false),
+                accepting_sources: RefCell::default(),
                 folders: FolderWatch::default(),
             };
             ui.report_save_failures(weak.clone());
@@ -763,9 +766,14 @@ impl Ui {
             UpdatesAction::Toast(message) => self.toast(&message),
             UpdatesAction::EditSource(entry) => self.edit_source(*entry, true),
             UpdatesAction::UseSource(suggestion) => {
+                let id = suggestion.app_id().to_owned();
+                if !self.accepting_sources.borrow_mut().insert(id.clone()) {
+                    return;
+                }
                 let ui = self.clone();
                 glib::spawn_future_local(async move {
                     let result = ui.backend.use_github_source(*suggestion).await;
+                    ui.accepting_sources.borrow_mut().remove(&id);
                     match result {
                         Ok(()) => {
                             ui.reload();
