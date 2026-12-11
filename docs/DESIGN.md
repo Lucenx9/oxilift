@@ -38,7 +38,7 @@ When Library filters or Details tabs overflow, a horizontal scrollbar stays visi
 - At the tightest text-scaled breakpoint, the list places status under the version to leave room for the name and action labels. The status has a tooltip and the missing-file warning can wrap. The grid uses one column whenever two cards would exceed the available width.
 - A release available to install appears alongside the current version. **In app menu**, **Outside app menu**, and **Ready to import** describe management and integration. **File missing** appears beside the relevant integration state.
 - Both views label **Launch** and **Details** explicitly. **Locate…** replaces **Launch** for a missing AppImage. Press Enter on its row to open the same file picker. Files outside Oxilift’s management offer **Import** and can still be launched.
-- Drag & drop anywhere in the window → full-content drop zone with a dashed border in the current accent color. The current page shows through a tinted overlay, with the action, file name and size on a solid panel in the center. High contrast uses an opaque overlay. Long file names abbreviate in the middle.
+- Drag & drop anywhere in the window → full-content drop zone with a dashed border in the current accent color. The current page shows blurred through a tinted overlay, with the action, file name and size on a solid panel in the center. High contrast uses an opaque overlay without blur. Long file names abbreviate in the middle.
 - If an AppImage opened from another app or dropped into the window has no local path, a toast asks for a copy stored on this device. Local files in the same batch still open.
 
 ### 2. Application details

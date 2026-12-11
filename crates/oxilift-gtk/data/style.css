@@ -249,8 +249,11 @@ gridview.ox-grid > child:selected:hover .ox-card { background-color: mix(@ox_sur
 /* Drop overlay */
 .ox-dropzone {
   border: 2px dashed @ox_accent; border-radius: 14px;
-  background-color: alpha(mix(@ox_bg_window, @ox_accent, 0.06), 0.84); margin: 16px;
+  background-color: alpha(mix(@ox_bg_window, @ox_accent, 0.06), 0.6); margin: 16px;
 }
+/* The page under the drop zone blurs, so the solid prompt reads as the only target. */
+.ox-drop-backdrop { transition: filter 120ms cubic-bezier(0.2, 0, 0, 1); }
+.ox-drop-backdrop.ox-drop-active { filter: blur(6px); }
 .ox-dropzone-prompt {
   background-color: @ox_surface; color: @ox_text; border-radius: 12px;
   border: 1px solid @ox_border;
