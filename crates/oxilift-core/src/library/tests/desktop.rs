@@ -109,17 +109,19 @@ fn desktop_names_survive_install_rename_and_reset() {
 fn menu_names_fall_back_when_localized_names_are_blank() {
     let id = "org.example.Tool";
     for (filename, packaged_name, name) in [
-        ("Tool-1.0.AppImage", "Tool", "Tool"),
-        (r"North\south-1.0.AppImage", "", r"North\south"),
-        (" .AppImage", "", " .AppImage"),
-        ("\t.AppImage", "", "\t.AppImage"),
-        ("North\tSouth.AppImage", "", "North\tSouth"),
-        ("   ", "", id),
+        ("Tool-1.0.AppImage", Some("Tool"), "Tool"),
+        (r"North\south-1.0.AppImage", Some(""), r"North\south"),
+        (r"North\south-1.0.AppImage", None, r"North\south"),
+        (" .AppImage", Some(""), " .AppImage"),
+        ("\t.AppImage", Some(""), "\t.AppImage"),
+        ("North\tSouth.AppImage", Some(""), "North\tSouth"),
+        ("   ", Some(""), id),
     ] {
         let env = env();
         let path = env.downloads.join(filename);
+        let packaged_name = packaged_name.map_or_else(String::new, |name| format!("Name={name}\n"));
         let desktop = format!(
-            "[Desktop Entry]\nType=Application\nName={packaged_name}\nName[en]=Old\nName[en]=\\s\nName[it]=\\s\nName[it]=Strumento\nExec=AppRun\n"
+            "[Desktop Entry]\nType=Application\n{packaged_name}Name[en]=Old\nName[en]=\\s\nName[it]=\\s\nName[it]=Strumento\nExec=AppRun\n"
         );
         Fixture::default()
             .file(&format!("{id}.desktop"), desktop.as_bytes())
