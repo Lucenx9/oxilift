@@ -82,3 +82,41 @@ fn download_counters_are_not_part_of_the_version() {
         );
     }
 }
+
+#[test]
+fn spaced_versions_preserve_filename_based_identity() {
+    for (filename, name, version) in [
+        ("Tool 1.2.3 x86_64.AppImage", "Tool 1.2.3 x86_64", "1.2.3"),
+        ("Tool-1.2.3 x86_64.AppImage", "Tool", "1.2.3"),
+        (
+            "My Tool v2.0-rc.1 (2).AppImage",
+            "My Tool v2.0-rc.1 (2)",
+            "2.0-rc.1",
+        ),
+        ("My Tool-2.0 beta 2 arm64.AppImage", "My Tool", "2.0-beta-2"),
+        ("Studio 2.0 Pro-1.2.3.AppImage", "Studio 2.0 Pro", "1.2.3"),
+        ("Studio 2.0 Pro 1.2.AppImage", "Studio 2.0 Pro 1.2", "1.2"),
+    ] {
+        assert_eq!(
+            name_and_version_from_filename(filename),
+            (name.into(), Some(version.into())),
+            "{filename}"
+        );
+    }
+    for name in ["Tool 3D.Model.AppImage", "Studio 2.0 Pro.AppImage"] {
+        assert_eq!(version_from_filename(name), None, "{name}");
+    }
+    for (name, version) in [
+        ("Tool 1.2.3 rc 1.2 x86_64.AppImage", "1.2.3-rc-1.2"),
+        ("Tool 1.2.3-rc-1.2 x86_64.AppImage", "1.2.3-rc-1.2"),
+        ("My Tool-1.2.3-qt-6.7.2-x86_64.AppImage", "1.2.3"),
+        ("My Tool-1.2.3-qt-6.7.2 x86_64.AppImage", "1.2.3"),
+        ("Tool-1.2.3 notes (draft).AppImage", "1.2.3 notes (draft)"),
+    ] {
+        assert_eq!(
+            version_from_filename(name).as_deref(),
+            Some(version),
+            "{name}"
+        );
+    }
+}
