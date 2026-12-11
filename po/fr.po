@@ -46,6 +46,10 @@ msgstr "Le diagnostic a détecté des problèmes."
 msgid "Available"
 msgstr "Disponible"
 
+#: crates/oxilift-gtk/src/cli/doctor.rs:61
+msgid "Unavailable"
+msgstr "Indisponible"
+
 #: crates/oxilift-gtk/src/cli/doctor.rs:42
 msgid "AppImage is not executable."
 msgstr "L’AppImage n’est pas exécutable."
@@ -1140,8 +1144,10 @@ msgstr[0] "{n} AppImage"
 msgstr[1] "{n} AppImages"
 
 #: crates/oxilift-gtk/src/library_page/mod.rs:587
-msgid "{} of {} AppImages"
-msgstr "{} AppImages sur {}"
+msgid "{} of {n} AppImage"
+msgid_plural "{} of {n} AppImages"
+msgstr[0] "{} AppImage sur {n}"
+msgstr[1] "{} AppImages sur {n}"
 
 #: crates/oxilift-gtk/src/library_page/mod.rs:594
 msgid "{} in {}"

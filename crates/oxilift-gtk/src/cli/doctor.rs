@@ -58,6 +58,6 @@ fn availability(available: bool) -> String {
     if available {
         gettext("Available")
     } else {
-        gettext("File missing")
+        gettext("Unavailable")
     }
 }
