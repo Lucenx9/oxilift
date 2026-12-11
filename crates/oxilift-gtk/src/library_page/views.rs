@@ -123,7 +123,8 @@ fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
 }
 
 pub(super) struct NoResults {
-    root: gtk::Box,
+    root: gtk::ScrolledWindow,
+    pub(super) icon: gtk::Image,
     text: gtk::Label,
     search: gtk::Button,
     filter: gtk::Button,
@@ -132,7 +133,7 @@ pub(super) struct NoResults {
 
 impl NoResults {
     fn new(weak: Weak<LibraryPage>, emit: Emit) -> Self {
-        let text = widgets::wrapped("", &["ox-muted"]);
+        let text = widgets::wrapped("", &["ox-row-title"]);
         text.set_halign(gtk::Align::Center);
         text.set_justify(gtk::Justification::Center);
         text.set_max_width_chars(55);
@@ -155,25 +156,25 @@ impl NoResults {
         let location = reset_button(&gettext("Show all locations"));
         super::chrome::connect_emit(&location, &emit, Action::ClearLocation);
 
-        let actions = gtk::FlowBox::new();
-        actions.set_selection_mode(gtk::SelectionMode::None);
-        actions.set_max_children_per_line(3);
-        actions.set_halign(gtk::Align::Center);
-        actions.set_column_spacing(6);
-        for button in [&search, &filter, &location] {
-            let child = gtk::FlowBoxChild::new();
-            child.set_focusable(false);
-            child.set_child(Some(button));
-            actions.append(&child);
-        }
-        let root = vbox(8);
-        root.set_margin_start(20);
-        root.set_margin_end(20);
-        root.set_valign(gtk::Align::Center);
-        root.append(&text);
-        root.append(&actions);
+        let actions = widgets::feedback_actions(&[&search, &filter, &location]);
+        let icon = gtk::Image::from_icon_name("system-search-symbolic");
+        icon.set_pixel_size(32);
+        icon.add_css_class("ox-subtle");
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let content = vbox(12);
+        content.set_margin_start(20);
+        content.set_margin_end(20);
+        content.set_margin_top(8);
+        content.set_margin_bottom(8);
+        content.set_valign(gtk::Align::Center);
+        content.append(&icon);
+        content.append(&text);
+        content.append(&actions);
+        let root = scrolled(&content);
+        root.set_hscrollbar_policy(gtk::PolicyType::Never);
         Self {
             root,
+            icon,
             text,
             search,
             filter,
@@ -194,6 +195,7 @@ impl NoResults {
         } else {
             fill("No apps match “{}”.", &[search])
         };
+        let mut changed = self.text.text() != text;
         self.text.set_text(&text);
         for (button, visible) in [
             (&self.search, has_search),
@@ -201,15 +203,20 @@ impl NoResults {
             (&self.location, has_location),
         ] {
             if let Some(child) = button.parent() {
+                changed |= child.get_visible() != visible;
                 child.set_visible(visible);
             }
+        }
+        // Reveal the new message without losing the scroll position on a library refresh.
+        if changed {
+            self.root.vadjustment().set_value(0.0);
         }
     }
 }
 
 fn reset_button(title: &str) -> gtk::Button {
-    let button = gtk::Button::with_label(title);
-    button.add_css_class("flat");
+    let button = widgets::wrapping_button(title, gtk::pango::WrapMode::WordChar);
+    button.add_css_class("ox-outline");
     button
 }
 
@@ -592,6 +599,33 @@ mod tests {
 
     use super::*;
     use crate::backend::SourceKind;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn empty_results_fit_below_the_compact_toolbar_with_large_text() {
+        assert!(adw::init().is_ok());
+        let settings = gtk::Settings::default().expect("GTK display settings");
+        let font = settings.gtk_font_name();
+        settings.set_gtk_font_name(Some("Sans 32"));
+        let _styler = crate::theme::Styler::install();
+        let results = NoResults::new(Weak::new(), Rc::new(|_| {}));
+        let query = Query::default();
+        query.set_text("Blender");
+        query.filter.set(Filter::Integrated);
+        query.location.replace(Some("/apps".into()));
+        results.location.set_label("Afficher tous les emplacements");
+        results.show(&query);
+
+        // At 640 × 480 the rail takes 52 px and the bars leave about 160 px.
+        let width = results.root.measure(gtk::Orientation::Horizontal, -1).0;
+        let height = results.root.measure(gtk::Orientation::Vertical, 640 - 52).0;
+        settings.set_gtk_font_name(font.as_deref());
+        assert!(
+            width <= 640 - 52,
+            "Empty results require {width} px of width"
+        );
+        assert!(height <= 160, "Empty results require {height} px");
+    }
 
     #[gtk::test]
     #[ignore = "requires a GTK display"]

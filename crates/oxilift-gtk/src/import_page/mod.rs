@@ -16,7 +16,9 @@ use oxilift_core::library::{InstallMode, Integration, LibraryError, Review, Seen
 
 use crate::backend::{Backend, Entry, Inspected};
 use crate::i18n::{fill, gettext, n_};
-use crate::widgets::{self, ellipsized, hbox, label, vbox, wrapped};
+use crate::widgets::{
+    self, ellipsized, feedback_actions, hbox, label, vbox, wrapped, wrapping_button,
+};
 
 mod checks;
 mod options;
@@ -700,34 +702,6 @@ fn scroll_content(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scroll.set_child(Some(child));
     scroll
-}
-
-fn wrapping_button(title: &str, wrap_mode: WrapMode) -> gtk::Button {
-    let button = gtk::Button::with_label(title);
-    if let Some(caption) = button.child().and_downcast::<gtk::Label>() {
-        caption.set_wrap(true);
-        caption.set_wrap_mode(wrap_mode);
-        // Prefer a full line when there is room, even in a taller footer.
-        caption.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
-        caption.set_justify(gtk::Justification::Center);
-    }
-    button
-}
-
-fn feedback_actions(buttons: &[&gtk::Button]) -> gtk::FlowBox {
-    let actions = gtk::FlowBox::new();
-    actions.set_selection_mode(gtk::SelectionMode::None);
-    actions.set_max_children_per_line(3);
-    actions.set_row_spacing(8);
-    actions.set_column_spacing(8);
-    actions.set_halign(gtk::Align::Center);
-    for &button in buttons {
-        let child = gtk::FlowBoxChild::new();
-        child.set_focusable(false);
-        child.set_child(Some(button));
-        actions.append(&child);
-    }
-    actions
 }
 
 fn choose_panel(drop_hint: &gtk::Label, emit: &Emit) -> adw::Clamp {
