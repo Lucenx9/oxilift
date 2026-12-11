@@ -4,13 +4,15 @@
 //! backend and refreshes the screens with the result.
 
 mod drop;
+mod folder_watch;
 mod locate;
 mod pages;
 mod running;
+use folder_watch::FolderWatch;
 use pages::Pages;
 use std::cell::{Ref, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -49,73 +51,7 @@ pub struct Ui {
     locating_appimage: std::cell::Cell<bool>,
     /// A refresh can rebuild the Updates rows and enable "Use GitHub" again.
     accepting_sources: RefCell<BTreeSet<String>>,
-    folders: FolderWatch,
-}
-
-#[derive(Default)]
-struct FolderWatch {
-    monitors: RefCell<Vec<gio::FileMonitor>>,
-    reload_pending: std::cell::Cell<Option<bool>>,
-    managed_files: RefCell<BTreeSet<PathBuf>>,
-}
-
-/// A move higher in the tree can leave a content monitor attached to the
-/// old directory. Watch each existing ancestor for its relevant child.
-fn folder_ancestors(paths: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, BTreeSet<PathBuf>> {
-    let mut parents: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
-    for path in paths {
-        for (child, parent) in path.ancestors().zip(path.ancestors().skip(1)) {
-            parents
-                .entry(parent.to_path_buf())
-                .or_default()
-                .insert(child.to_path_buf());
-        }
-    }
-    parents.retain(|parent, _| parent.is_dir());
-    parents
-}
-
-#[derive(Default)]
-struct WatchResolver {
-    links: BTreeSet<PathBuf>,
-    read_links: BTreeMap<PathBuf, Option<PathBuf>>,
-}
-
-impl WatchResolver {
-    /// Remember every symlink on the route, including links to missing paths.
-    fn target(&mut self, path: &Path) -> PathBuf {
-        let mut pending = path.to_path_buf();
-        // Bound the walk like Linux pathname resolution when links cycle.
-        for _ in 0..=40 {
-            let mut prefix = PathBuf::new();
-            let mut parts = pending.components();
-            let next = parts.find_map(|part| self.next_link(&mut prefix, part));
-            let Some(target) = next else {
-                return prefix;
-            };
-            pending = prefix.join(target).join(parts.as_path());
-        }
-        path.to_path_buf()
-    }
-
-    fn next_link(&mut self, prefix: &mut PathBuf, part: Component<'_>) -> Option<PathBuf> {
-        if part == Component::ParentDir && prefix.is_dir() {
-            prefix.pop();
-            return None;
-        }
-        prefix.push(part.as_os_str());
-        if !matches!(part, Component::Normal(_)) {
-            return None;
-        }
-        let target = self
-            .read_links
-            .entry(prefix.clone())
-            .or_insert_with(|| prefix.read_link().ok())
-            .clone()?;
-        self.links.insert(prefix.clone());
-        prefix.pop();
-        Some(target)
-    }
+    folders: Rc<FolderWatch>,
 }
 
 impl Ui {
@@ -146,6 +82,12 @@ impl Ui {
             toasts.set_child(Some(&overlay));
             window.set_content(Some(&toasts));
 
+            let window_ref = weak.clone();
+            let folders = FolderWatch::new(move || {
+                if let Some(ui) = window_ref.upgrade() {
+                    ui.reload();
+                }
+            });
             let ui = Self {
                 window,
                 backend,
@@ -164,7 +106,7 @@ impl Ui {
                 reload_in_progress: std::cell::Cell::new(false),
                 locating_appimage: std::cell::Cell::new(false),
                 accepting_sources: RefCell::default(),
-                folders: FolderWatch::default(),
+                folders,
             };
             ui.report_save_failures(weak.clone());
             ui.install_drop(&overlay, weak.clone());
@@ -212,7 +154,7 @@ impl Ui {
         self.schedule_checks();
     }
 
-    fn watch_folders(self: &Rc<Self>) {
+    fn watch_folders(&self) {
         let mut paths = self
             .backend
             .config
@@ -221,35 +163,10 @@ impl Ui {
             .watch_folders
             .clone();
         paths.push(self.backend.apps_dir());
-        let paths = paths
-            .into_iter()
-            .filter_map(|path| std::path::absolute(path).ok())
-            .collect::<BTreeSet<_>>();
-        let mut monitors = self.folders.monitors.borrow_mut();
-        for monitor in monitors.drain(..) {
-            monitor.cancel();
-        }
-        let mut resolver = WatchResolver::default();
-        let targets: BTreeSet<_> = paths.iter().map(|path| resolver.target(path)).collect();
-        let managed = self.folders.managed_files.borrow();
-        let managed_targets: Vec<_> = managed.iter().map(|path| resolver.target(path)).collect();
-        let watched_paths = paths
-            .union(&targets)
-            .cloned()
-            .chain(managed.iter().cloned())
-            .chain(managed_targets)
-            .chain(resolver.links)
-            .collect();
-        let mut directories = folder_ancestors(&watched_paths);
-        for path in targets.iter().filter(|path| path.is_dir()) {
-            directories.entry(path.clone()).or_default();
-        }
-        for (path, children) in directories {
-            monitors.extend(self.monitor_directory(&path, children, targets.contains(&path)));
-        }
+        self.folders.set_folders(paths);
     }
 
-    fn watch_managed_files(self: &Rc<Self>, entries: &[Entry]) {
+    fn watch_managed_files(&self, entries: &[Entry]) {
         let paths = entries
             .iter()
             .filter_map(|entry| entry.record.as_ref())
@@ -260,63 +177,7 @@ impl Ui {
                     .chain(std::path::absolute(self.backend.paths.desktop_file(&app.id)).ok())
             })
             .collect();
-        if *self.folders.managed_files.borrow() != paths {
-            self.folders.managed_files.replace(paths);
-            self.watch_folders();
-        }
-    }
-
-    fn monitor_directory(
-        self: &Rc<Self>,
-        path: &Path,
-        children: BTreeSet<PathBuf>,
-        watch_contents: bool,
-    ) -> Option<gio::FileMonitor> {
-        let monitor = gio::File::for_path(path)
-            .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-            .ok()?;
-        let directory = path.to_owned();
-        let weak = Rc::downgrade(self);
-        monitor.connect_changed(move |_, file, other, event| {
-            if matches!(
-                event,
-                gio::FileMonitorEvent::Changed | gio::FileMonitorEvent::AttributeChanged
-            ) {
-                return;
-            }
-            let rewatch = !children.is_empty()
-                && [Some(file), other]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(gio::File::path)
-                    .any(|changed| changed == directory || children.contains(&changed));
-            if !watch_contents && !rewatch {
-                return;
-            }
-            if let Some(ui) = weak.upgrade() {
-                ui.queue_folder_reload(rewatch);
-            }
-        });
-        Some(monitor)
-    }
-
-    fn queue_folder_reload(self: &Rc<Self>, rewatch: bool) {
-        let pending = self.folders.reload_pending.get();
-        self.folders
-            .reload_pending
-            .set(Some(rewatch || pending.unwrap_or_default()));
-        if pending.is_some() {
-            return;
-        }
-        let weak = Rc::downgrade(self);
-        glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
-            if let Some(ui) = weak.upgrade() {
-                if ui.folders.reload_pending.take() == Some(true) {
-                    ui.watch_folders();
-                }
-                ui.reload();
-            }
-        });
+        self.folders.set_managed_files(paths);
     }
 
     /// Downloads wait on metered connections when Settings says so.
@@ -1054,28 +915,4 @@ fn forward<A: 'static>(weak: &std::rc::Weak<Ui>, f: fn(&Rc<Ui>, A)) -> Rc<dyn Fn
             f(&ui, a);
         }
     })
-}
-
-#[cfg(test)]
-mod folder_watch_tests {
-    use super::*;
-    use std::os::unix::fs::symlink;
-
-    #[test]
-    fn watches_the_links_between_the_installed_path_and_its_target() {
-        let root = tempfile::tempdir().unwrap();
-        let root = root.path().canonicalize().unwrap();
-        for dir in ["adopted", "channel", "released"] {
-            std::fs::create_dir(root.join(dir)).unwrap();
-        }
-        let adopted = root.join("adopted/App.AppImage");
-        let current = root.join("channel/Current.AppImage");
-        let released = root.join("released/Release.AppImage");
-        symlink("../channel/Current.AppImage", &adopted).unwrap();
-        symlink("../released/Release.AppImage", &current).unwrap();
-
-        let mut resolver = WatchResolver::default();
-        assert_eq!(resolver.target(&adopted), released);
-        assert_eq!(resolver.links, BTreeSet::from([adopted, current]));
-    }
 }
