@@ -25,6 +25,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use goblin::elf::header::{EM_LOONGARCH, EM_PPC64, EM_RISCV, EM_S390};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -53,6 +54,18 @@ pub enum Arch {
     I686,
     Other(u16),
 }
+
+// Other architectures are listed so their images never pass as unmarked ones.
+pub(crate) const ARCH_ALIASES: [(Arch, &[&str]); 8] = [
+    (Arch::X86_64, &["x86_64", "x86-64", "amd64", "x64"]),
+    (Arch::Aarch64, &["aarch64", "arm64"]),
+    (Arch::Armhf, &["armhf", "armv7", "armv7l", "armv7hf"]),
+    (Arch::I686, &["i386", "i686", "x86"]),
+    (Arch::Other(EM_RISCV), &["riscv64"]),
+    (Arch::Other(EM_LOONGARCH), &["loong64", "loongarch64"]),
+    (Arch::Other(EM_PPC64), &["ppc64le", "ppc64el"]),
+    (Arch::Other(EM_S390), &["s390x"]),
+];
 
 impl Arch {
     fn from_elf_machine(machine: u16) -> Self {
@@ -477,8 +490,9 @@ pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
         .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         .map_or(stem, |(base, _)| base);
     let parts: Vec<&str> = versioned_stem.split(['-', '_']).collect();
+    // Keep historical name boundaries because the name can be the package ID.
     match parts.iter().position(|p| looks_like_version(p)) {
-        Some(0) | None => (stem.to_owned(), None),
+        Some(0) | None => (stem.to_owned(), spaced_version(&parts, None)),
         Some(i) => {
             let name = parts[..i].join(" ");
             let name = if name.trim().is_empty() {
@@ -486,10 +500,65 @@ pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
             } else {
                 name
             };
+            if let Some(version) = spaced_version(&parts, Some(i)) {
+                return (name, Some(version));
+            }
             let mut version = parts[i].trim_start_matches(['v', 'V']).to_owned();
             append_prerelease(&mut version, &parts[i + 1..]);
             (name, Some(version))
         }
+    }
+}
+
+fn spaced_version(parts: &[&str], explicit: Option<usize>) -> Option<String> {
+    if !parts.iter().any(|part| part.contains(' ')) {
+        return None;
+    }
+    let mut words = Vec::new();
+    let mut limit = None;
+    for (i, part) in parts.iter().enumerate() {
+        let start = words.len();
+        words.extend(part.split_ascii_whitespace());
+        // A later toolchain version must not displace an explicit app version.
+        if explicit == Some(i)
+            && words
+                .get(start)
+                .is_some_and(|word| looks_like_version(word))
+        {
+            limit = Some(start + 1);
+        }
+    }
+    complete_version(&words, limit.unwrap_or(words.len()))
+}
+
+fn complete_version(words: &[&str], limit: usize) -> Option<String> {
+    let words = without_architecture(words);
+    // Match a complete suffix so "Studio 2.0 Pro" stays a product name.
+    // Try the base before any dotted number belonging to a prerelease.
+    for (i, word) in words.iter().enumerate().take(limit).skip(1) {
+        let number = word.trim_start_matches(['v', 'V']);
+        if !number.contains('.') || !prerelease_number(number) {
+            continue;
+        }
+        let mut version = number.to_owned();
+        let suffix = &words[i + 1..];
+        if append_prerelease(&mut version, suffix) == suffix.len() {
+            return Some(version);
+        }
+    }
+    None
+}
+
+fn without_architecture<'a>(words: &'a [&'a str]) -> &'a [&'a str] {
+    let known = |word: &str| {
+        ARCH_ALIASES
+            .iter()
+            .any(|(_, aliases)| aliases.iter().any(|alias| word.eq_ignore_ascii_case(alias)))
+    };
+    match words {
+        [rest @ .., x86, "64"] if x86.eq_ignore_ascii_case("x86") => rest,
+        [rest @ .., arch] if known(arch) => rest,
+        _ => words,
     }
 }
 
@@ -498,18 +567,19 @@ fn looks_like_version(s: &str) -> bool {
     s.contains('.') && s.chars().next().is_some_and(|c| c.is_ascii_digit())
 }
 
-fn append_prerelease(version: &mut String, parts: &[&str]) {
+/// Returns the number of tokens consumed by the prerelease.
+fn append_prerelease(version: &mut String, parts: &[&str]) -> usize {
     let Some((&part, remaining)) = parts.split_first() else {
-        return;
+        return 0;
     };
     let Some(suffix) = ["alpha", "beta", "rc"].into_iter().find_map(|label| {
         let (prefix, suffix) = part.split_at_checked(label.len())?;
         prefix.eq_ignore_ascii_case(label).then_some(suffix)
     }) else {
-        return;
+        return 0;
     };
     if !suffix.is_empty() && !prerelease_number(suffix.strip_prefix('.').unwrap_or(suffix)) {
-        return;
+        return 0;
     }
     version.push('-');
     version.push_str(part);
@@ -519,7 +589,9 @@ fn append_prerelease(version: &mut String, parts: &[&str]) {
     {
         version.push('-');
         version.push_str(number);
+        return 2;
     }
+    1
 }
 
 fn prerelease_number(s: &str) -> bool {

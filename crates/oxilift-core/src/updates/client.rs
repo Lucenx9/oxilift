@@ -3,7 +3,6 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use goblin::elf::header::{EM_LOONGARCH, EM_PPC64, EM_RISCV, EM_S390};
 use reqwest::{header, redirect, RequestBuilder, Response, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha1::{Digest, Sha1};
@@ -12,7 +11,7 @@ use tokio::sync::watch;
 use super::{
     classify, download, source, zsync, DownloadProgress, Source, Support, Tag, UpdateError,
 };
-use crate::appimage::Arch;
+use crate::appimage::{Arch, ARCH_ALIASES};
 use crate::{appimage, library::AppRecord};
 
 mod providers;
@@ -685,18 +684,6 @@ fn appimage_asset(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("appimage"))
 }
-
-// Other architectures are listed so their images never pass as unmarked ones.
-const ARCH_ALIASES: [(Arch, &[&str]); 8] = [
-    (Arch::X86_64, &["x86_64", "x86-64", "amd64", "x64"]),
-    (Arch::Aarch64, &["aarch64", "arm64"]),
-    (Arch::Armhf, &["armhf", "armv7", "armv7l", "armv7hf"]),
-    (Arch::I686, &["i386", "i686", "x86"]),
-    (Arch::Other(EM_RISCV), &["riscv64"]),
-    (Arch::Other(EM_LOONGARCH), &["loong64", "loongarch64"]),
-    (Arch::Other(EM_PPC64), &["ppc64le", "ppc64el"]),
-    (Arch::Other(EM_S390), &["s390x"]),
-];
 
 fn asset_arch(name: &str) -> Option<Arch> {
     if !appimage_asset(name) {
