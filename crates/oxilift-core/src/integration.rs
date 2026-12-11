@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use gio_unix::{prelude::AppInfoExt, DesktopAppInfo};
 
 use crate::appimage::{Icon, IconFormat};
-use crate::desktop_entry::{DesktopFile, MAIN_GROUP};
+use crate::desktop_entry::{value_is_blank, DesktopFile, MAIN_GROUP};
 use crate::fsutil;
 use crate::library::AppRecord;
 use crate::paths::Paths;
@@ -215,14 +215,16 @@ fn desktop_entry(
 
 fn set_desktop_name(entry: &mut DesktopFile, app: &AppRecord) {
     let custom = app.settings.menu_name.is_some();
-    let fallback = app.blank_desktop_name().is_some();
+    // Only a packaged Name is already a desktop-file value. AppStream and
+    // filename fallbacks are plain text, so they need escaping.
+    let packaged = entry.main("Name").is_some_and(|name| !value_is_blank(name));
     if custom {
         entry.remove(MAIN_GROUP, "Name");
     } else {
         entry.remove_blank_name_translations();
     }
     let name = app.menu_name();
-    if custom || fallback {
+    if custom || !packaged {
         let name = name.replace('\0', " ");
         let keyfile = glib::KeyFile::new();
         keyfile.set_string(MAIN_GROUP, "Name", &name);
