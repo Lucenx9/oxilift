@@ -42,7 +42,7 @@ Download the DwarFS readers that the tests use, then build, test and run:
 ```sh
 build-aux/dwarfs-readers.sh "$PWD/target/readers"
 export OXILIFT_DWARFS_TOOLS="$PWD/target/readers"
-cargo test --workspace
+cargo test --workspace --locked
 cargo run -p oxilift-gtk
 ```
 
@@ -51,6 +51,7 @@ Before you open a pull request, run the formatting and lint checks from CI:
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
 ```
 
 CI checks the locked Rust dependencies with `cargo-deny` and audits the

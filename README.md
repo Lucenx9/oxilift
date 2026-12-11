@@ -59,7 +59,7 @@ Fedora and Nix packages, and building from source.
 - **Import review** reads the AppImage without running it. Check its type, system compatibility, SHA-256 checksum and signature presence, then choose how to store the file and integrate it with your desktop.
 - **Launch options**: arguments and environment variables per app.
 - **Clean removal** with itemized cleanup.
-- **Languages**: English, Italian, German, Spanish, French, Simplified and Traditional Chinese, and Portuguese for Portugal and Brazil. Choose one in **Settings → Appearance → Language**, or keep **Auto** to follow your system language.
+- **Languages**: English, Italian, German, Spanish, French, Simplified and Traditional Chinese, and Portuguese for Portugal and Brazil. Choose one in **Settings → Appearance → Language** to switch immediately, or keep **Auto** to follow your system language.
 
 ## Installing
 
@@ -276,7 +276,7 @@ for other distributions.
 ## Use Oxilift from the command line
 
 The `oxilift` command uses the same library as the desktop app and works
-without a display:
+without a display. Close the desktop app before you run these commands:
 
 ```sh
 oxilift install ./app.AppImage
