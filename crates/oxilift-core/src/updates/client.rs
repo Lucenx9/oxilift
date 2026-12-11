@@ -3,6 +3,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use goblin::elf::header::{EM_LOONGARCH, EM_PPC64, EM_RISCV, EM_S390};
 use reqwest::{header, redirect, RequestBuilder, Response, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha1::{Digest, Sha1};
@@ -381,14 +382,16 @@ impl Client {
         release: &Release,
         selection: ReleaseSelection<'_>,
     ) -> Result<CheckOutcome, UpdateError> {
-        let tag_version = strip_v(release.tag_name.trim());
+        let full_tag = strip_v(release.tag_name.trim());
+        // Tags such as `app-v1.2.3` or `release-1.2.3` name the version after a prefix.
+        let tag_version = source::release_version(full_tag).unwrap_or(full_tag);
         let version = selection.release_version.unwrap_or(tag_version);
         let matches_full_tag = || {
-            !tag_version.is_empty()
-                && app
-                    .version
-                    .as_deref()
-                    .is_some_and(|installed| same_version(installed, tag_version))
+            app.version.as_deref().is_some_and(|installed| {
+                [full_tag, tag_version]
+                    .iter()
+                    .any(|tag| !tag.is_empty() && same_version(installed, tag))
+            })
         };
         let new_version = (!version.is_empty()).then(|| version.to_owned());
         let Some(asset) = selection.find(&release.assets, app.arch) else {
@@ -683,11 +686,16 @@ fn appimage_asset(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("appimage"))
 }
 
-const ARCH_ALIASES: [(Arch, &[&str]); 4] = [
+// Other architectures are listed so their images never pass as unmarked ones.
+const ARCH_ALIASES: [(Arch, &[&str]); 8] = [
     (Arch::X86_64, &["x86_64", "x86-64", "amd64", "x64"]),
     (Arch::Aarch64, &["aarch64", "arm64"]),
-    (Arch::Armhf, &["armhf", "armv7", "armv7l"]),
+    (Arch::Armhf, &["armhf", "armv7", "armv7l", "armv7hf"]),
     (Arch::I686, &["i386", "i686", "x86"]),
+    (Arch::Other(EM_RISCV), &["riscv64"]),
+    (Arch::Other(EM_LOONGARCH), &["loong64", "loongarch64"]),
+    (Arch::Other(EM_PPC64), &["ppc64le", "ppc64el"]),
+    (Arch::Other(EM_S390), &["s390x"]),
 ];
 
 fn asset_arch(name: &str) -> Option<Arch> {

@@ -390,6 +390,53 @@ async fn direct_release_selects_installed_architecture_for_named_tag() {
 }
 
 #[tokio::test]
+async fn other_architectures_are_not_mistaken_for_an_unmarked_image() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    app.arch = appimage::Arch::X86_64;
+    server.json(
+        &format!("{RELEASES}/latest"),
+        release(
+            "v2.0",
+            &[
+                server.asset("Demo-2.0-riscv64.AppImage", None),
+                server.asset("Demo-2.0-loong64.AppImage", None),
+                server.asset("Demo-2.0-ppc64le.AppImage", None),
+                server.asset("Demo-2.0-s390x.AppImage", None),
+                server.asset("Demo-2.0.AppImage", None),
+            ],
+        ),
+    );
+    let update = available(server.client().check(&app).await.unwrap());
+    assert!(update.url.ends_with("/Demo-2.0.AppImage"), "{}", update.url);
+}
+
+#[tokio::test]
+async fn prefixed_release_tags_compare_with_the_installed_version() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let mut app = h.app();
+    let latest = format!("{RELEASES}/latest");
+    let client = server.client();
+    for tag in ["app-v1.2.3", "release-1.2.3"] {
+        server.json(
+            &latest,
+            release(tag, &[server.asset("Demo-1.2.3.AppImage", None)]),
+        );
+        app.version = Some("1.2.3".into());
+        assert_eq!(
+            client.check(&app).await.unwrap(),
+            CheckOutcome::UpToDate,
+            "{tag}"
+        );
+        app.version = Some("1.2.2".into());
+        let update = available(client.check(&app).await.unwrap());
+        assert_eq!(update.new_version.as_deref(), Some("1.2.3"), "{tag}");
+    }
+}
+
+#[tokio::test]
 async fn published_digest_takes_precedence_over_release_version() {
     let h = Harness::new();
     let server = Server::start().await;
