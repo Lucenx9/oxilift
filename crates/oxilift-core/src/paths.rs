@@ -123,7 +123,11 @@ impl Paths {
     pub fn display(&self, path: &Path) -> String {
         match path.strip_prefix(&self.home) {
             Ok(rest) if !self.home.as_os_str().is_empty() && self.home != Path::new("/") => {
-                format!("~/{}", rest.display())
+                if rest.as_os_str().is_empty() {
+                    "~".to_owned()
+                } else {
+                    format!("~/{}", rest.display())
+                }
             }
             _ => path.display().to_string(),
         }
@@ -154,5 +158,6 @@ mod tests {
             "~/Applications/x"
         );
         assert_eq!(p.display(Path::new("/opt/x")), "/opt/x");
+        assert_eq!(p.display(Path::new("/h")), "~");
     }
 }
