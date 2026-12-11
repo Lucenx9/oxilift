@@ -26,7 +26,8 @@ impl BackgroundTimer {
         }
         crate::self_update::stable_launcher().or_else(|| {
             let exe = std::env::current_exe().ok()?;
-            (exe.ends_with("bin/oxilift")).then_some(exe)
+            let invoked_as = std::env::args_os().next();
+            installed_launcher(exe, invoked_as.as_deref().map(Path::new))
         })
     }
 
@@ -105,6 +106,26 @@ impl BackgroundTimer {
         }
         Ok(unit)
     }
+}
+
+fn installed_launcher(exe: PathBuf, invoked_as: Option<&Path>) -> Option<PathBuf> {
+    if exe.ends_with("bin/oxilift") {
+        return Some(exe);
+    }
+    if !exe.ends_with("bin/.oxilift-wrapped") {
+        return None;
+    }
+    let wrapper = exe.with_file_name("oxilift");
+    if !wrapper.is_file() {
+        return None;
+    }
+    // Keep a Nix profile link when it launched this wrapper, so the timer can follow upgrades.
+    let launcher = invoked_as
+        .and_then(gtk::glib::find_program_in_path)
+        .filter(|path| {
+            path.is_absolute() && path.canonicalize().is_ok_and(|target| target == wrapper)
+        });
+    Some(launcher.unwrap_or(wrapper))
 }
 
 fn user_unit_dir() -> Result<PathBuf> {
@@ -199,4 +220,32 @@ fn quote(path: &Path) -> Result<String> {
     }
     quoted.push('"');
     Ok(quoted)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    use super::*;
+
+    #[test]
+    fn wrapped_install_uses_its_profile_launcher_when_available() {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("package/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let executable = bin.join(".oxilift-wrapped");
+        let wrapper = bin.join("oxilift");
+        std::fs::write(&wrapper, b"").unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let profile = root.path().join("profile/bin");
+        std::fs::create_dir_all(&profile).unwrap();
+        let launcher = profile.join("oxilift");
+        symlink(&wrapper, &launcher).unwrap();
+
+        assert_eq!(
+            installed_launcher(executable.clone(), Some(&launcher)),
+            Some(launcher)
+        );
+        assert_eq!(installed_launcher(executable, None), Some(wrapper));
+    }
 }

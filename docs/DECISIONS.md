@@ -536,7 +536,9 @@ system capabilities without locking the library or running recovery.
 The release archive, Debian package and RPM share the Ubuntu 24.04 build
 and desktop assets. The two packages install into `/usr` and include the
 verified DwarFS readers. Nix builds the same workspace from the tagged source
-and uses the DwarFS tools from its locked Nixpkgs input.
+and uses the DwarFS tools from its locked Nixpkgs input. The systemd user
+timer runs the Nix wrapper so scheduled checks get the package environment.
+It keeps the profile launcher path when available so upgrades preserve the timer.
 
 APT verifies the signed repository index and DNF verifies the repository
 metadata and RPM. The release workflow publishes their packages on GitHub
