@@ -177,6 +177,25 @@ def check_library_search(window, desktop, atspi, query):
     wait_for(lambda: not has_focus(search, atspi), "Tab to leave the Library search")
 
 
+def check_search_edges(window, search, atspi):
+    for edge in ("search icon", "Ctrl K badge"):
+        subprocess.run(["xdotool", "key", "Tab"], check=True)
+        wait_for(lambda: not has_focus(search, atspi), "Tab to leave the empty Library search")
+        # The decorative Ctrl K label is hidden from AT-SPI, but its slot has bounds.
+        if edge == "Ctrl K badge":
+            bounds = wait_for_bounds(search.get_parent().get_child_at_index(1), atspi)
+            x = bounds.x + 3 * bounds.width // 4
+        else:
+            bounds = wait_for_bounds(search, atspi)
+            x = bounds.x + bounds.height
+        subprocess.run(
+            ["xdotool", "mousemove", "--window", window, str(x),
+             str(bounds.y + 3 * bounds.height // 4), "click", "1"],
+            check=True,
+        )
+        wait_for(lambda: has_focus(search, atspi), f"clicking the {edge} to focus Library search")
+
+
 def check_settings_search(window, desktop, atspi):
     search = next(item for item in accessibles(desktop) if item.get_name() == "Search settings")
     subprocess.run(["xdotool", "key", "ctrl+k"], check=True)
@@ -482,6 +501,7 @@ def launch_native(handler):
     )
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     wait_for(lambda: not search_text(search, Atspi), "Escape to clear the Library search")
+    check_search_edges(window, search, Atspi)
     check_menu_status(desktop, Atspi)
     check_library_search(window, desktop, Atspi, "oxilift")
     check_settings_navigation(window, desktop, Atspi)
