@@ -382,16 +382,16 @@ impl Client {
         release: &Release,
         selection: ReleaseSelection<'_>,
     ) -> Result<CheckOutcome, UpdateError> {
-        let tag = release.tag_name.trim();
+        let full_tag = strip_v(release.tag_name.trim());
         // Tags such as `app-v1.2.3` or `release-1.2.3` name the version after a prefix.
-        let tag_version = source::release_version(tag).unwrap_or_else(|| strip_v(tag));
+        let tag_version = source::release_version(full_tag).unwrap_or(full_tag);
         let version = selection.release_version.unwrap_or(tag_version);
         let matches_full_tag = || {
-            !tag_version.is_empty()
-                && app
-                    .version
-                    .as_deref()
-                    .is_some_and(|installed| same_version(installed, tag_version))
+            app.version.as_deref().is_some_and(|installed| {
+                [full_tag, tag_version]
+                    .iter()
+                    .any(|tag| !tag.is_empty() && same_version(installed, tag))
+            })
         };
         let new_version = (!version.is_empty()).then(|| version.to_owned());
         let Some(asset) = selection.find(&release.assets, app.arch) else {
