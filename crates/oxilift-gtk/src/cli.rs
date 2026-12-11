@@ -5,7 +5,7 @@ use std::path::Path;
 use gtk::glib::ExitCode;
 use oxilift_core::config::Config;
 use oxilift_core::host::Host;
-use oxilift_core::library::{Library, LibraryError};
+use oxilift_core::library::{AppRecord, Library, LibraryError};
 use oxilift_core::paths::Paths;
 use serde::Serialize;
 
@@ -20,8 +20,13 @@ enum Command {
     Check,
     Update,
     Rollback,
+    Remove,
     Doctor,
 }
+
+const NAMES: [&str; 7] = [
+    "list", "install", "check", "update", "rollback", "remove", "doctor",
+];
 
 impl Command {
     fn parse(name: &str) -> Option<(Self, &'static str)> {
@@ -31,6 +36,7 @@ impl Command {
             "check" => (Self::Check, "oxilift check --scheduled"),
             "update" => (Self::Update, "oxilift update --all"),
             "rollback" => (Self::Rollback, "oxilift rollback [--] APP"),
+            "remove" => (Self::Remove, "oxilift remove [--] APP"),
             "doctor" => (Self::Doctor, "oxilift doctor"),
             _ => return None,
         })
@@ -46,6 +52,7 @@ impl Command {
             }
             (Self::Update, [flag]) if flag == "--all" => update::all(),
             (Self::Rollback, args) => rollback(operand(args)?.to_str()?),
+            (Self::Remove, args) => remove(operand(args)?.to_str()?),
             (Self::Doctor, []) => doctor::run(),
             _ => return None,
         })
@@ -58,6 +65,16 @@ fn operand(args: &[OsString]) -> Option<&std::ffi::OsStr> {
         [separator, arg] if separator == "--" => Some(arg),
         _ => None,
     }
+}
+
+/// The commands' syntax, for `oxilift --help`.
+pub fn help() -> String {
+    NAMES
+        .iter()
+        .filter_map(|name| Command::parse(name))
+        .fold(gettext("Commands:"), |help, (_, syntax)| {
+            format!("{help}\n  {syntax}")
+        })
 }
 
 pub fn run(args: &[OsString]) -> Option<ExitCode> {
@@ -173,25 +190,27 @@ fn open_writer() -> anyhow::Result<(Library, Config)> {
     Ok((library, config))
 }
 
+/// The app with this ID, or the only one with this name or command name.
+fn find_app<'a>(library: &'a Library, selector: &str) -> anyhow::Result<&'a AppRecord> {
+    if let Some(app) = library.get(selector) {
+        return Ok(app);
+    }
+    let mut matches = library.apps().iter().filter(|app| {
+        [&app.id, &app.name, &app.command_name()]
+            .into_iter()
+            .any(|name| name.eq_ignore_ascii_case(selector))
+    });
+    match (matches.next(), matches.next()) {
+        (Some(app), None) => Ok(app),
+        _ => Err(anyhow::Error::msg(gettext(
+            "Choose an unambiguous app ID from oxilift list.",
+        ))),
+    }
+}
+
 fn rollback(selector: &str) -> anyhow::Result<()> {
     let (mut library, config) = open_writer()?;
-    let app = if let Some(app) = library.get(selector) {
-        app
-    } else {
-        let mut matches = library.apps().iter().filter(|app| {
-            [&app.id, &app.name, &app.command_name()]
-                .into_iter()
-                .any(|name| name.eq_ignore_ascii_case(selector))
-        });
-        match (matches.next(), matches.next()) {
-            (Some(app), None) => app,
-            _ => {
-                return Err(anyhow::Error::msg(gettext(
-                    "Choose an unambiguous app ID from oxilift list.",
-                )))
-            }
-        }
-    };
+    let app = find_app(&library, selector)?;
     let id = app.id.clone();
     let version = app
         .versions
@@ -206,6 +225,17 @@ fn rollback(selector: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Moves the AppImage to Trash and deletes older versions and integration.
+/// User data stays: the desktop app shows it for review before deleting it.
+fn remove(selector: &str) -> anyhow::Result<()> {
+    let (mut library, _) = open_writer()?;
+    let id = find_app(&library, selector)?.id.clone();
+    let plan = library.removal_plan(&id, false)?;
+    library.remove(&plan).map_err(install_error)?;
+    writeln!(io::stdout().lock(), "{}", id.escape_debug())?;
+    Ok(())
+}
+
 fn install_error(error: LibraryError) -> anyhow::Error {
     match error {
         LibraryError::Io { ref source, .. } if source.kind() == io::ErrorKind::WouldBlock => {
@@ -216,6 +246,10 @@ fn install_error(error: LibraryError) -> anyhow::Error {
         LibraryError::WrongArchitecture { image, host } => anyhow::Error::msg(fill(
             "This file is for {}. Choose the {} build for this computer.",
             &[&image.to_string(), &host.to_string()],
+        )),
+        LibraryError::TrashUnavailable { path, source } => anyhow::Error::msg(fill(
+            "Trash is unavailable for {} ({}). Enable Trash on this volume or remove the app in Oxilift.",
+            &[&crate::paths_display(&path), &source.to_string()],
         )),
         LibraryError::LauncherSource => anyhow::Error::msg(gettext(
             "An Oxilift launcher was selected. Choose the AppImage file to install.",

@@ -25,6 +25,18 @@ msgstr "Wählen Sie eine eindeutige App-ID aus oxilift list."
 msgid "No previous version to restore."
 msgstr "Keine frühere Version zum Wiederherstellen."
 
+#: crates/oxilift-gtk/src/cli.rs:75
+msgid "Commands:"
+msgstr "Befehle:"
+
+#: crates/oxilift-gtk/src/cli.rs:251
+msgid ""
+"Trash is unavailable for {} ({}). Enable Trash on this volume or remove the "
+"app in Oxilift."
+msgstr ""
+"Der Papierkorb ist für {} ({}) nicht verfügbar. Aktivieren Sie den "
+"Papierkorb auf diesem Datenträger oder entfernen Sie die App in Oxilift."
+
 #: crates/oxilift-gtk/src/cli/doctor.rs:25
 msgid "DwarFS readers"
 msgstr "DwarFS-Lesewerkzeuge"
