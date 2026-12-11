@@ -77,11 +77,12 @@ fn search_field() -> (gtk::SearchEntry, gtk::Box, gtk::Box) {
     search.add_css_class("ox-search");
     search.set_width_chars(10);
     search.set_valign(gtk::Align::Center);
-    keep_focus(&search, |search| {
+    let focus = |search: &gtk::SearchEntry| {
         if let Some(text) = search.delegate().and_downcast::<gtk::Text>() {
             text.grab_focus_without_selecting();
         }
-    });
+    };
+    keep_focus(&search, focus);
 
     let shortcut = label("Ctrl K", &["ox-kbd"]);
     shortcut.set_accessible_role(gtk::AccessibleRole::Presentation);
@@ -102,6 +103,13 @@ fn search_field() -> (gtk::SearchEntry, gtk::Box, gtk::Box) {
     let shortcut_slot = hbox(0);
     shortcut_slot.append(&shortcut);
     search_box.append(&shortcut_slot);
+
+    // Include the icon, padding and badge without claiming GTK's text gestures.
+    let click = gtk::GestureClick::new();
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let entry = search.clone();
+    click.connect_pressed(move |_, _, _, _| focus(&entry));
+    search_box.add_controller(click);
     (search, search_box, shortcut_slot)
 }
 
