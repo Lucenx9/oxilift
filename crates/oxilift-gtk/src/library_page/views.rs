@@ -15,6 +15,7 @@ pub(super) struct States {
     pub column_view: gtk::ColumnView,
     pub grid: gtk::GridView,
     pub columns: LibraryColumns,
+    pub empty_icon: gtk::Image,
     pub empty_body: gtk::Label,
     pub adopt_button: gtk::Button,
     pub loading_label: gtk::Label,
@@ -36,7 +37,7 @@ pub(super) fn states(
 ) -> States {
     let (column_view, columns) = build_column_view(selection, emit.clone());
     let grid = build_grid(selection, emit.clone());
-    let (empty, empty_body, adopt_button) = build_empty(emit.clone(), weak.clone());
+    let (empty, empty_icon, empty_body, adopt_button) = build_empty(emit.clone(), weak.clone());
     let (loading, loading_label) = build_loading();
     let (error, error_label) = build_error(emit.clone());
     let no_results = NoResults::new(weak, emit.clone());
@@ -57,6 +58,7 @@ pub(super) fn states(
         column_view,
         grid,
         columns,
+        empty_icon,
         empty_body,
         adopt_button,
         loading_label,
@@ -452,25 +454,24 @@ fn grid_card(entry: &Entry, emit: Emit) -> gtk::Widget {
 fn build_empty(
     emit: Emit,
     weak: Weak<LibraryPage>,
-) -> (gtk::ScrolledWindow, gtk::Label, gtk::Button) {
+) -> (gtk::ScrolledWindow, gtk::Image, gtk::Label, gtk::Button) {
     let b = vbox(12);
     let mark = gtk::Image::from_icon_name(crate::APP_ID_SYMBOLIC);
     mark.set_pixel_size(64);
     mark.add_css_class("ox-subtle");
     mark.set_accessible_role(gtk::AccessibleRole::Presentation);
     b.append(&mark);
-    let title = label(&gettext("No AppImages yet"), &["ox-empty-title"]);
-    title.set_halign(gtk::Align::Center);
-    b.append(&title);
-    let body = widgets::wrapped("", &["ox-empty-body"]);
-    body.set_justify(gtk::Justification::Center);
-    body.set_xalign(0.5);
+    b.append(&empty_label(
+        &gettext("No AppImages yet"),
+        &["ox-empty-title"],
+    ));
+    let body = empty_label("", &["ox-empty-body"]);
     b.append(&body);
-    let choose = gtk::Button::with_label(&gettext("Choose file…"));
+    let choose = widgets::wrapping_button(&gettext("Choose file…"), gtk::pango::WrapMode::WordChar);
     choose.add_css_class("suggested-action");
     let e = emit.clone();
     choose.connect_clicked(move |_| e(Action::Add));
-    let adopt = gtk::Button::with_label("");
+    let adopt = widgets::wrapping_button("", gtk::pango::WrapMode::WordChar);
     // Shown, with its count, once a snapshot finds files in Downloads.
     adopt.set_visible(false);
     adopt.connect_clicked(move |_| {
@@ -498,26 +499,29 @@ fn build_empty(
         buttons.append(&child);
     }
     b.append(&buttons);
-    let note = widgets::wrapped(
+    let note = empty_label(
         &gettext("No root needed. Everything stays in your home folder."),
         &["ox-label", "ox-subtle"],
     );
-    note.set_justify(gtk::Justification::Center);
-    note.set_xalign(0.5);
     b.append(&note);
 
-    let clamp = adw::Clamp::new();
-    clamp.set_maximum_size(416);
-    clamp.set_tightening_threshold(336);
-    clamp.set_margin_start(20);
-    clamp.set_margin_end(20);
-    clamp.set_margin_top(16);
-    clamp.set_margin_bottom(16);
-    clamp.set_valign(gtk::Align::Center);
-    clamp.set_child(Some(&b));
-    let scroll = scrolled(&clamp);
+    b.set_margin_start(20);
+    b.set_margin_end(20);
+    b.set_margin_top(16);
+    b.set_margin_bottom(16);
+    b.set_halign(gtk::Align::Center);
+    b.set_valign(gtk::Align::Center);
+    let scroll = scrolled(&b);
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
-    (scroll, body, adopt)
+    (scroll, mark, body, adopt)
+}
+
+fn empty_label(text: &str, classes: &[&str]) -> gtk::Label {
+    let label = widgets::wrapped(text, classes);
+    label.set_justify(gtk::Justification::Center);
+    label.set_xalign(0.5);
+    label.set_max_width_chars(55);
+    label
 }
 
 fn build_loading() -> (gtk::Box, gtk::Label) {
@@ -603,7 +607,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a GTK display"]
-    fn empty_results_fit_below_the_compact_toolbar_with_large_text() {
+    fn empty_states_fit_below_the_compact_toolbar_with_large_text() {
         assert!(adw::init().is_ok());
         let settings = gtk::Settings::default().expect("GTK display settings");
         let font = settings.gtk_font_name();
@@ -620,7 +624,15 @@ mod tests {
         // At 640 × 480 the rail takes 52 px and the bars leave about 160 px.
         let width = results.root.measure(gtk::Orientation::Horizontal, -1).0;
         let height = results.root.measure(gtk::Orientation::Vertical, 640 - 52).0;
+        let (empty, _, _, adopt) = build_empty(Rc::new(|_| {}), Weak::new());
+        adopt.set_label("Intégrer 12 depuis Téléchargements");
+        adopt.set_visible(true);
+        let empty_width = empty.measure(gtk::Orientation::Horizontal, -1).0;
         settings.set_gtk_font_name(font.as_deref());
+        assert!(
+            empty_width <= 640 - 52,
+            "Empty Library requires {empty_width} px of width"
+        );
         assert!(
             width <= 640 - 52,
             "Empty results require {width} px of width"

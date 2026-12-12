@@ -81,7 +81,7 @@ Appearance includes a Language dropdown. Auto follows the system language. Selec
 Search spans every category and groups matching rows by category. In a narrow window, **All categories** returns from the selected category to the category list.
 
 ### 6. States
-- **Empty / first run**: outline mark, short explanation, *Choose file…* and *Adopt n from Downloads*.
+- **Empty / first run**: outline mark, short explanation, *Choose file…* and *Adopt n from Downloads*. The heading and button labels can wrap. At the tightest text-scaled breakpoint the mark hides to leave room for the actions.
 - **Loading**: skeleton rows fading out, spinner + "Reading n of m".
 - **Error**: inline error card (what failed, what is safe, expected vs got hash, Retry / View log) and dismissible warning row.
 - **Remove**: dialog with itemized cleanup and an estimate of the space freed above the checklist.
