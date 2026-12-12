@@ -468,6 +468,10 @@ fn evidence(app: &AppRecord, asset: &Asset, template: &str, repo: &str) -> Optio
 
 fn filename_template_version(filename: &str) -> Option<String> {
     let mut version = appimage::version_from_filename(filename)?;
+    // A numeric release tag cannot predict a build identifier.
+    if version.contains('+') {
+        return None;
+    }
     // Replace the numeric tag only. A channel suffix stays fixed in the template.
     if let Some(separator) = version.find('-') {
         version.truncate(separator);

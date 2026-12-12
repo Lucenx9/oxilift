@@ -537,7 +537,8 @@ fn complete_version(words: &[&str], limit: usize) -> Option<String> {
     // Try the base before any dotted number belonging to a prerelease.
     for (i, word) in words.iter().enumerate().take(limit).skip(1) {
         let number = word.trim_start_matches(['v', 'V']);
-        if !number.contains('.') || !prerelease_number(number) {
+        let base = without_build_metadata(number);
+        if !base.contains('.') || !prerelease_number(base) {
             continue;
         }
         let mut version = number.to_owned();
@@ -578,20 +579,33 @@ fn append_prerelease(version: &mut String, parts: &[&str]) -> usize {
     }) else {
         return 0;
     };
-    if !suffix.is_empty() && !prerelease_number(suffix.strip_prefix('.').unwrap_or(suffix)) {
+    let number = without_build_metadata(suffix);
+    if !number.is_empty() && !prerelease_number(number.strip_prefix('.').unwrap_or(number)) {
         return 0;
     }
     version.push('-');
     version.push_str(part);
     if let Some(number) = remaining
         .first()
-        .filter(|number| suffix.is_empty() && prerelease_number(number))
+        .filter(|number| suffix.is_empty() && prerelease_number(without_build_metadata(number)))
     {
         version.push('-');
         version.push_str(number);
         return 2;
     }
     1
+}
+
+// Validate the numeric part separately, but keep the full token in the version.
+fn without_build_metadata(token: &str) -> &str {
+    token
+        .split_once('+')
+        .filter(|(_, build)| {
+            build.split('.').all(|part| {
+                !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            })
+        })
+        .map_or(token, |(number, _)| number)
 }
 
 fn prerelease_number(s: &str) -> bool {

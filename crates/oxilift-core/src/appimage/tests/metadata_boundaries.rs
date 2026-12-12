@@ -88,6 +88,8 @@ fn spaced_versions_preserve_filename_based_identity() {
     for (filename, name, version) in [
         ("Tool 1.2.3 x86_64.AppImage", "Tool 1.2.3 x86_64", "1.2.3"),
         ("Tool-1.2.3 x86_64.AppImage", "Tool", "1.2.3"),
+        ("Tool 1.2+7.AppImage", "Tool 1.2+7", "1.2+7"),
+        ("Tool-1.2+git.7 x86_64.AppImage", "Tool", "1.2+git.7"),
         (
             "My Tool v2.0-rc.1 (2).AppImage",
             "My Tool v2.0-rc.1 (2)",
