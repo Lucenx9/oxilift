@@ -207,7 +207,11 @@ impl DetailsPage {
         if first {
             self.version_card.take();
         }
-        *self.shown.borrow_mut() = Some(entry.clone());
+        let previous = self.shown.replace(Some(entry.clone()));
+        // Don't let Enter switch between Locate and Launch under the user's fingers.
+        if previous.is_some_and(|old| old.missing != entry.missing) && self.primary_focused() {
+            self.focus();
+        }
         self.crumb.set_text(&record.name);
         let ctx = self.ctx(entry, record);
         // Launching (last used), running or update state keep the
@@ -303,17 +307,20 @@ impl DetailsPage {
         }
     }
 
+    fn primary_focused(&self) -> bool {
+        self.hero
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|widget| {
+                widget.is_ancestor(&self.hero) && widget.widget_name() == hero::PRIMARY_ACTION
+            })
+    }
+
     /// Builds the page for `ctx`. Quiet renders keep the integration and
     /// removal cards in place so their controls retain focus.
     /// Only `launch` rebuilds the launch editor, dropping any draft.
     fn render(&self, ctx: &parts::Ctx, full: bool, launch: bool) {
-        let primary_focused =
-            self.hero
-                .root()
-                .and_then(|root| root.focus())
-                .is_some_and(|widget| {
-                    widget.is_ancestor(&self.hero) && widget.widget_name() == hero::PRIMARY_ACTION
-                });
+        let primary_focused = self.primary_focused();
         fill_box(&self.hero, hero::hero(ctx, &self.hero));
         if primary_focused {
             self.hero.child_focus(gtk::DirectionType::TabForward);
