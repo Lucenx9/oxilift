@@ -493,9 +493,14 @@ impl Client {
         // Like zsync2, resolve against the configured URL. Hosts such as
         // GitHub redirect to opaque paths that cannot serve sibling files.
         let base = secure_request_url(&url)?;
+        let checksum = header.sha1().map(Checksum::Sha1);
         let update = Available {
             app_id: app.id.clone(),
-            current_version: app.version.clone(),
+            current_version: if checksum.is_none() {
+                installed_zsync_version(app).await?
+            } else {
+                app.version.clone()
+            },
             new_version: header
                 .get("Filename")
                 .and_then(|filename| Path::new(filename).file_name()?.to_str())
@@ -507,7 +512,7 @@ impl Client {
                 .map(str::to_owned),
             asset_id: None,
             size: header.length(),
-            checksum: header.sha1().map(Checksum::Sha1),
+            checksum,
             zsync_url: Some(url),
             source_label: format!("zsync · {}", base.host_str().unwrap_or_default()),
             installed: Box::new(InstalledIdentity::from_record(app)),
@@ -830,6 +835,24 @@ fn valid_version_shape(numbers: &[&str], head: &str, tail: &str) -> bool {
         || tail.starts_with(|c: char| c.is_ascii_alphabetic())
 }
 
+// Older records may have lost the build suffix. Reinspect only ambiguous
+// filenames so an embedded version still takes precedence.
+async fn installed_zsync_version(app: &AppRecord) -> Result<Option<String>, UpdateError> {
+    let filename_version = app
+        .path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(appimage::version_from_filename);
+    if filename_version != app.version && filename_version.is_some_and(|v| v.contains('+')) {
+        let path = app.path.clone();
+        let inspected = tokio::task::spawn_blocking(move || appimage::inspect(&path)).await?;
+        if let Some(info) = inspected.ok().filter(|info| info.sha256 == app.sha256) {
+            return Ok(info.version);
+        }
+    }
+    Ok(app.version.clone())
+}
+
 async fn check_content(app: &AppRecord, update: Available) -> Result<CheckOutcome, UpdateError> {
     match &update.checksum {
         Some(Checksum::Sha256(hash)) => Ok(if hash.eq_ignore_ascii_case(&app.sha256) {
@@ -846,8 +869,10 @@ async fn check_content(app: &AppRecord, update: Available) -> Result<CheckOutcom
                 CheckOutcome::Available(Box::new(update))
             })
         }
-        None if matching_versions(&app.version, &update.new_version) => Ok(CheckOutcome::UpToDate),
-        None if comparable_versions(&app.version, &update.new_version) => {
+        None if matching_versions(&update.current_version, &update.new_version) => {
+            Ok(CheckOutcome::UpToDate)
+        }
+        None if comparable_versions(&update.current_version, &update.new_version) => {
             Ok(CheckOutcome::Available(Box::new(update)))
         }
         None => Ok(CheckOutcome::NeedsVerification(Box::new(update))),
