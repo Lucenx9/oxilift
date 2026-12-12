@@ -1,10 +1,12 @@
 //! Overview controls and links to app settings that need attention.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
 use gtk::glib;
-use oxilift_core::library::AppSettings;
+use oxilift_core::library::{AppSettings, KeptVersion};
 use oxilift_core::updates::{self, Source, Support, Tag};
 
 use super::parts::{kv_grid, mono, panel, pref_row, small_button, status_line, Ctx};
@@ -141,7 +143,7 @@ impl Summaries {
     }
 
     pub(super) fn update(&self, ctx: &Ctx) {
-        let previous = restore_summary(ctx);
+        let previous = restore_summary(&ctx.record.versions, &ctx.entry.kept_sizes);
         let launch = launch_summary(ctx);
         let focused = self.list.root().and_then(|root| root.focus());
         let mut focus_lost = false;
@@ -168,6 +170,8 @@ fn summary_row(title: &str, page: &Weak<DetailsPage>, open: fn(&DetailsPage)) ->
         .focusable(false)
         .build();
     let arrow = icon_button("go-next-symbolic", title);
+    // GTK scrolls the focused button into view. Include the subtitle's height.
+    arrow.set_valign(gtk::Align::Fill);
     row.add_suffix(&arrow);
     row.set_activatable_widget(Some(&arrow));
     let page = page.clone();
@@ -179,13 +183,12 @@ fn summary_row(title: &str, page: &Weak<DetailsPage>, open: fn(&DetailsPage)) ->
     row
 }
 
-fn restore_summary(ctx: &Ctx) -> Option<String> {
-    let version = ctx
-        .record
-        .versions
+fn restore_summary(versions: &[KeptVersion], kept_sizes: &HashMap<PathBuf, u64>) -> Option<String> {
+    let version = versions
         .iter()
-        .filter(|version| ctx.entry.kept_sizes.contains_key(&version.path))
-        .max_by_key(|version| version.installed_at)?;
+        .filter(|version| kept_sizes.contains_key(&version.path))
+        // Match the Versions tab's stable order when installs share a second.
+        .min_by_key(|version| std::cmp::Reverse(version.installed_at))?;
     Some(
         match version.version.as_deref().filter(|name| !name.is_empty()) {
             Some(name) => fill("Version {} is available to restore", &[name]),
@@ -357,4 +360,41 @@ fn verification(ctx: &Ctx) -> gtk::Widget {
     };
     b.append(&sig);
     b.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn summary_focus_target_grows_with_the_subtitle() {
+        adw::init().unwrap();
+        let row = summary_row("Versions", &Weak::new(), |_| {});
+        let arrow = row.activatable_widget().unwrap();
+        let target_height = |subtitle| {
+            row.set_subtitle(subtitle);
+            let (_, height, ..) = row.measure(gtk::Orientation::Vertical, 360);
+            row.allocate(360, height, -1, None);
+            arrow.height()
+        };
+        let single = target_height("Previous version");
+        assert!(target_height("Previous version\navailable to restore") > single);
+    }
+
+    #[test]
+    fn restore_summary_keeps_rollback_order_for_equal_install_times() {
+        let versions: [KeptVersion; 2] = ["2.0", "1.0"].map(|version| {
+            serde_json::from_value(serde_json::json!({
+                "version": version, "path": format!("Demo-{version}.AppImage"),
+                "sha256": "", "size": 1, "installed_at": 42,
+            }))
+            .unwrap()
+        });
+        let mut sizes = versions.iter().map(|v| (v.path.clone(), v.size)).collect();
+        let summary = |version| Some(fill("Version {} is available to restore", &[version]));
+        assert_eq!(restore_summary(&versions, &sizes), summary("2.0"));
+        sizes.remove(&versions[0].path);
+        assert_eq!(restore_summary(&versions, &sizes), summary("1.0"));
+    }
 }

@@ -361,6 +361,9 @@ list.ox-overview-summaries {
   background: @ox_surface; border: 1px solid @ox_border; border-radius: 10px; box-shadow: none;
 }
 .ox-overview-summaries row label.subtitle { color: @ox_text_muted; opacity: 1; }
+/* Keep one focus ring inside the row at the edge of the scroller. */
+.ox-overview-summaries row:focus-visible { outline-offset: -4px; }
+.ox-overview-summaries row:focus-visible button.ox-icon:focus-visible { outline: none; }
 .ox-panel-header { padding: 11px 14px 0 14px; min-height: 24px; }
 .ox-panel-header.divided { padding-bottom: 11px; border-bottom: 1px solid @ox_border; }
 .ox-panel-body { padding: 4px 14px; }

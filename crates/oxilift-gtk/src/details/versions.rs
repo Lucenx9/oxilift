@@ -91,7 +91,11 @@ fn kept_row(ctx: &Ctx, v: &KeptVersion) -> (gtk::Box, gtk::Button) {
     button.set_sensitive(size.is_some());
     let (c, sha, name) = (ctx.clone(), v.sha256.clone(), version.to_owned());
     button.connect_clicked(move |b| {
-        b.set_sensitive(false);
+        disable_rollback(b, || {
+            if let Some(page) = c.page.upgrade() {
+                page.focus();
+            }
+        });
         rollback(&c, sha.clone(), name.clone(), b.clone());
     });
     let note = size.map_or_else(
@@ -99,6 +103,14 @@ fn kept_row(ctx: &Ctx, v: &KeptVersion) -> (gtk::Box, gtk::Button) {
         |size| fill("Kept · {}", &[&widgets::human_size(size)]),
     );
     (row(version, &note, button.upcast_ref(), "kept"), button)
+}
+
+fn disable_rollback(button: &gtk::Button, focus_tab: impl FnOnce()) {
+    // Disabling a focused button clears focus before the Versions card refreshes.
+    if button.is_focus() {
+        focus_tab();
+    }
+    button.set_sensitive(false);
 }
 
 fn row(version: &str, note: &str, trailing: &gtk::Widget, class: &str) -> gtk::Box {
@@ -163,7 +175,9 @@ mod tests {
         let disabled = gtk::Button::with_label("Roll back");
         disabled.set_sensitive(false);
         let enabled = gtk::Button::with_label("Roll back");
+        let tab = gtk::Button::with_label("Versions");
         let row = hbox(0);
+        row.append(&tab);
         row.append(&disabled);
         row.append(&enabled);
         let card = Card {
@@ -178,6 +192,11 @@ mod tests {
         assert!(enabled.is_focus());
         assert_eq!(card.focused_rollback(), Some(&kept));
         assert!(!card.focus_rollback(&missing));
+        disable_rollback(&enabled, || {
+            tab.grab_focus();
+        });
+        assert!(tab.is_focus());
+        assert!(!enabled.is_sensitive());
         window.close();
     }
 }
