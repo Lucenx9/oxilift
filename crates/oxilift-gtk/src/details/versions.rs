@@ -136,7 +136,7 @@ fn rollback(ctx: &Ctx, sha256: String, version: String, button: gtk::Button) {
         match ctx.backend.rollback(&ctx.record.id, sha256).await {
             Ok(_) => {
                 ctx.toast(fill("{} is back on {}", &[&ctx.record.name, &version]));
-                (ctx.emit)(DetailsAction::Changed);
+                (ctx.emit)(DetailsAction::Changed(ctx.record.id));
             }
             Err(e) => {
                 button.set_sensitive(true);

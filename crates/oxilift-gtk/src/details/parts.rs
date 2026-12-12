@@ -52,7 +52,7 @@ impl Ctx {
                         page.remember(record);
                     }
                     done(true);
-                    (ctx.emit)(DetailsAction::Changed);
+                    (ctx.emit)(DetailsAction::Changed(ctx.record.id));
                 }
                 Err(e) => {
                     done(false);

@@ -35,7 +35,7 @@ pub enum DetailsAction {
     /// Start this app's update and show the Updates page.
     Update(String),
     /// Something changed on disk; the window reloads the library.
-    Changed,
+    Changed(String),
     Toast(String),
 }
 

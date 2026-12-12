@@ -357,6 +357,19 @@ mod tests {
     use oxilift_core::library::InstallOptions;
     use oxilift_core::testing::Fixture;
 
+    impl Entry {
+        pub(crate) fn install_fixture(library: &mut Library, version: &str) -> Self {
+            let paths = library.paths().clone();
+            let image = paths.home.join(format!("Demo-{version}.AppImage"));
+            Fixture::app("org.example.Demo", "Demo", version)
+                .write_to(&image)
+                .unwrap();
+            let info = appimage::inspect(&image).unwrap();
+            let record = library.install(&info, &InstallOptions::default()).unwrap();
+            Self::managed(&paths, record, false, &mut AppsVolume::default())
+        }
+    }
+
     #[test]
     fn storage_meter_counts_only_appimages_on_the_selected_volume() {
         let root = tempfile::tempdir().unwrap();
@@ -369,12 +382,7 @@ mod tests {
         let mut library = Library::open(Paths::under(root.path())).unwrap();
         let apps = library.paths().apps_dir.clone();
         for version in ["1.0", "2.0"] {
-            let image = root.path().join(format!("Demo-{version}.AppImage"));
-            Fixture::app("org.example.Demo", "Demo", version)
-                .write_to(&image)
-                .unwrap();
-            let info = appimage::inspect(&image).unwrap();
-            library.install(&info, &InstallOptions::default()).unwrap();
+            Entry::install_fixture(&mut library, version);
         }
         let demo = library.get("org.example.Demo").unwrap();
         let local = (demo.size, demo.versions[0].size);
@@ -433,12 +441,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut library = Library::open(Paths::under(root.path())).unwrap();
         for version in ["1.0", "2.0"] {
-            let image = root.path().join(format!("Demo-{version}.AppImage"));
-            Fixture::app("org.example.Demo", "Demo", version)
-                .write_to(&image)
-                .unwrap();
-            let info = appimage::inspect(&image).unwrap();
-            library.install(&info, &InstallOptions::default()).unwrap();
+            Entry::install_fixture(&mut library, version);
         }
         let app = library.get("org.example.Demo").unwrap();
         let kept = &app.versions[0];

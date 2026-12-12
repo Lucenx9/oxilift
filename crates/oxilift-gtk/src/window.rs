@@ -284,6 +284,7 @@ impl Ui {
                     ui.watch_managed_files(&snap.entries);
                     ui.center.reconcile(&snap.entries);
                     ui.apply_snapshot(&snap);
+                    ui.import.refresh_done(&snap.entries);
                     ui.refresh_details(&snap);
                     ui.refresh_update_summary();
                     ui.last_snapshot.replace(Some(snap));
@@ -420,9 +421,14 @@ impl Ui {
                 self.center.update(&id);
                 self.navigate(Page::Updates);
             }
-            DetailsAction::Changed => self.reload(),
+            DetailsAction::Changed(id) => self.reload_changed(&id),
             DetailsAction::Toast(text) => self.toast(&text),
         }
+    }
+
+    fn reload_changed(self: &Rc<Self>, id: &str) {
+        self.import.invalidate_done(id);
+        self.reload();
     }
 
     /// Remove dialog → delete the ticked items → report what was freed.
@@ -439,7 +445,10 @@ impl Ui {
             match crate::remove_dialog::remove(&ui.window, &ui.backend, &record.id, &record.name)
                 .await
             {
-                Ok(Some(message)) => ui.toast(&message),
+                Ok(Some(message)) => {
+                    ui.import.invalidate_done(&record.id);
+                    ui.toast(&message);
+                }
                 Ok(None) => return,
                 Err(e) => ui.toast(&fill(
                     "Couldn’t remove {}: {}",
@@ -656,6 +665,7 @@ impl Ui {
     fn edit_source(self: &Rc<Self>, entry: Entry, check_updates: bool) {
         let Some(record) = entry.record else { return };
         let (backend, id) = (self.backend.clone(), record.id.clone());
+        let changed_id = id.clone();
         let ui = self.clone();
         crate::details::source_dialog(
             &self.window,
@@ -669,7 +679,7 @@ impl Ui {
                     // The focused source card is about to be replaced.
                     ui.pages().details.focus();
                 }
-                ui.reload();
+                ui.reload_changed(&changed_id);
                 if check_updates {
                     ui.center.check_after_source_change();
                 }
@@ -706,7 +716,7 @@ impl Ui {
                 let wanted = self.backend.config.borrow().notifications.update_installed;
                 self.announce(&fill("{} updated", &[&name]), None, wanted);
                 self.refresh_update_summary();
-                self.reload();
+                self.reload_changed(id);
             }
             Change::Found(ids) => {
                 let wanted = self.backend.config.borrow().notifications.updates_available;

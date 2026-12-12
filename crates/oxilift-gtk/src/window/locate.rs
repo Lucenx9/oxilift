@@ -41,6 +41,7 @@ impl Ui {
             return;
         };
         let name = record.name.clone();
+        let id = record.id.clone();
         let progress = adw::Toast::new(&gettext("Checking AppImage…"));
         progress.set_use_markup(false);
         progress.set_timeout(0);
@@ -50,7 +51,7 @@ impl Ui {
         match result {
             Ok(()) => {
                 self.toast(&fill("Reconnected {}.", &[&name]));
-                self.reload();
+                self.reload_changed(&id);
             }
             Err(error) => {
                 self.toast(&locate_error(&error));

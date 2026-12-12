@@ -68,6 +68,7 @@ Steps: Choose file → Inspect → Review & integrate → Install.
 - Security & compatibility checklist: valid AppImage type/runtime, arch + glibc match, checksum vs release, signature presence, sandbox note.
 - If the App ID is already installed: banner explains it installs as an update and keeps the old version.
 - Integration options (checkboxes), menu name, install location + **Change…**, move vs copy.
+- After installation, **Show details** opens the current version, including after a rollback. A missing file disables **Launch**. Removing the app leaves only **Next file** or **Import another** on the result screen.
 - Footer: disk usage and free space, **Cancel**, primary action label reflects the case (*Install* / *Install update*). Footer action labels can wrap at large text sizes, and the file card uses an icon with a tooltip for **Change file…** in the tight layout.
 
 ### 5. Settings
