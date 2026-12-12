@@ -751,22 +751,17 @@ pub(super) fn valid_hash(hash: &str, digits: usize) -> Option<String> {
 
 fn checksum_line(line: &str, target: &str, sidecar: bool) -> Option<String> {
     let line = line.trim();
-    if let Some(bsd) = line.strip_prefix("SHA256 (") {
-        let (name, hash) = bsd.rsplit_once(") = ")?;
-        return (name == target).then(|| valid_hash(hash, 64)).flatten();
+    let (name, hash) = if let Some(bsd) = line.strip_prefix("SHA256 (") {
+        bsd.rsplit_once(") = ")?
+    } else if let Some((hash, name)) = line.split_once(char::is_whitespace) {
+        (name.trim_start().trim_start_matches('*'), hash)
+    } else {
+        return sidecar.then(|| valid_hash(line, 64)).flatten();
+    };
+    if target.is_empty() || name.strip_prefix("./").unwrap_or(name) != target {
+        return None;
     }
-    let split = line.find(char::is_whitespace);
-    match split {
-        Some(i) => {
-            let name = line[i..].trim_start().trim_start_matches('*');
-            let name = name.strip_prefix("./").unwrap_or(name);
-            (name == target)
-                .then(|| valid_hash(&line[..i], 64))
-                .flatten()
-        }
-        None if sidecar => valid_hash(line, 64),
-        None => None,
-    }
+    valid_hash(hash, 64)
 }
 
 fn strip_v(version: &str) -> &str {

@@ -200,7 +200,14 @@ async fn direct_https_compares_mutable_urls_and_installs_with_a_published_checks
         client.check(&old).await,
         Err(UpdateError::InvalidChecksumFile)
     ));
-    server.body("/sha256", hex::encode(Sha256::digest(&bytes)));
+    let hash = hex::encode(Sha256::digest(&bytes));
+    server.body(
+        "/sha256",
+        format!(
+            "SHA256 (other/download) = {}\nSHA256 (./download) = {hash}\n",
+            old.sha256
+        ),
+    );
     let CheckOutcome::Available(update) = client.check(&old).await.unwrap() else {
         panic!("expected a direct download with a published checksum");
     };
