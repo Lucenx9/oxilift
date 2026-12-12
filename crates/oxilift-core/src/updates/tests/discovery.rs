@@ -400,6 +400,7 @@ async fn other_architectures_are_not_mistaken_for_an_unmarked_image() {
         release(
             "v2.0",
             &[
+                server.asset("Demo-2.0-ia32.AppImage", None),
                 server.asset("Demo-2.0-riscv64.AppImage", None),
                 server.asset("Demo-2.0-loong64.AppImage", None),
                 server.asset("Demo-2.0-ppc64le.AppImage", None),
@@ -410,6 +411,10 @@ async fn other_architectures_are_not_mistaken_for_an_unmarked_image() {
     );
     let update = available(server.client().check(&app).await.unwrap());
     assert!(update.url.ends_with("/Demo-2.0.AppImage"), "{}", update.url);
+
+    app.arch = appimage::Arch::I686;
+    let update = available(server.client().check(&app).await.unwrap());
+    assert!(update.url.ends_with("/Demo-2.0-ia32.AppImage"));
 }
 
 #[tokio::test]
