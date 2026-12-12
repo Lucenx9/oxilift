@@ -74,7 +74,7 @@ impl States {
         let flags = gtk::ListScrollFlags::FOCUS;
         let name = previous.widget_name();
         let action = match name.as_str() {
-            rows::LAUNCH => Some(0),
+            rows::LAUNCH | rows::LOCATE => Some(0),
             rows::DETAILS | rows::ADOPT => Some(1),
             _ => None,
         };
@@ -220,19 +220,33 @@ fn reset_button(title: &str) -> gtk::Button {
     button
 }
 
-fn column(title: &str, bind: impl Fn(&Entry) -> gtk::Widget + 'static) -> gtk::ColumnViewColumn {
+fn entry_factory(
+    bind: impl Fn(&Entry) -> gtk::Widget + Clone + 'static,
+) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_bind(move |_, item| {
+    factory.connect_setup(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
         };
-        let child = item.item().and_then(|o| entry_of(&o)).map(|e| bind(&e));
-        if let Some(c) = &child {
-            select_on_focus(c, item);
-        }
-        item.set_child(child.as_ref());
+        // GTK 4.14 also emits bind on selection changes. Rebuilding the child
+        // then would destroy the button while it is receiving keyboard focus.
+        let bind = bind.clone();
+        item.connect_item_notify(move |item| {
+            let child = item.item().and_then(|o| entry_of(&o)).map(|e| bind(&e));
+            if let Some(c) = &child {
+                select_on_focus(c, item);
+            }
+            item.set_child(child.as_ref());
+        });
     });
-    gtk::ColumnViewColumn::new(Some(title), Some(factory))
+    factory
+}
+
+fn column(
+    title: &str,
+    bind: impl Fn(&Entry) -> gtk::Widget + Clone + 'static,
+) -> gtk::ColumnViewColumn {
+    gtk::ColumnViewColumn::new(Some(title), Some(entry_factory(bind)))
 }
 
 fn build_column_view(
@@ -388,20 +402,7 @@ fn select_on_focus(child: &gtk::Widget, item: &gtk::ListItem) {
 
 fn build_grid(selection: &gtk::SingleSelection, emit: Emit) -> gtk::GridView {
     let card_emit = emit.clone();
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_bind(move |_, item| {
-        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
-            return;
-        };
-        let card = item
-            .item()
-            .and_then(|o| entry_of(&o))
-            .map(|e| grid_card(&e, card_emit.clone()));
-        if let Some(c) = &card {
-            select_on_focus(c, item);
-        }
-        item.set_child(card.as_ref());
-    });
+    let factory = entry_factory(move |entry| grid_card(entry, card_emit.clone()));
     let grid = gtk::GridView::new(Some(selection.clone()), Some(factory));
     let sel = selection.clone();
     grid.connect_activate(move |_, pos| {
