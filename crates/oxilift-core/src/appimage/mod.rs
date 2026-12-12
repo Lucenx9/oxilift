@@ -60,7 +60,7 @@ pub(crate) const ARCH_ALIASES: [(Arch, &[&str]); 8] = [
     (Arch::X86_64, &["x86_64", "x86-64", "amd64", "x64"]),
     (Arch::Aarch64, &["aarch64", "arm64"]),
     (Arch::Armhf, &["armhf", "armv7", "armv7l", "armv7hf"]),
-    (Arch::I686, &["i386", "i686", "x86"]),
+    (Arch::I686, &["i386", "i686", "ia32", "x86"]),
     (Arch::Other(EM_RISCV), &["riscv64"]),
     (Arch::Other(EM_LOONGARCH), &["loong64", "loongarch64"]),
     (Arch::Other(EM_PPC64), &["ppc64le", "ppc64el"]),
