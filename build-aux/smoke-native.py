@@ -78,7 +78,6 @@ def isolate_desktop(root, prefix):
         ]),
         encoding="utf-8",
     )
-    (root / "First.AppImage").touch()
 
 
 def accessibles(node):
@@ -106,11 +105,15 @@ def wait_for_bounds(item, atspi):
 
 def check_running_status(window, desktop, atspi):
     image = Path(os.environ["XDG_DATA_HOME"]).parent / "First.AppImage"
+    search = library_search(desktop, atspi)
+    tab_to(named_button(desktop, atspi, "Locate AppImage for First"), desktop, atspi)
+    image.touch()
     running = subprocess.Popen(["sleep", "30"], env={**os.environ, "APPIMAGE": str(image)})
     try:
         subprocess.run(["xdotool", "key", "F5"], check=True)
         wait_for_accessible(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
                             "the Library to show First as running")
+        wait_for(lambda: has_focus(search, atspi), "focus to return to search when Launch replaces Locate")
         activate_button(desktop, atspi, "Details for First")
         click_named(window, desktop, atspi, "Versions 1")
         wait_for_accessible(lambda: "In use" in accessible_names(desktop, atspi.Role.LABEL),

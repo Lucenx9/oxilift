@@ -8,6 +8,7 @@ use crate::i18n::{fill, gettext};
 use crate::widgets::{ellipsized, hbox, label, text_scale, vbox, wrapped};
 
 pub(super) const LAUNCH: &str = "library-launch";
+pub(super) const LOCATE: &str = "library-locate";
 pub(super) const DETAILS: &str = "library-details";
 pub(super) const ADOPT: &str = "library-adopt";
 
@@ -95,7 +96,7 @@ pub(super) fn launch(entry: &Entry, emit: &Emit) -> gtk::Widget {
             &gettext("Locate…"),
             &fill("Locate AppImage for {}", &[&entry.name]),
         );
-        button.set_widget_name(LAUNCH);
+        button.set_widget_name(LOCATE);
         super::chrome::connect_emit(&button, emit, Action::Locate(entry.clone()));
         return button.upcast();
     }

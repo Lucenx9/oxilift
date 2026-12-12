@@ -74,7 +74,7 @@ impl States {
         let flags = gtk::ListScrollFlags::FOCUS;
         let name = previous.widget_name();
         let action = match name.as_str() {
-            rows::LAUNCH => Some(0),
+            rows::LAUNCH | rows::LOCATE => Some(0),
             rows::DETAILS | rows::ADOPT => Some(1),
             _ => None,
         };
