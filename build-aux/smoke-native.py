@@ -108,12 +108,16 @@ def check_running_status(window, desktop, atspi):
     search = library_search(desktop, atspi)
     tab_to(named_button(desktop, atspi, "Locate AppImage for First"), desktop, atspi)
     image.touch()
+    # Let the file monitor finish refreshing the row before F5 triggers another refresh.
+    wait_for_accessible(lambda: "Launch First" in accessible_names(desktop, atspi.Role.PUSH_BUTTON),
+                        "Launch to replace Locate when First reappears")
+    wait_for(lambda: has_focus(search, atspi), "focus to return to search when Launch replaces Locate")
+
     running = subprocess.Popen(["sleep", "30"], env={**os.environ, "APPIMAGE": str(image)})
     try:
         subprocess.run(["xdotool", "key", "F5"], check=True)
         wait_for_accessible(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
                             "the Library to show First as running")
-        wait_for(lambda: has_focus(search, atspi), "focus to return to search when Launch replaces Locate")
         activate_button(desktop, atspi, "Details for First")
         click_named(window, desktop, atspi, "Versions 1")
         wait_for_accessible(lambda: "In use" in accessible_names(desktop, atspi.Role.LABEL),
