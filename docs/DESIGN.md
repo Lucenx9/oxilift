@@ -44,6 +44,7 @@ When Library filters or Details tabs overflow, a horizontal scrollbar stays visi
 ### 2. Application details
 - Hero: 56 px icon, name, meta chips (version, arch, size, AppImage type/compression, integration state), **Launch**, **Update to x.y.z**, overflow menu. The menu aligns with the trailing edge of its button. File metadata stays on one line. The narrow layout also keeps the name to one line. Tooltips show the full text when it abbreviates.
 - When the file is missing, **Locate AppImage…** opens the same picker as the Library. Selecting a file verifies it and reconnects the app in its new location. Cancellation leaves the app as it was. A failed check explains the problem and keeps the action available.
+- If the focused button switches between **Launch** and **Locate AppImage…**, focus moves to the selected tab so Enter cannot trigger a different action.
 - Tabs: Overview · Versions · Launch options · Files & data.
 - Overview keeps desktop integration switches and the update source visible. A summary links to Versions when a previous file is available to restore and to Launch options when custom arguments or environment variables are set.
 - Versions shows available, current, and kept versions with **Roll back**. On refresh, keyboard focus stays on the same kept file if it is still available. Files & data holds the path, SHA-256, app ID, data folders, installed files, and **Remove…**. The app’s **More actions** menu also offers **Remove…**.
@@ -67,6 +68,7 @@ Steps: Choose file → Inspect → Review & integrate → Install.
 - Security & compatibility checklist: valid AppImage type/runtime, arch + glibc match, checksum vs release, signature presence, sandbox note.
 - If the App ID is already installed: banner explains it installs as an update and keeps the old version.
 - Integration options (checkboxes), menu name, install location + **Change…**, move vs copy.
+- After installation, **Show details** opens the current version, including after a rollback. A missing file disables **Launch**. Removing the app leaves only **Next file** or **Import another** on the result screen.
 - Footer: disk usage and free space, **Cancel**, primary action label reflects the case (*Install* / *Install update*). Footer action labels can wrap at large text sizes, and the file card uses an icon with a tooltip for **Change file…** in the tight layout.
 
 ### 5. Settings

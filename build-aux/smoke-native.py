@@ -109,8 +109,7 @@ def check_running_status(window, desktop, atspi):
     tab_to(named_button(desktop, atspi, "Locate AppImage for First"), desktop, atspi)
     image.touch()
     # Let the file monitor finish refreshing the row before F5 triggers another refresh.
-    wait_for_accessible(lambda: "Launch First" in accessible_names(desktop, atspi.Role.PUSH_BUTTON),
-                        "Launch to replace Locate when First reappears")
+    named_button(desktop, atspi, "Launch First")
     wait_for(lambda: has_focus(search, atspi), "focus to return to search when Launch replaces Locate")
 
     running = subprocess.Popen(["sleep", "30"], env={**os.environ, "APPIMAGE": str(image)})
@@ -119,7 +118,8 @@ def check_running_status(window, desktop, atspi):
         wait_for_accessible(lambda: "Running" in accessible_names(desktop, atspi.Role.LABEL),
                             "the Library to show First as running")
         activate_button(desktop, atspi, "Details for First")
-        click_named(window, desktop, atspi, "Versions 1")
+        versions = named_control(desktop, "Versions 1", atspi.Role.PAGE_TAB)
+        click_accessible(window, versions, atspi)
         wait_for_accessible(lambda: "In use" in accessible_names(desktop, atspi.Role.LABEL),
                             "the Details version to show First as in use")
         launch = named_button(desktop, atspi, "Launch")
@@ -130,6 +130,14 @@ def check_running_status(window, desktop, atspi):
     wait_for_accessible(lambda: "In use" not in accessible_names(desktop, atspi.Role.LABEL),
                         "the Details version to stop showing First as in use")
     wait_for(lambda: has_focus(launch, atspi), "Launch to keep keyboard focus when First exits")
+
+    image.unlink()
+    locate = named_button(desktop, atspi, "Locate AppImage…")
+    wait_for(lambda: has_focus(versions, atspi), "focus to return to Versions when Launch disappears")
+    tab_to(locate, desktop, atspi)
+    image.touch()
+    named_button(desktop, atspi, "Launch")
+    wait_for(lambda: has_focus(versions, atspi), "focus to return to Versions when Locate disappears")
     subprocess.run(["xdotool", "key", "Escape"], check=True)
     library_search(desktop, atspi)
     wait_for_accessible(lambda: "Running" not in accessible_names(desktop, atspi.Role.LABEL),
@@ -254,15 +262,16 @@ def click_named(window, desktop, atspi, name):
     click_accessible(window, item, atspi)
 
 
-def check_sidebar_label(desktop, atspi, name):
-    label = wait_for(
-        lambda: next(
-            (item for item in accessibles(desktop)
-             if item.get_name() == name and item.get_role() == atspi.Role.LABEL),
-            None,
-        ),
-        f"the sidebar label {name}",
+def named_control(desktop, name, role):
+    return wait_for_accessible(
+        lambda: next((item for item in accessibles(desktop)
+                      if item.get_name() == name and item.get_role() == role), None),
+        f"the {name} control",
     )
+
+
+def check_sidebar_label(desktop, atspi, name):
+    label = named_control(desktop, name, atspi.Role.LABEL)
     row = wait_for_bounds(label.get_parent(), atspi)
     bounds = wait_for_bounds(label, atspi)
     leading = bounds.x - row.x
@@ -279,14 +288,7 @@ def check_sidebar_label(desktop, atspi, name):
 
 
 def named_button(desktop, atspi, name):
-    return wait_for(
-        lambda: next(
-            (item for item in accessibles(desktop)
-             if item.get_name() == name and item.get_role() == atspi.Role.PUSH_BUTTON),
-            None,
-        ),
-        f"the {name} button",
-    )
+    return named_control(desktop, name, atspi.Role.PUSH_BUTTON)
 
 
 def activate_button(desktop, atspi, name):

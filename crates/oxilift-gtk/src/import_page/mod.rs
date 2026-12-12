@@ -64,7 +64,38 @@ enum Screen {
     Review,
     Installing(PathBuf),
     Done(Rc<Entry>),
+    Refreshing(Rc<Entry>),
+    Removed(String),
     Error(PathBuf, Rc<anyhow::Error>),
+}
+
+impl Screen {
+    fn invalidate_done(&mut self, id: &str) -> bool {
+        let Self::Done(entry) = self else {
+            return false;
+        };
+        if entry.id() != Some(id) {
+            return false;
+        }
+        *self = Self::Refreshing(entry.clone());
+        true
+    }
+
+    /// Keep the actions current, even when the visible result needs no redraw.
+    fn refresh_done(&mut self, entries: &[Entry]) -> bool {
+        let (Self::Done(old) | Self::Refreshing(old)) = self else {
+            return false;
+        };
+        let Some(current) = entries.iter().find(|e| e.id() == old.id()) else {
+            *self = Self::Removed(old.name.clone());
+            return true;
+        };
+        let redraw =
+            (&old.name, &old.path, &old.icon) != (&current.name, &current.path, &current.icon);
+        let was_refreshing = matches!(self, Self::Refreshing(_));
+        *self = Self::Done(Rc::new(current.clone()));
+        redraw || was_refreshing
+    }
 }
 
 struct ReviewState {
@@ -104,6 +135,7 @@ pub struct ImportPage {
     review: RefCell<Option<ReviewState>>,
     /// "Next file" / "Close" style button whose label depends on the queue.
     next_button: RefCell<Option<(gtk::Button, String, String)>>,
+    done_launch: glib::WeakRef<gtk::Button>,
     backend: Rc<Backend>,
     emit: Emit,
     weak: Weak<Self>,
@@ -139,6 +171,7 @@ impl ImportPage {
                 screen: RefCell::new(Screen::Choose),
                 review: RefCell::default(),
                 next_button: RefCell::default(),
+                done_launch: glib::WeakRef::new(),
                 backend,
                 emit,
                 weak: weak.clone(),
@@ -160,7 +193,7 @@ impl ImportPage {
             Screen::Reading(_) | Screen::Error(..) => 2,
             Screen::Review => 3,
             Screen::Installing(_) => 4,
-            Screen::Done(_) => 5,
+            Screen::Done(_) | Screen::Refreshing(_) | Screen::Removed(_) => 5,
         }
     }
 
@@ -386,7 +419,10 @@ impl ImportPage {
                 &fill("Installing {}…", &[&file_name(&path)]),
                 &gettext("Placing the file and adding it to your desktop."),
             )),
-            Screen::Done(entry) => self.show_done((*entry).clone()),
+            Screen::Done(entry) | Screen::Refreshing(entry) => {
+                self.show_done(&entry.name, Some(&entry))
+            }
+            Screen::Removed(name) => self.show_done(&name, None),
             Screen::Error(path, error) => self.show_error(&path, &error),
         }
         self.update_header();
@@ -562,8 +598,12 @@ impl ImportPage {
             match result {
                 Ok(entry) => {
                     (page.emit)(ImportAction::Installed);
-                    page.review.borrow_mut().take();
                     page.show(Screen::Done(Rc::new(entry)));
+                    if let Some((next, _, _)) = page.next_button.borrow().as_ref() {
+                        if next.is_mapped() {
+                            next.grab_focus();
+                        }
+                    }
                 }
                 Err(e) => {
                     let changed = matches!(
@@ -589,34 +629,76 @@ impl ImportPage {
         });
     }
 
-    fn show_done(&self, entry: Entry) {
+    /// A successful change can precede the next snapshot by a slow folder scan.
+    pub fn invalidate_done(&self, id: &str) {
+        if self.screen.borrow_mut().invalidate_done(id) {
+            self.redraw_done();
+        }
+    }
+
+    /// The result stays open behind Details, including across rollback and removal.
+    pub fn refresh_done(&self, entries: &[Entry]) {
+        if self.screen.borrow_mut().refresh_done(entries) {
+            self.redraw_done();
+        } else if let (Screen::Done(entry), Some(launch)) =
+            (&*self.screen.borrow(), self.done_launch.upgrade())
+        {
+            launch.set_sensitive(!entry.missing);
+        }
+    }
+
+    // Release focus before GTK unparents the selected path. Leave the sidebar alone.
+    fn redraw_done(&self) {
+        let focused = self
+            .root
+            .state_flags()
+            .contains(gtk::StateFlags::FOCUS_WITHIN);
+        if focused {
+            if let Some(root) = self.root.root() {
+                root.set_focus(gtk::Widget::NONE);
+            }
+        }
+        self.render_screen();
+        if focused {
+            self.root.child_focus(gtk::DirectionType::TabForward);
+        }
+    }
+
+    fn show_done(&self, name: &str, entry: Option<&Entry>) {
         self.review.borrow_mut().take();
         let card = vbox(12);
         card.add_css_class("ox-import-done");
         card.set_valign(gtk::Align::Center);
-        card.append(&widgets::app_tile(&entry.name, entry.icon.as_deref(), 64));
-        let title = wrapped(&fill("{} is installed", &[&entry.name]), &["ox-display"]);
+        card.append(&widgets::app_tile(
+            name,
+            entry.and_then(|e| e.icon.as_deref()),
+            64,
+        ));
+        let message = if entry.is_some() {
+            fill("{} is installed", &[name])
+        } else {
+            fill("{} removed from the library", &[name])
+        };
+        let title = wrapped(&message, &["ox-display"]);
         title.set_justify(gtk::Justification::Center);
         title.set_xalign(0.5);
         card.append(&title);
-        let where_ = ellipsized(
-            &self.backend.display(&entry.path),
-            &["ox-mono-small", "ox-muted"],
-        );
-        where_.set_xalign(0.5);
-        where_.set_selectable(true);
-        card.append(&where_);
+        if let Some(entry) = entry {
+            let where_ = ellipsized(
+                &self.backend.display(&entry.path),
+                &["ox-mono-small", "ox-muted"],
+            );
+            where_.set_xalign(0.5);
+            where_.set_selectable(true);
+            card.append(&where_);
+        }
         let (buttons, next) = self.done_buttons(entry);
         card.append(&buttons);
         self.set_content(&scroll_content(&card));
         self.track_next(&next, gettext("Next file"), gettext("Import another"));
-
-        if next.is_mapped() {
-            next.grab_focus();
-        }
     }
 
-    fn done_buttons(&self, entry: Entry) -> (gtk::FlowBox, gtk::Button) {
+    fn done_buttons(&self, entry: Option<&Entry>) -> (gtk::FlowBox, gtk::Button) {
         let next = wrapping_button("", WrapMode::WordChar);
         let weak = self.weak.clone();
         next.connect_clicked(move |_| {
@@ -624,16 +706,32 @@ impl ImportPage {
                 page.advance();
             }
         });
-        let details = wrapping_button(&gettext("Show details"), WrapMode::WordChar);
-        let (emit, e) = (self.emit.clone(), entry.clone());
-        details.connect_clicked(move |_| emit(ImportAction::Details(e.clone())));
-        let launch = wrapping_button(&gettext("Launch"), WrapMode::WordChar);
+        let Some(entry) = entry else {
+            return (feedback_actions(&[&next]), next);
+        };
+        let details = self.done_action(&gettext("Show details"), ImportAction::Details);
+        let launch = self.done_action(&gettext("Launch"), ImportAction::Launch);
         launch.add_css_class("suggested-action");
-        let emit = self.emit.clone();
-        launch.connect_clicked(move |_| emit(ImportAction::Launch(entry.clone())));
+        let ready = matches!(*self.screen.borrow(), Screen::Done(_));
+        details.set_sensitive(ready);
+        launch.set_sensitive(ready && !entry.missing);
+        self.done_launch.set(Some(&launch));
         let buttons = feedback_actions(&[&next, &details, &launch]);
         buttons.set_margin_top(8);
         (buttons, next)
+    }
+
+    fn done_action(&self, title: &str, action: fn(Entry) -> ImportAction) -> gtk::Button {
+        let button = wrapping_button(title, WrapMode::WordChar);
+        let weak = self.weak.clone();
+        button.connect_clicked(move |_| {
+            let Some(page) = weak.upgrade() else { return };
+            let Screen::Done(entry) = page.screen.borrow().clone() else {
+                return;
+            };
+            (page.emit)(action((*entry).clone()));
+        });
+        button
     }
 
     fn show_error(&self, path: &std::path::Path, error: &anyhow::Error) {
@@ -767,4 +865,34 @@ fn file_name(path: &std::path::Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxilift_core::{library::Library, paths::Paths};
+
+    #[test]
+    fn import_result_tracks_the_installed_app_until_removal() {
+        let root = tempfile::tempdir().unwrap();
+        let mut library = Library::open(Paths::under(root.path())).unwrap();
+        let mut previous = Entry::install_fixture(&mut library, "1.0");
+        let latest = Entry::install_fixture(&mut library, "2.0");
+        let mut screen = Screen::Done(Rc::new(latest));
+
+        assert!(!screen.invalidate_done("another.app"));
+        assert!(screen.invalidate_done("org.example.Demo"));
+        assert!(matches!(screen, Screen::Refreshing(_)));
+        assert!(screen.refresh_done(std::slice::from_ref(&previous)));
+        previous.missing = true;
+        assert!(!screen.refresh_done(&[previous]));
+        let Screen::Done(entry) = &screen else {
+            panic!("a missing file is still managed");
+        };
+        assert_eq!(entry.version.as_deref(), Some("1.0"));
+        assert!(entry.missing);
+
+        assert!(screen.refresh_done(&[]));
+        assert!(matches!(screen, Screen::Removed(name) if name == "Demo"));
+    }
 }
