@@ -482,13 +482,16 @@ pub fn name_and_version_from_filename(name: &str) -> (String, Option<String>) {
         .and_then(|i| name.split_at_checked(i))
         .filter(|(stem, ext)| !stem.trim().is_empty() && ext.eq_ignore_ascii_case(".AppImage"))
         .map_or(name, |(stem, _)| stem);
-    // Browsers append " (1)" to duplicate downloads. Keep the original
-    // stem as the fallback name when there is no version.
-    let versioned_stem = stem
+    // Installation can add another counter after the browser's " (1)".
+    // Keep the original stem for the fallback name.
+    let mut versioned_stem = stem;
+    while let Some((base, _)) = versioned_stem
         .strip_suffix(')')
         .and_then(|s| s.rsplit_once(" ("))
         .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        .map_or(stem, |(base, _)| base);
+    {
+        versioned_stem = base;
+    }
     let parts: Vec<&str> = versioned_stem.split(['-', '_']).collect();
     // Keep historical name boundaries because the name can be the package ID.
     match parts.iter().position(|p| looks_like_version(p)) {
