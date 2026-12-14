@@ -294,6 +294,10 @@ impl Library {
         if info.sha256 != kept.sha256 {
             return Err(LibraryError::Changed(kept.path.display().to_string()));
         }
+        // Locate can replace the original filename with one that has no version.
+        if info.version.is_none() {
+            info.version.clone_from(&kept.version);
+        }
         if let Some(name) = &kept.fallback_name {
             info.name.clone_from(name);
         }
