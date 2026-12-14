@@ -75,6 +75,7 @@ fn download_counters_are_not_part_of_the_version() {
     for (filename, version) in [
         ("Tool-v1.2.3 (1).AppImage", "1.2.3"),
         ("Tool-1.2.3-rc.1 (12).AppImage", "1.2.3-rc.1"),
+        ("Tool-1.2.3 (1) (2).AppImage", "1.2.3"),
     ] {
         assert_eq!(
             name_and_version_from_filename(filename),
@@ -87,6 +88,7 @@ fn download_counters_are_not_part_of_the_version() {
 fn spaced_versions_preserve_filename_based_identity() {
     for (filename, name, version) in [
         ("Tool 1.2.3 x86_64.AppImage", "Tool 1.2.3 x86_64", "1.2.3"),
+        ("Tool 1.2.3 (1) (2).AppImage", "Tool 1.2.3 (1) (2)", "1.2.3"),
         ("Tool-1.2.3 x86_64.AppImage", "Tool", "1.2.3"),
         ("Tool 1.2+7.AppImage", "Tool 1.2+7", "1.2+7"),
         ("Tool-1.2+git.7 x86_64.AppImage", "Tool", "1.2+git.7"),
