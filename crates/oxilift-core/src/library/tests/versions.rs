@@ -100,6 +100,45 @@ fn assert_rollback_uses_intact_copy(replaced: bool) {
 }
 
 #[test]
+fn rollback_preserves_the_version_after_locating_a_renamed_image() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let old = fixture(&env, "Obsidian-1.7.4.AppImage", "");
+    let installed = lib
+        .install(&old, &InstallOptions::default())
+        .unwrap()
+        .clone();
+    let renamed = env.downloads.join("Notes.AppImage");
+    std::fs::rename(&installed.path, &renamed).unwrap();
+    lib.locate_appimage(&installed, &renamed).unwrap();
+    let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    lib.install_update(&old.app_id, &current, 1).unwrap();
+
+    lib.rollback(&old.app_id, &old.sha256, 1).unwrap();
+
+    let restored = lib.get(&old.app_id).unwrap();
+    assert_eq!(restored.sha256, old.sha256);
+    assert_eq!(restored.version.as_deref(), Some("1.7.4"));
+}
+
+#[test]
+fn rollback_can_recover_a_prerelease_missing_from_an_older_record() {
+    let env = env();
+    let mut lib = Library::open(env.paths.clone()).unwrap();
+    let mut old = fixture(&env, "Obsidian-1.7.4-rc.3+git.7.AppImage", "");
+    // Older versions saved only the numeric prefix for this filename.
+    old.version = Some("1.7.4".into());
+    lib.install(&old, &InstallOptions::default()).unwrap();
+    let current = fixture(&env, "Obsidian-1.8.0.AppImage", "1.8.0");
+    lib.install_update(&old.app_id, &current, 1).unwrap();
+
+    lib.rollback(&old.app_id, &old.sha256, 1).unwrap();
+
+    let restored = lib.get(&old.app_id).unwrap();
+    assert_eq!(restored.version.as_deref(), Some("1.7.4-rc.3+git.7"));
+}
+
+#[test]
 fn rollback_uses_the_original_filename_for_a_blank_desktop_name() {
     let env = env();
     let mut lib = Library::open(env.paths.clone()).unwrap();
