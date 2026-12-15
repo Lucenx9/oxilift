@@ -571,21 +571,34 @@ fn looks_like_version(s: &str) -> bool {
     s.contains('.') && s.chars().next().is_some_and(|c| c.is_ascii_digit())
 }
 
+/// Release tags must match the complete version, including any channel and build.
+pub(crate) fn is_release_version(version: &str) -> bool {
+    let base = match version.split_once('-') {
+        Some((base, channel)) if prerelease_suffix(channel).is_some() => base,
+        Some(_) => return false,
+        None => without_build_metadata(version),
+    };
+    base.contains('.') && prerelease_number(base)
+}
+
+fn prerelease_suffix(part: &str) -> Option<&str> {
+    let suffix = ["alpha", "beta", "rc"].into_iter().find_map(|label| {
+        let (prefix, suffix) = part.split_at_checked(label.len())?;
+        prefix.eq_ignore_ascii_case(label).then_some(suffix)
+    })?;
+    let number = without_build_metadata(suffix);
+    (number.is_empty() || prerelease_number(number.strip_prefix(['.', '-']).unwrap_or(number)))
+        .then_some(suffix)
+}
+
 /// Returns the number of tokens consumed by the prerelease.
 fn append_prerelease(version: &mut String, parts: &[&str]) -> usize {
     let Some((&part, remaining)) = parts.split_first() else {
         return 0;
     };
-    let Some(suffix) = ["alpha", "beta", "rc"].into_iter().find_map(|label| {
-        let (prefix, suffix) = part.split_at_checked(label.len())?;
-        prefix.eq_ignore_ascii_case(label).then_some(suffix)
-    }) else {
+    let Some(suffix) = prerelease_suffix(part) else {
         return 0;
     };
-    let number = without_build_metadata(suffix);
-    if !number.is_empty() && !prerelease_number(number.strip_prefix('.').unwrap_or(number)) {
-        return 0;
-    }
     version.push('-');
     version.push_str(part);
     if let Some(number) = remaining

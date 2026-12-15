@@ -421,24 +421,72 @@ async fn other_architectures_are_not_mistaken_for_an_unmarked_image() {
 async fn prefixed_release_tags_compare_with_the_installed_version() {
     let h = Harness::new();
     let server = Server::start().await;
-    let mut app = h.app();
     let latest = format!("{RELEASES}/latest");
     let client = server.client();
-    for tag in ["app-v1.2.3", "release-1.2.3"] {
+    let publish = |tag| {
         server.json(
             &latest,
-            release(tag, &[server.asset("Demo-1.2.3.AppImage", None)]),
+            release(tag, &[server.asset("Demo-x64.AppImage", None)]),
         );
-        app.version = Some("1.2.3".into());
+    };
+    for (tag, version) in [
+        ("app-v1.2.3", "1.2.3"),
+        ("release-1.2.3", "1.2.3"),
+        ("release-1.0-rc", "1.0-rc"),
+        ("app-v1.2.3-beta-2", "1.2.3-beta-2"),
+        ("app-v1.2.3+build.7", "1.2.3+build.7"),
+        ("releases/linux/v1.2.3-rc.1+build.7", "1.2.3-rc.1+build.7"),
+    ] {
+        publish(tag);
+        let mut app = h.app();
+        app.version = Some(version.into());
         assert_eq!(
             client.check(&app).await.unwrap(),
             CheckOutcome::UpToDate,
             "{tag}"
         );
-        app.version = Some("1.2.2".into());
-        let update = available(client.check(&app).await.unwrap());
-        assert_eq!(update.new_version.as_deref(), Some("1.2.3"), "{tag}");
+        let update = available(client.check(&h.app()).await.unwrap());
+        assert_eq!(update.new_version.as_deref(), Some(version), "{tag}");
     }
+    for tag in [
+        "release-1.0-rc-extra",
+        "app-v1.0+build..7",
+        "release-1.0-pro",
+    ] {
+        publish(tag);
+        assert!(
+            matches!(
+                client.check(&h.app()).await.unwrap(),
+                CheckOutcome::NeedsVerification(_)
+            ),
+            "{tag}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn github_asset_templates_keep_the_complete_release_version() {
+    let h = Harness::new();
+    let mut app = h.app();
+    app.version = Some("1.2.3-rc.1+build.7".into());
+    app.settings.update_source =
+        Some("github-asset|someone|demo|Demo-{version}-x64.AppImage".into());
+    let server = Server::start().await;
+    let hash = "ab".repeat(32);
+    let name = "Demo-1.2.3-rc.1+build.7-x64.AppImage";
+    server.json(
+        &format!("{RELEASES}/latest"),
+        release(
+            "demo-app-v1.2.3-rc.1+build.7",
+            &[
+                server.asset("Demo-1.2.3-x64.AppImage", None),
+                server.asset(name, Some(&hash)),
+            ],
+        ),
+    );
+    let update = available(server.client().check(&app).await.unwrap());
+    assert_eq!(update.filename.as_deref(), Some(name));
+    assert_eq!(update.checksum, Some(Checksum::Sha256(hash)));
 }
 
 #[tokio::test]
