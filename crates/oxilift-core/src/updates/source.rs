@@ -238,23 +238,16 @@ impl fmt::Display for GithubRepository {
 }
 
 pub(super) fn release_version(tag: &str) -> Option<&str> {
-    let tag = tag.rsplit_once('/').map_or(tag, |(_, tail)| tail);
-    let tail = match tag.rsplit_once('-') {
-        Some((prefix, tail))
-            if prefix.split('-').all(|word| {
-                !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_alphabetic())
-            }) =>
-        {
-            tail
+    let mut tail = tag.rsplit('/').next()?;
+    // Strip leading words only. Later hyphens can belong to the prerelease.
+    while let Some((word, rest)) = tail.split_once('-') {
+        if word.is_empty() || !word.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+            break;
         }
-        _ => tag,
-    };
+        tail = rest;
+    }
     let version = tail.strip_prefix(['v', 'V']).unwrap_or(tail);
-    (version.contains('.')
-        && version
-            .split('.')
-            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())))
-    .then_some(version)
+    crate::appimage::is_release_version(version).then_some(version)
 }
 
 pub(super) fn asset_template_is_valid(template: &str) -> bool {
