@@ -145,6 +145,38 @@ async fn checksum_mismatch_removes_temp_and_preserves_installed_bytes() {
 }
 
 #[tokio::test]
+async fn full_download_rejects_partial_content_without_a_known_size_or_checksum() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let old = h.app();
+    let bytes = fixture(ID, "2.0").bytes();
+    let mut update = server.update(&old, &bytes);
+    update.size = None;
+    update.checksum = None;
+    let path = format!("/{ID}.AppImage");
+    server.reply(&path, server::Reply::partial(&bytes[..bytes.len() - 1]));
+    let (updater, mut events) = h.updater();
+    updater.set_config(UpdaterConfig {
+        require_checksum: false,
+        ..CFG
+    });
+    updater.enqueue(update.clone());
+    let state = terminal(&mut events).await;
+    assert!(
+        matches!(&state, JobState::Failed(failure) if failure.reason == FailureReason::InvalidDownload),
+        "{state:?}"
+    );
+    assert_eq!(updater.history()[0].bytes_downloaded, 0);
+    assert_eq!(h.app(), old);
+    h.assert_no_temps();
+
+    server.body(&path, bytes.as_slice());
+    updater.enqueue(update);
+    assert_eq!(terminal(&mut events).await, JobState::Installed);
+    assert_installed(&h.app(), &old, &bytes);
+}
+
+#[tokio::test]
 async fn checksum_policy_can_refuse_or_record_unverified_installs() {
     let h = Harness::new();
     let server = Server::start().await;

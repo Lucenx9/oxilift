@@ -161,8 +161,10 @@ round-trip losslessly (`details/launch.rs` tests).
 
 All update requests and redirects use HTTPS. Unit tests can use HTTP on
 loopback. Update downloads share a 16 GiB output limit and a 60-second
-read inactivity timeout. Release API JSON is capped at 8 MiB. Only GitHub API
-requests use the configured GitHub token. Full retries
+read inactivity timeout. Full AppImage downloads and file comparisons require
+HTTP 200. A 206 response can contain enough metadata to pass inspection while
+its content length describes only a fragment. Release API JSON is capped at
+8 MiB. Only GitHub API requests use the configured GitHub token. Full retries
 verify any whole-file digest already read from the zsync header. Release
 discovery prefers the installed architecture and compares available content
 digests before version labels. A relative zsync `URL:` resolves against the
