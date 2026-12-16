@@ -74,6 +74,20 @@ impl<'a> Transfer<'a> {
     }
 }
 
+fn whole_image_response(response: reqwest::Response) -> Result<reqwest::Response, UpdateError> {
+    let response = response.error_for_status()?;
+    // A 206 response's Content-Length describes only the returned range.
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(UpdateError::InvalidRange(
+            "server did not return the complete file",
+        ));
+    }
+    if let Some(size) = response.content_length() {
+        check_image_size(size)?;
+    }
+    Ok(response)
+}
+
 pub(super) async fn compare(
     client: &Client,
     available: &Available,
@@ -83,23 +97,17 @@ pub(super) async fn compare(
     if let Some(size) = available.size {
         check_image_size(size)?;
     }
-    let mut response = read_with_timeout(client.download_read_timeout, request.send())
-        .await?
-        .error_for_status()?;
+    let response = read_with_timeout(client.download_read_timeout, request.send()).await?;
+    let mut response = whole_image_response(response)?;
     let content_type = response
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next());
-    let json_response =
-        content_type.is_some_and(|kind| kind == "application/json" || kind.ends_with("+json"));
-    if response.status() != reqwest::StatusCode::OK || json_response {
+    if content_type.is_some_and(|kind| kind == "application/json" || kind.ends_with("+json")) {
         return Err(UpdateError::InvalidRange(
             "server did not return the complete file",
         ));
-    }
-    if let Some(size) = response.content_length() {
-        check_image_size(size)?;
     }
     let mut meter = Meter::new(available.size.or(response.content_length()), 0);
     let mut digest = Hash::new(available.checksum.as_ref());
@@ -161,12 +169,9 @@ async fn full(dir: &Path, transfer: &mut Transfer<'_>) -> Result<Verified, Updat
     transfer.job.ready(JobState::Downloading).await?;
     let mut temp = temporary_file(dir)?;
     let mut file = tokio::fs::File::from_std(temp.file.reopen()?);
-    let response = transfer.client.get(&transfer.available.url)?.send();
-    let mut response = transfer.read(response).await?.error_for_status()?;
+    let request = transfer.client.get(&transfer.available.url)?.send();
+    let mut response = whole_image_response(transfer.read(request).await?)?;
     temp.response_name = content_disposition::filename(response.headers());
-    if let Some(size) = response.content_length() {
-        check_image_size(size)?;
-    }
     let mut meter = Meter::new(transfer.available.size.or(response.content_length()), 0);
     let mut digest = Hash::new(transfer.available.checksum.as_ref());
     let control_checksum = transfer.control_checksum.take();
