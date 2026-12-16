@@ -400,7 +400,6 @@ async fn other_architectures_are_not_mistaken_for_an_unmarked_image() {
         release(
             "v2.0",
             &[
-                server.asset("Demo-2.0-ia32.AppImage", None),
                 server.asset("Demo-2.0-riscv64.AppImage", None),
                 server.asset("Demo-2.0-loong64.AppImage", None),
                 server.asset("Demo-2.0-ppc64le.AppImage", None),
@@ -411,10 +410,39 @@ async fn other_architectures_are_not_mistaken_for_an_unmarked_image() {
     );
     let update = available(server.client().check(&app).await.unwrap());
     assert!(update.url.ends_with("/Demo-2.0.AppImage"), "{}", update.url);
+}
 
-    app.arch = appimage::Arch::I686;
-    let update = available(server.client().check(&app).await.unwrap());
-    assert!(update.url.ends_with("/Demo-2.0-ia32.AppImage"));
+#[tokio::test]
+async fn selects_32_bit_builds_only_for_the_matching_architecture() {
+    use appimage::Arch;
+
+    let h = Harness::new();
+    let server = Server::start().await;
+    let client = server.client();
+    let mut app = h.app();
+    let generic = "Demo-2.0.AppImage";
+    for (alias, arch) in [
+        ("ia32", Arch::I686),
+        ("i486", Arch::I686),
+        ("i586", Arch::I686),
+        ("arm32", Arch::Armhf),
+    ] {
+        let name = format!("Demo-2.0-{alias}.AppImage");
+        server.json(
+            &format!("{RELEASES}/latest"),
+            release(
+                "v2.0",
+                &[server.asset(&name, None), server.asset(generic, None)],
+            ),
+        );
+        app.arch = Arch::X86_64;
+        let update = available(client.check(&app).await.unwrap());
+        assert_eq!(update.filename.as_deref(), Some(generic), "{alias}");
+
+        app.arch = arch;
+        let update = available(client.check(&app).await.unwrap());
+        assert_eq!(update.filename.as_deref(), Some(name.as_str()));
+    }
 }
 
 #[tokio::test]

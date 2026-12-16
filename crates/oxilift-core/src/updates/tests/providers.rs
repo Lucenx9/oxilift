@@ -106,6 +106,10 @@ async fn codeberg_selects_the_installed_architecture_and_reads_its_checksum() {
         ]
     );
     assert!(!server.sent_authorization());
+
+    assert!(update.still_applies(&app));
+    app.arch = appimage::Arch::Aarch64;
+    assert!(!update.still_applies(&app));
 }
 
 #[tokio::test]
@@ -155,6 +159,10 @@ async fn gitlab_encodes_nested_projects_and_reads_release_asset_links() {
     assert_eq!(update.url, format!("{}/label/App.AppImage", server.base));
     assert_eq!(server.requests(), [path, path]);
     assert!(!server.sent_authorization());
+
+    assert!(update.still_applies(&app));
+    app.arch = appimage::Arch::Aarch64;
+    assert!(!update.still_applies(&app));
 
     let github_path = "/repos/someone/demo/releases/tags/v2.0";
     server.json(github_path, json!({"tag_name": "v2.0", "assets": []}));
