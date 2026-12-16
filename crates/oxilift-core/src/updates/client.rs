@@ -67,13 +67,15 @@ impl Available {
 
     pub(super) fn validate(&self, app: &AppRecord) -> Result<(), UpdateError> {
         self.installed.validate(app)?;
-        // A saved GitHub result may predate architecture filtering.
+        // A saved release may predate recognition of its architecture alias.
         if matches!(
             classify(app),
             Support::Supported(
                 Source::GithubReleases { .. }
                     | Source::GithubDirect { .. }
                     | Source::GithubAsset { .. }
+                    | Source::Codeberg { .. }
+                    | Source::GitLab { .. }
             )
         ) {
             let arch = match &self.filename {
