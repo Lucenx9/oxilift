@@ -267,18 +267,30 @@ async fn release_channels_choose_between_stable_and_prerelease() {
     };
     let stable = published("v3.0", false);
     let beta = published("v3.0-beta.1", true);
+    let mut draft = published("v4.0", false);
+    draft["draft"] = json!(true);
     for (channel, releases, expected) in [
-        ("latest-pre", json!([stable, beta]), "3.0-beta.1"),
-        ("latest-all", json!([stable, beta]), "3.0"),
-        ("latest-all", json!([beta, stable]), "3.0-beta.1"),
+        ("latest-pre", json!([stable, beta]), Some("3.0-beta.1")),
+        ("latest-pre", json!([stable]), None),
+        ("latest-all", json!([draft, stable, beta]), Some("3.0")),
+        ("latest-all", json!([beta, stable]), Some("3.0-beta.1")),
+        ("latest-all", json!([draft]), None),
     ] {
         server.json(RELEASES, releases);
         let mut app = h.app();
         app.settings.update_source = Some(format!(
             "gh-releases-zsync|someone|demo|{channel}|*.AppImage.zsync"
         ));
-        let update = available(server.client().check(&app).await.unwrap());
-        assert_eq!(update.new_version.as_deref(), Some(expected), "{channel}");
+        let result = server.client().check(&app).await;
+        if let Some(version) = expected {
+            let update = available(result.unwrap());
+            assert_eq!(update.new_version.as_deref(), Some(version), "{channel}");
+        } else {
+            assert!(
+                matches!(result, Err(UpdateError::NoRelease(repo)) if repo == "someone/demo"),
+                "{channel}"
+            );
+        }
     }
 }
 

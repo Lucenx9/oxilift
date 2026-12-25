@@ -375,9 +375,7 @@ impl Client {
                 releases
                     .into_iter()
                     .find(|r| !r.draft && (r.prerelease || *tag == Tag::LatestAll))
-                    .ok_or_else(|| {
-                        UpdateError::NoAsset(format!("{owner}/{repo} (no published release)"))
-                    })
+                    .ok_or_else(|| UpdateError::NoRelease(format!("{owner}/{repo}")))
             }
         }
     }

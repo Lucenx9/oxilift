@@ -24,6 +24,7 @@ pub(super) enum Reason {
     UnknownSource,
     MissingImage,
     NoAsset(String),
+    NoRelease(String),
     Failure(FailureReason),
     Timeout(String),
     Http { host: String, status: Option<u16> },
@@ -38,6 +39,7 @@ impl From<&UpdateError> for CheckMessage {
             E::InvalidSource(_) | E::UnknownSource => Reason::UnknownSource,
             E::MissingImage { .. } => Reason::MissingImage,
             E::NoAsset(pattern) => Reason::NoAsset(pattern.clone()),
+            E::NoRelease(repo) => Reason::NoRelease(repo.clone()),
             E::NoChecksum => Reason::Failure(FailureReason::NoChecksum),
             E::ChecksumMismatch { .. } => Reason::Failure(FailureReason::ChecksumMismatch),
             E::SizeMismatch { .. } => Reason::Failure(FailureReason::SizeMismatch),
@@ -71,6 +73,7 @@ impl CheckMessage {
             Self::Reason(
                 Reason::UnknownSource
                     | Reason::NoAsset(_)
+                    | Reason::NoRelease(_)
                     | Reason::Failure(
                         FailureReason::WrongArchitecture | FailureReason::InvalidDownload
                     )
@@ -91,6 +94,9 @@ impl CheckMessage {
                 Reason::MissingImage => gettext("File missing"),
                 Reason::NoAsset(pattern) => {
                     fill("The latest release has no file matching {}.", &[pattern])
+                }
+                Reason::NoRelease(repo) => {
+                    fill("{} has no release on this update channel.", &[repo])
                 }
                 Reason::Failure(reason) => update_failure_text(*reason),
                 Reason::Timeout(host) => {
@@ -157,6 +163,12 @@ mod tests {
         };
         assert!(http(Some(404)).can_change_source());
         assert!(CheckMessage::Reason(Reason::NoAsset("*.AppImage".into())).can_change_source());
+        let no_release = CheckMessage::from(&UpdateError::NoRelease("someone/demo".into()));
+        assert!(no_release.can_change_source());
+        assert_eq!(
+            no_release.text(),
+            "someone/demo has no release on this update channel."
+        );
         for status in [None, Some(429), Some(503)] {
             assert!(!http(status).can_change_source());
         }

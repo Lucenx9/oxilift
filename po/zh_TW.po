@@ -1899,6 +1899,10 @@ msgstr "沒有受支援的更新來源。"
 msgid "The latest release has no file matching {}."
 msgstr "最新版本中沒有符合 {} 的檔案。"
 
+#: crates/oxilift-gtk/src/update_center/check_message.rs:99
+msgid "{} has no release on this update channel."
+msgstr "{} 在此更新頻道中沒有發行版本。"
+
 #: crates/oxilift-gtk/src/update_center/check_message.rs:95
 msgid "{} didn’t answer in time. Try checking again."
 msgstr "{} 回應逾時。請再次檢查。"
