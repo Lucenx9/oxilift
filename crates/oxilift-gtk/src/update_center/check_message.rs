@@ -96,7 +96,7 @@ impl CheckMessage {
                     fill("The latest release has no file matching {}.", &[pattern])
                 }
                 Reason::NoRelease(repo) => {
-                    fill("{} has no release on this update channel.", &[repo])
+                    fill("{} has no recent release on this update channel.", &[repo])
                 }
                 Reason::Failure(reason) => update_failure_text(*reason),
                 Reason::Timeout(host) => {
@@ -167,7 +167,7 @@ mod tests {
         assert!(no_release.can_change_source());
         assert_eq!(
             no_release.text(),
-            "someone/demo has no release on this update channel."
+            "someone/demo has no recent release on this update channel."
         );
         for status in [None, Some(429), Some(503)] {
             assert!(!http(status).can_change_source());

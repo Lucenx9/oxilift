@@ -1944,8 +1944,8 @@ msgid "The latest release has no file matching {}."
 msgstr "L’ultima release non ha file corrispondenti a {}."
 
 #: crates/oxilift-gtk/src/update_center/check_message.rs:99
-msgid "{} has no release on this update channel."
-msgstr "{} non ha release in questo canale di aggiornamento."
+msgid "{} has no recent release on this update channel."
+msgstr "{} non ha release recenti in questo canale di aggiornamento."
 
 #: crates/oxilift-gtk/src/update_center/check_message.rs:95
 msgid "{} didn’t answer in time. Try checking again."

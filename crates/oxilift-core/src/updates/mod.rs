@@ -70,7 +70,7 @@ pub enum UpdateError {
     MissingImage { observed_at: std::time::Instant },
     #[error("release has no matching AppImage for {0}")]
     NoAsset(String),
-    #[error("{0} has no release on this update channel")]
+    #[error("{0} has no recent release on this update channel")]
     NoRelease(String),
     #[error("invalid zsync control file: {0}")]
     Zsync(&'static str),

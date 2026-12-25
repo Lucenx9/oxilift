@@ -1967,7 +1967,7 @@ msgid "The latest release has no file matching {}."
 msgstr ""
 
 #: crates/oxilift-gtk/src/update_center/check_message.rs:99
-msgid "{} has no release on this update channel."
+msgid "{} has no recent release on this update channel."
 msgstr ""
 
 #: crates/oxilift-gtk/src/update_center/check_message.rs:103
