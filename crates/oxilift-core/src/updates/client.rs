@@ -157,6 +157,8 @@ struct Release {
     tag_name: String,
     #[serde(default)]
     draft: bool,
+    #[serde(default)]
+    prerelease: bool,
     body: Option<String>,
     assets: Vec<Asset>,
 }
@@ -368,11 +370,14 @@ impl Client {
                 self.github_json(self.api_url(&[&base[..], &["tags", tag]].concat())?)
                     .await
             }
-            Tag::LatestPre => {
+            Tag::LatestPre | Tag::LatestAll => {
                 let releases: Vec<Release> = self.github_json(self.api_url(&base)?).await?;
-                releases.into_iter().find(|r| !r.draft).ok_or_else(|| {
-                    UpdateError::NoAsset(format!("{owner}/{repo} (no published release)"))
-                })
+                releases
+                    .into_iter()
+                    .find(|r| !r.draft && (r.prerelease || *tag == Tag::LatestAll))
+                    .ok_or_else(|| {
+                        UpdateError::NoAsset(format!("{owner}/{repo} (no published release)"))
+                    })
             }
         }
     }

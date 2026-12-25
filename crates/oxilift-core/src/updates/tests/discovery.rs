@@ -45,6 +45,7 @@ fn source_round_trips() {
         SOURCE,
         "gh-releases-zsync|someone|demo|latest|*.AppImage.zsync",
         "gh-releases-zsync|someone|demo|latest-pre|*.AppImage.zsync",
+        "gh-releases-zsync|someone|demo|latest-all|*.AppImage.zsync",
         "gh-releases-zsync|someone|demo|release/v1.2|*.AppImage.zsync",
         "gh-releases-direct|someone|demo|latest|*.AppImage",
         "gh-releases-direct|someone|demo|release/v1.2|*.AppImage",
@@ -217,7 +218,7 @@ async fn prerelease_skips_drafts_and_reads_only_matching_sha256sums_entry() {
     app.settings.update_source =
         Some("gh-releases-zsync|someone|demo|latest-pre|Demo-?.AppImage.zsync".into());
     let name = "Demo-2.AppImage";
-    let next = release(
+    let mut next = release(
         "v2.0-rc.1",
         &[
             server.asset(name, None),
@@ -225,9 +226,10 @@ async fn prerelease_skips_drafts_and_reads_only_matching_sha256sums_entry() {
             server.asset("SHA256SUMS.txt", None),
         ],
     );
+    next["prerelease"] = json!(true);
     server.json(
         RELEASES,
-        json!([{"draft":true,"tag_name":"v3","assets":[]}, next]),
+        json!([{"draft":true,"prerelease":true,"tag_name":"v3","assets":[]}, next]),
     );
     let hash = "af".repeat(32);
     server.body(
@@ -246,6 +248,38 @@ async fn prerelease_skips_drafts_and_reads_only_matching_sha256sums_entry() {
         update.zsync_url,
         Some(format!("{}/assets/{name}.zsync", server.base))
     );
+}
+
+#[tokio::test]
+async fn release_channels_choose_between_stable_and_prerelease() {
+    let h = Harness::new();
+    let server = Server::start().await;
+    let published = |tag: &str, prerelease: bool| {
+        let mut release = release(
+            tag,
+            &[
+                server.asset("Demo.AppImage", Some(&"ab".repeat(32))),
+                server.asset("Demo.AppImage.zsync", None),
+            ],
+        );
+        release["prerelease"] = json!(prerelease);
+        release
+    };
+    let stable = published("v3.0", false);
+    let beta = published("v3.0-beta.1", true);
+    for (channel, releases, expected) in [
+        ("latest-pre", json!([stable, beta]), "3.0-beta.1"),
+        ("latest-all", json!([stable, beta]), "3.0"),
+        ("latest-all", json!([beta, stable]), "3.0-beta.1"),
+    ] {
+        server.json(RELEASES, releases);
+        let mut app = h.app();
+        app.settings.update_source = Some(format!(
+            "gh-releases-zsync|someone|demo|{channel}|*.AppImage.zsync"
+        ));
+        let update = available(server.client().check(&app).await.unwrap());
+        assert_eq!(update.new_version.as_deref(), Some(expected), "{channel}");
+    }
 }
 
 #[tokio::test]
