@@ -301,6 +301,7 @@ fn github_rows(owner: &str, repo: &str, tag: &Tag, pattern: &str) -> Vec<(String
     let channel = match tag {
         Tag::Latest => gettext("Stable"),
         Tag::LatestPre => gettext("Pre-release"),
+        Tag::LatestAll => format!("{} · {}", gettext("Stable"), gettext("Pre-release")),
         Tag::Named(t) => t.clone(),
     };
     rows.insert(1, (gettext("Channel"), wrapped(&channel, &[]).upcast()));

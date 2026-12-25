@@ -1961,6 +1961,10 @@ msgstr "Keine unterstützte Aktualisierungsquelle."
 msgid "The latest release has no file matching {}."
 msgstr "Die neueste Veröffentlichung enthält keine Datei, die zu {} passt."
 
+#: crates/oxilift-gtk/src/update_center/check_message.rs:99
+msgid "{} has no recent release on this update channel."
+msgstr "{} hat in diesem Update-Kanal keine kürzlich erschienene Veröffentlichung."
+
 #: crates/oxilift-gtk/src/update_center/check_message.rs:95
 msgid "{} didn’t answer in time. Try checking again."
 msgstr "{} hat nicht rechtzeitig geantwortet. Suchen Sie erneut."

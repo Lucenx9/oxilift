@@ -9,6 +9,8 @@ use crate::library::AppRecord;
 pub enum Tag {
     Latest,
     LatestPre,
+    /// The latest release, whether stable or prerelease.
+    LatestAll,
     Named(String),
 }
 
@@ -17,6 +19,7 @@ impl Tag {
         match value {
             "latest" => Self::Latest,
             "latest-pre" => Self::LatestPre,
+            "latest-all" => Self::LatestAll,
             value => Self::Named(value.into()),
         }
     }
@@ -27,6 +30,7 @@ impl fmt::Display for Tag {
         f.write_str(match self {
             Self::Latest => "latest",
             Self::LatestPre => "latest-pre",
+            Self::LatestAll => "latest-all",
             Self::Named(tag) => tag,
         })
     }

@@ -1950,6 +1950,10 @@ msgstr "Sem origem de atualizações suportada."
 msgid "The latest release has no file matching {}."
 msgstr "O lançamento mais recente não tem nenhum ficheiro correspondente a {}."
 
+#: crates/oxilift-gtk/src/update_center/check_message.rs:99
+msgid "{} has no recent release on this update channel."
+msgstr "{} não tem nenhum lançamento recente neste canal de atualização."
+
 #: crates/oxilift-gtk/src/update_center/check_message.rs:95
 msgid "{} didn’t answer in time. Try checking again."
 msgstr "{} não respondeu a tempo. Tente verificar novamente."

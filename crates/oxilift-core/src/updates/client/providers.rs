@@ -95,6 +95,7 @@ impl Client {
         let release = Release {
             tag_name: release.tag_name,
             draft: false,
+            prerelease: false,
             body: None,
             assets: release
                 .assets
