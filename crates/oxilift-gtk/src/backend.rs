@@ -19,6 +19,7 @@ use anyhow::{anyhow, Context, Result};
 use oxilift_core::appimage;
 use oxilift_core::config::Config;
 use oxilift_core::host::Host;
+use oxilift_core::integration;
 use oxilift_core::launcher;
 use oxilift_core::library::{
     self, AppRecord, AppSettings, Library, LibraryError, RemovalPlan, Review,
@@ -234,7 +235,7 @@ impl Backend {
     /// update. Also gathers what the review screen shows about this system,
     /// so none of it is read on the GTK thread.
     pub async fn inspect(&self, path: PathBuf) -> Result<Inspected> {
-        let library = self.library.clone();
+        let (library, paths) = (self.library.clone(), self.paths.clone());
         let apps_dir = self.apps_dir();
         blocking(move || -> Result<Inspected> {
             let info = appimage::inspect(&path)?;
@@ -248,6 +249,9 @@ impl Backend {
                 && existing
                     .as_ref()
                     .is_some_and(|app| matches_installed_copy(app, &info));
+            let existing_icon = existing
+                .as_ref()
+                .is_some_and(|app| integration::icon_path(&paths, &app.id).is_some());
             let icon = info.icon.as_ref().and_then(|i| {
                 gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from(i.bytes.as_slice())).ok()
             });
@@ -256,6 +260,7 @@ impl Backend {
                 info,
                 existing,
                 existing_file_present,
+                existing_icon,
                 installed_copy,
                 ambiguous,
                 host: Host::current(),
@@ -434,6 +439,8 @@ pub struct Inspected {
     pub info: appimage::AppImageInfo,
     pub existing: Option<AppRecord>,
     pub existing_file_present: bool,
+    /// The installed app has a saved icon, kept when the new file has none.
+    pub existing_icon: bool,
     pub installed_copy: bool,
     pub ambiguous: bool,
     pub host: Host,
