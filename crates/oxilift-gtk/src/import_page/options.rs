@@ -7,6 +7,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 use oxilift_core::appimage::AppImageInfo;
+use oxilift_core::config::IntegrationDefaults;
 use oxilift_core::library::{command_name, AppRecord, AppSettings, InstallMode, Integration};
 
 use crate::backend::Backend;
@@ -21,24 +22,32 @@ pub(super) struct Form {
     handlers: gtk::CheckButton,
     path: gtk::CheckButton,
     name: gtk::Entry,
+    /// Wanted, but unavailable for this file. Its control shows as off; a
+    /// later version may still bring it.
+    absent_icon: bool,
+    absent_handlers: bool,
 }
 
 impl Form {
     /// Defaults: the installed app's settings, else Settings → Desktop
-    /// integration.
-    pub fn new(backend: &Backend, info: &AppImageInfo, existing: Option<&AppRecord>) -> Rc<Self> {
-        let base = existing.map(|r| r.settings.clone()).unwrap_or_else(|| {
-            let d = &backend.config.borrow().integration;
-            AppSettings {
+    /// integration. `has_icon`: in the file, or saved from the installed app.
+    pub fn new(
+        defaults: &IntegrationDefaults,
+        info: &AppImageInfo,
+        has_icon: bool,
+        existing: Option<&AppRecord>,
+    ) -> Rc<Self> {
+        let base = existing
+            .map(|r| r.settings.clone())
+            .unwrap_or_else(|| AppSettings {
                 integration: Integration {
-                    menu_entry: d.menu_entry,
-                    icon: d.icon,
-                    mime_handlers: d.mime_handlers,
-                    add_to_path: d.add_to_path,
+                    menu_entry: defaults.menu_entry,
+                    icon: defaults.icon,
+                    mime_handlers: defaults.mime_handlers,
+                    add_to_path: defaults.add_to_path,
                 },
                 ..AppSettings::default()
-            }
-        });
+            });
         let i = &base.integration;
         let menu_on = i.menu_entry;
         let (handler_text, handles) = handler_title(&info.mime_types);
@@ -50,10 +59,12 @@ impl Form {
         };
         let form = Self {
             menu: check(i.menu_entry, true),
-            icon: check(i.icon, info.icon.is_some()),
+            icon: check(i.icon, has_icon),
             handlers: check(i.mime_handlers, handles),
             path: check(i.add_to_path, true),
             name: gtk::Entry::new(),
+            absent_icon: i.icon && !has_icon,
+            absent_handlers: i.mime_handlers && !handles,
         };
         // Handlers are registered by the menu entry's .desktop file.
         form.handlers.set_sensitive(handles && menu_on);
@@ -64,7 +75,7 @@ impl Form {
             .set_placeholder_text(Some(&gettext("Use the app’s default name")));
         form.name
             .set_text(base.menu_name.as_deref().unwrap_or_default());
-        let icon_text = if info.icon.is_some() {
+        let icon_text = if has_icon {
             gettext("Install icon")
         } else {
             gettext("Install icon · none in this AppImage")
@@ -187,8 +198,8 @@ impl Form {
         let name = self.name.text().trim().to_owned();
         let integration = Integration {
             menu_entry: self.menu.is_active(),
-            icon: self.icon.is_active(),
-            mime_handlers: self.handlers.is_active(),
+            icon: self.icon.is_active() || self.absent_icon,
+            mime_handlers: self.handlers.is_active() || self.absent_handlers,
             add_to_path: self.path.is_active(),
         };
         let menu_name = (!name.is_empty()).then_some(name);
@@ -330,4 +341,42 @@ fn mode_button(text: &str) -> gtk::CheckButton {
     button.set_child(Some(&widgets::wrapped(text, &[])));
     button.update_property(&[gtk::accessible::Property::Label(text)]);
     button
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxilift_core::{appimage, testing::Fixture};
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn choices_this_file_cannot_offer_keep_their_saved_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("Plain.AppImage");
+        let desktop = b"[Desktop Entry]\nType=Application\nName=Plain\nExec=AppRun\n";
+        Fixture::default()
+            .file("plain.desktop", desktop)
+            .write_to(&image)
+            .unwrap();
+        let info = appimage::inspect(&image).unwrap();
+        assert!(info.icon.is_none() && info.mime_types.is_empty());
+
+        for wanted in [true, false] {
+            let defaults = IntegrationDefaults {
+                icon: wanted,
+                mime_handlers: wanted,
+                ..IntegrationDefaults::default()
+            };
+            let form = Form::new(&defaults, &info, false, None);
+            assert!(!form.icon.is_active() && !form.handlers.is_active());
+            let (chosen, _) = form.chosen();
+            assert_eq!((chosen.icon, chosen.mime_handlers), (wanted, wanted));
+
+            // An icon saved from the installed version is still offered.
+            let form = Form::new(&defaults, &info, true, None);
+            assert_eq!(form.icon.is_active(), wanted);
+            form.icon.set_active(!wanted);
+            assert_eq!(form.chosen().0.icon, !wanted);
+        }
+    }
 }

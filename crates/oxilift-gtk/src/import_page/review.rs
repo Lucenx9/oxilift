@@ -35,6 +35,13 @@ pub(super) struct Subject<'a> {
     pub keep_both: bool,
 }
 
+impl Subject<'_> {
+    /// An icon in the file, or one kept from the app it updates.
+    fn has_icon(&self) -> bool {
+        self.inspected.info.icon.is_some() || (!self.keep_both && self.inspected.existing_icon)
+    }
+}
+
 /// Ways out of the review step.
 pub(super) struct Handlers {
     pub install: Rc<dyn Fn(Reviewed)>,
@@ -141,7 +148,8 @@ pub(super) fn view(backend: &Backend, subject: &Subject, handlers: &Handlers) ->
             inspected.in_place && inspected.destination == backend.apps_dir(),
             &handlers.open_settings,
         ));
-        let form = Form::new(backend, info, existing);
+        let defaults = &backend.config.borrow().integration;
+        let form = Form::new(defaults, info, subject.has_icon(), existing);
         details.append(&form.row(info));
         columns.append(&location.card);
         let label = match replacing {
