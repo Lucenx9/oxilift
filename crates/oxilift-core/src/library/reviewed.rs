@@ -239,19 +239,30 @@ pub fn stage(paths: &Paths, path: &Path, review: Review) -> Result<Staged> {
     })
 }
 
-// A retained file can predate an explicit replacement with a different package.
-fn retained_id_matches(app: &AppRecord, info: &AppImageInfo, original: Option<&str>) -> bool {
-    if let Some(name) = original {
-        return name == app.name;
+fn matches_retained(app: &AppRecord, info: &AppImageInfo, identity: FileId) -> Result<bool> {
+    let Some(kept) = app
+        .versions
+        .iter()
+        .find(|v| v.sha256 == info.sha256 && identity.matches(&v.path))
+    else {
+        return Ok(false);
+    };
+    // The placed filename can already match an explicit replacement.
+    if let Some(name) = &kept.fallback_name {
+        if name != &app.name {
+            return Err(LibraryError::Ambiguous(info.app_id.clone()));
+        }
+        return Ok(true);
     }
     // Without a saved name a desktop basename cannot prove a placement rename.
-    info.app_id == appimage::sanitize_id(&info.name)
+    Ok(has_placement_counters(&info.name, &app.name)
+        && info.app_id == appimage::sanitize_id(&info.name)
         && app
             .package
             .as_ref()
             .map_or(app.id != info.app_id, |package| {
                 package.id == appimage::sanitize_id(&app.name)
-            })
+            }))
 }
 
 // Only undo the " (2)" etc. suffixes added by free_name during placement.
@@ -302,7 +313,7 @@ impl Library {
     ) -> Result<AppRecord> {
         let filename = self.retained_filename(image.identity);
         let mut info = image.inspect(filename.as_deref())?;
-        self.restore_local_identity(image.identity, &mut info);
+        self.restore_local_identity(image.identity, &mut info)?;
         let host = appimage::Arch::host();
         if info.arch != host {
             return Err(LibraryError::WrongArchitecture {
@@ -370,22 +381,19 @@ impl Library {
 
     // Placement can add a counter and a user can select the file through an alias.
     // Only the recorded file with the recorded bytes can supply a fallback identity.
-    fn restore_local_identity(&self, identity: FileId, info: &mut AppImageInfo) {
+    fn restore_local_identity(&self, identity: FileId, info: &mut AppImageInfo) -> Result<()> {
         if info.desktop_entry.is_some() || info.declared_id.is_some() {
-            return;
+            return Ok(());
         }
-        let matches = |path: &Path, digest: &str| digest == info.sha256 && identity.matches(path);
-        if let Some(app) = self.apps().iter().find(|app| {
-            matches(&app.path, &app.sha256)
-                || (has_placement_counters(&info.name, &app.name)
-                    && app.versions.iter().any(|v| {
-                        matches(&v.path, &v.sha256)
-                            && retained_id_matches(app, info, v.fallback_name.as_deref())
-                    }))
-        }) {
-            info.app_id = app.package_id().to_owned();
-            info.name.clone_from(&app.name);
+        for app in self.apps() {
+            let current = app.sha256 == info.sha256 && identity.matches(&app.path);
+            if current || matches_retained(app, info, identity)? {
+                info.app_id = app.package_id().to_owned();
+                info.name.clone_from(&app.name);
+                break;
+            }
         }
+        Ok(())
     }
 
     /// Installs a [`stage`]d file with the reviewed choices. Refuses if the

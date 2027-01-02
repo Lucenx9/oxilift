@@ -286,15 +286,12 @@ fn retained_file_does_not_inherit_the_replacement_package_name() {
     use oxilift_core::library::{stage, InstallMode, Review, Seen};
 
     let bare = Fixture::default().machine(native_machine());
+    let broken = bare.clone().symlink("Editor.desktop", "missing");
     for (filename, id, replacement_name, image) in [
         ("Demo.AppImage", "Demo", "Different", bare.clone()),
-        ("Demo (2).AppImage", "Demo--2", "Demo", bare.clone()),
-        (
-            "Demo (2).AppImage",
-            "Editor",
-            "Demo",
-            bare.symlink("Editor.desktop", "missing"),
-        ),
+        ("Demo (2).AppImage", "Demo--2", "Demo", bare),
+        ("Demo (2).AppImage", "Editor", "Demo", broken.clone()),
+        ("Demo.AppImage", "Editor", "Demo (2)", broken),
     ] {
         let home = tempfile::tempdir().unwrap();
         let paths = Paths::under(home.path());
