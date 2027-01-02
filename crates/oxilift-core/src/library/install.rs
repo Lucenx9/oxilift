@@ -272,9 +272,12 @@ impl Library {
                 Err(error) => return Err(LibraryError::io("keeping previous version")(error)),
             }
         };
-        let (placed, _) = name_and_version_from_filename(&self.placement_filename(&old.id, &path));
-        let keep_name =
-            old.blank_desktop_name().is_some() || has_placement_counters(&placed, &old.name);
+        let original = file_name(&old.path);
+        let (placed, _) = name_and_version_from_filename(&original);
+        // An archive collision can truncate the stem to fit its own counter.
+        let keep_name = old.blank_desktop_name().is_some()
+            || has_placement_counters(&placed, &old.name)
+            || self.placement_filename(&old.id, &path) != original;
         Ok(Some(KeptVersion {
             version: old.version.clone(),
             path,
