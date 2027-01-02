@@ -266,7 +266,7 @@ fn matches_retained(app: &AppRecord, info: &AppImageInfo, identity: FileId) -> R
 }
 
 // Only undo the " (2)" etc. suffixes added by free_name during placement.
-pub(super) fn has_placement_counters(placed: &str, original: &str) -> bool {
+fn has_placement_counters(placed: &str, original: &str) -> bool {
     // Inspection keeps extensions other than .AppImage in a fallback name.
     let (placed, original) = match (placed.rsplit_once('.'), original.rsplit_once('.')) {
         (Some((a, ext)), Some((b, suffix))) if ext == suffix => (a, b),

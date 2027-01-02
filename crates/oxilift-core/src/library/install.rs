@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use super::pending_update::{InstallCleanup, PendingUpdate};
-use super::reviewed::{has_placement_counters, FileId};
+use super::reviewed::FileId;
 use super::{AppRecord, InstallMode, InstallOptions, KeptVersion, Library, LibraryError, Result};
 use crate::appimage::{name_and_version_from_filename, AppImageInfo};
 use crate::{fsutil, integration, launcher};
@@ -274,9 +274,9 @@ impl Library {
         };
         let original = file_name(&old.path);
         let (placed, _) = name_and_version_from_filename(&original);
-        // An archive collision can truncate the stem to fit its own counter.
+        // Placement and archiving can truncate the stem to fit a counter.
         let keep_name = old.blank_desktop_name().is_some()
-            || has_placement_counters(&placed, &old.name)
+            || placed != old.name
             || self.placement_filename(&old.id, &path) != original;
         Ok(Some(KeptVersion {
             version: old.version.clone(),

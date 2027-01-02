@@ -516,9 +516,10 @@ prune versions. Recovery and retention compare file identities while the import
 inspects and stages from the open file. Retained versions use their original
 filename for inspection and staging so an archive prefix cannot change a
 filename-based package ID. For renamed files, the recorded file identity and
-digest must match before the CLI can reuse a filename-based identity. For a
-retained file, only placement counters starting at ` (2)` may differ. The
-library saves the original name when placement adds a counter. Without it,
+digest must match before the CLI can reuse a filename-based identity. The
+library saves the original name if the installed filename yields a different
+name or archiving renames the file. This covers counters that truncate the
+stem. Without a saved name, only counters starting at ` (2)` may differ and
 an unreadable desktop file's basename alone cannot distinguish a rename from
 an explicit replacement, so that case requires graphical review.
 The staged copy becomes current and the original
