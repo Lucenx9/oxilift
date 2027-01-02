@@ -453,17 +453,30 @@ fn evidence(app: &AppRecord, asset: &Asset, template: &str, repo: &str) -> Optio
         return None;
     }
     let installed = app.path.file_name()?.to_str()?;
-    if installed == asset.name {
+    if matches_installed_filename(installed, &asset.name) {
         return Some(Evidence::InstalledFilename);
     }
     if let Some(version) = filename_template_version(installed) {
-        return (source::asset_filename(template, &version).as_deref() == Some(installed))
+        let expected = source::asset_filename(template, &version)?;
+        return matches_installed_filename(installed, &expected)
             .then_some(Evidence::InstalledFilename);
     }
     if !can_match_by_name {
         return None;
     }
     (filename_key(installed)? == product && asset_key == product).then_some(Evidence::Name)
+}
+
+fn matches_installed_filename(installed: &str, expected: &str) -> bool {
+    if installed == expected {
+        return true;
+    }
+    let (Some((stem, ext)), Some((name, suffix))) =
+        (installed.rsplit_once('.'), expected.rsplit_once('.'))
+    else {
+        return false;
+    };
+    ext == suffix && appimage::without_download_counters(stem) == name
 }
 
 fn filename_template_version(filename: &str) -> Option<String> {

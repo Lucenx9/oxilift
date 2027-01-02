@@ -119,11 +119,41 @@ async fn suggests_obsidian_when_only_the_arm_filename_names_its_architecture() {
 }
 
 #[tokio::test]
+async fn numbered_downloads_match_the_same_github_edition() {
+    let harness = Harness::new();
+    let mut app = unknown_app(&harness);
+    let server = Server::start().await;
+    let repo = GithubRepository::from_url("https://github.com/someone/demo").unwrap();
+    let client = server.client();
+    let pro = "Demo-Pro-2.0-x86_64.AppImage";
+    server.json(
+        &format!("{RELEASES}/latest"),
+        release(
+            "v2.0",
+            &[
+                server.asset("Demo-2.0-x86_64.AppImage", None),
+                server.asset(pro, None),
+            ],
+        ),
+    );
+    app.path
+        .set_file_name("Demo-Pro-1.0-x86_64 (1) (2).AppImage");
+    let suggestion = client.suggest_github_repository(&app, &repo).await.unwrap();
+    assert_eq!(suggestion.filename, pro);
+
+    app.path
+        .set_file_name("Demo-Pro-1.0-x86_64 (Beta).AppImage");
+    assert!(matches!(
+        client.suggest_github_repository(&app, &repo).await,
+        Err(UpdateError::NoAsset(_))
+    ));
+}
+
+#[tokio::test]
 async fn stable_filename_matches_without_installed_version_metadata() {
     let server = Server::start().await;
     let harness = Harness::new();
     let mut app = unknown_app(&harness);
-    app.path.set_file_name("Demo-Pro-x86_64.AppImage");
     app.version = None;
     server.json(
         "/search/repositories?q=Demo+in%3Aname&per_page=10",
@@ -133,8 +163,11 @@ async fn stable_filename_matches_without_installed_version_metadata() {
         &format!("{RELEASES}/latest"),
         release("v2.0", &[server.asset("Demo-Pro-x86_64.AppImage", None)]),
     );
-    let suggestion = server.client().suggest_github(&app).await.unwrap().unwrap();
-    assert_eq!(suggestion.filename, "Demo-Pro-x86_64.AppImage");
+    for filename in ["Demo-Pro-x86_64.AppImage", "Demo-Pro-x86_64 (1).AppImage"] {
+        app.path.set_file_name(filename);
+        let suggestion = server.client().suggest_github(&app).await.unwrap().unwrap();
+        assert_eq!(suggestion.filename, "Demo-Pro-x86_64.AppImage");
+    }
 }
 
 #[tokio::test]
