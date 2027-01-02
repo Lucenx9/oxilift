@@ -370,6 +370,9 @@ fn inherit_versions(
 ) {
     if let Some(old) = old {
         record.last_used = old.last_used;
+        record.restored_from = old
+            .restored_from
+            .filter(|_| old.sha256 == record.sha256 && old.name == record.name);
         record.versions.clone_from(&old.versions);
         // A kept version used as input leaves the retention list, including
         // when installation uses a private copy and the original stays put.
