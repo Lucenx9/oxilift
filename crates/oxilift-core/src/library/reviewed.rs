@@ -239,6 +239,20 @@ pub fn stage(paths: &Paths, path: &Path, review: Review) -> Result<Staged> {
     })
 }
 
+// A retained file can predate an explicit replacement with a different package.
+// Only undo the " (2)" etc. suffixes added by free_name during placement.
+fn has_placement_counters(placed: &str, original: &str) -> bool {
+    placed
+        .strip_prefix(original)
+        .and_then(|tail| tail.strip_prefix(" ("))
+        .and_then(|tail| tail.strip_suffix(')'))
+        .is_some_and(|numbers| {
+            numbers
+                .split(") (")
+                .all(|n| n.parse::<u32>().is_ok_and(|n| n >= 2))
+        })
+}
+
 impl Library {
     /// Locks the library and opens the selected AppImage before recovery,
     /// which can otherwise prune the selected file as an old version.
@@ -344,7 +358,7 @@ impl Library {
         let matches = |path: &Path, digest: &str| digest == info.sha256 && identity.matches(path);
         if let Some(app) = self.apps().iter().find(|app| {
             matches(&app.path, &app.sha256)
-                || (info.app_id != app.package_id()
+                || (has_placement_counters(&info.name, &app.name)
                     && app.versions.iter().any(|v| matches(&v.path, &v.sha256)))
         }) {
             info.app_id = app.package_id().to_owned();
