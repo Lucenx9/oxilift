@@ -7,9 +7,9 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use super::pending_update::{InstallCleanup, PendingUpdate};
-use super::reviewed::FileId;
+use super::reviewed::{has_placement_counters, FileId};
 use super::{AppRecord, InstallMode, InstallOptions, KeptVersion, Library, LibraryError, Result};
-use crate::appimage::AppImageInfo;
+use crate::appimage::{name_and_version_from_filename, AppImageInfo};
 use crate::{fsutil, integration, launcher};
 
 pub(super) struct InstallTarget<'a> {
@@ -272,13 +272,16 @@ impl Library {
                 Err(error) => return Err(LibraryError::io("keeping previous version")(error)),
             }
         };
+        let (placed, _) = name_and_version_from_filename(&file_name(&old.path));
+        let keep_name =
+            old.blank_desktop_name().is_some() || has_placement_counters(&placed, &old.name);
         Ok(Some(KeptVersion {
             version: old.version.clone(),
             path,
             sha256: old.sha256.clone(),
             size: old.size,
             installed_at: old.installed_at,
-            fallback_name: old.blank_desktop_name().map(|_| old.name.clone()),
+            fallback_name: keep_name.then(|| old.name.clone()),
         }))
     }
 

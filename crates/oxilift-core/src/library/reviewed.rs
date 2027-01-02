@@ -240,20 +240,22 @@ pub fn stage(paths: &Paths, path: &Path, review: Review) -> Result<Staged> {
 }
 
 // A retained file can predate an explicit replacement with a different package.
-fn retained_id_matches(app: &AppRecord, info: &AppImageInfo) -> bool {
-    let Some(package) = &app.package else {
-        return true; // Legacy keys can include a library-assigned suffix.
-    };
-    if info.app_id == appimage::sanitize_id(&info.name) {
-        package.id == appimage::sanitize_id(&app.name)
-    } else {
-        // An unreadable desktop file can still supply its basename as the ID.
-        package.id == info.app_id
+fn retained_id_matches(app: &AppRecord, info: &AppImageInfo, original: Option<&str>) -> bool {
+    if let Some(name) = original {
+        return name == app.name;
     }
+    // Without a saved name a desktop basename cannot prove a placement rename.
+    info.app_id == appimage::sanitize_id(&info.name)
+        && app
+            .package
+            .as_ref()
+            .map_or(app.id != info.app_id, |package| {
+                package.id == appimage::sanitize_id(&app.name)
+            })
 }
 
 // Only undo the " (2)" etc. suffixes added by free_name during placement.
-fn has_placement_counters(placed: &str, original: &str) -> bool {
+pub(super) fn has_placement_counters(placed: &str, original: &str) -> bool {
     // Inspection keeps extensions other than .AppImage in a fallback name.
     let (placed, original) = match (placed.rsplit_once('.'), original.rsplit_once('.')) {
         (Some((a, ext)), Some((b, suffix))) if ext == suffix => (a, b),
@@ -376,8 +378,10 @@ impl Library {
         if let Some(app) = self.apps().iter().find(|app| {
             matches(&app.path, &app.sha256)
                 || (has_placement_counters(&info.name, &app.name)
-                    && retained_id_matches(app, info)
-                    && app.versions.iter().any(|v| matches(&v.path, &v.sha256)))
+                    && app.versions.iter().any(|v| {
+                        matches(&v.path, &v.sha256)
+                            && retained_id_matches(app, info, v.fallback_name.as_deref())
+                    }))
         }) {
             info.app_id = app.package_id().to_owned();
             info.name.clone_from(&app.name);
