@@ -268,7 +268,8 @@ impl Library {
         keep_versions: u32,
     ) -> Result<AppRecord> {
         let filename = self.retained_filename(image.identity);
-        let info = image.inspect(filename.as_deref())?;
+        let mut info = image.inspect(filename.as_deref())?;
+        self.restore_local_identity(image.identity, &mut info);
         let host = appimage::Arch::host();
         if info.arch != host {
             return Err(LibraryError::WrongArchitecture {
@@ -306,12 +307,16 @@ impl Library {
             sha256: info.sha256,
             mode: InstallMode::Copy,
         };
-        let (info, dir) = image.copy_into(self.paths(), filename.as_deref())?;
-        if info.sha256 != review.sha256 {
+        let (copy, dir) = image.copy_into(self.paths(), filename.as_deref())?;
+        if copy.sha256 != review.sha256 {
             return Err(changed(&image.source.path));
         }
         let staged = Staged {
-            info,
+            info: AppImageInfo {
+                app_id: info.app_id,
+                name: info.name,
+                ..copy
+            },
             review,
             source: image.source,
             copied_from: Some(image.identity),
@@ -328,6 +333,23 @@ impl Library {
                 .find(|version| identity.matches(&version.path))
                 .map(|version| self.placement_filename(&app.id, &version.path))
         })
+    }
+
+    // Placement can add a counter and a user can select the file through an alias.
+    // Only the recorded file with the recorded bytes can supply a fallback identity.
+    fn restore_local_identity(&self, identity: FileId, info: &mut AppImageInfo) {
+        if info.desktop_entry.is_some() || info.declared_id.is_some() {
+            return;
+        }
+        let matches = |path: &Path, digest: &str| digest == info.sha256 && identity.matches(path);
+        if let Some(app) = self.apps().iter().find(|app| {
+            matches(&app.path, &app.sha256)
+                || (info.app_id != app.package_id()
+                    && app.versions.iter().any(|v| matches(&v.path, &v.sha256)))
+        }) {
+            info.app_id = app.package_id().to_owned();
+            info.name.clone_from(&app.name);
+        }
     }
 
     /// Installs a [`stage`]d file with the reviewed choices. Refuses if the

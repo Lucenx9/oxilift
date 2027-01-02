@@ -236,6 +236,41 @@ fn installing_a_retained_version_preserves_the_source() {
 }
 
 #[test]
+fn install_recognizes_current_and_kept_images_renamed_during_placement() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::under(home.path());
+    let source = home.path().join("Demo.AppImage");
+    let install = |path: &std::path::Path| {
+        let output = oxilift(&home).arg("install").arg(path).output().unwrap();
+        assert_eq!(success(output), b"Demo\n");
+    };
+    fs::create_dir_all(&paths.apps_dir).unwrap();
+    fs::write(paths.apps_dir.join("Demo.AppImage"), b"occupied").unwrap();
+    let image = Fixture::default().machine(native_machine());
+    image.write_to(&source).unwrap();
+    install(&source);
+
+    let first = Library::read_apps(&paths).unwrap().remove(0);
+    assert_eq!(first.path, paths.apps_dir.join("Demo (2).AppImage"));
+    install(&first.path);
+    assert_eq!(
+        Library::read_apps(&paths).unwrap(),
+        std::slice::from_ref(&first)
+    );
+
+    image.file("pad", b"second").write_to(&source).unwrap();
+    install(&source);
+    install(&first.path);
+    let restored = Library::read_apps(&paths).unwrap().remove(0);
+    assert_eq!(restored.sha256, first.sha256);
+    assert_eq!(restored.name, first.name);
+    assert_eq!(
+        fs::read(first.path).unwrap(),
+        fs::read(restored.path).unwrap()
+    );
+}
+
+#[test]
 fn install_uses_the_original_filename_for_an_archived_version() {
     let home = tempfile::tempdir().unwrap();
     let paths = Paths::under(home.path());
