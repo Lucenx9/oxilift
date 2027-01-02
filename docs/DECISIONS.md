@@ -521,9 +521,12 @@ retained file, only placement counters starting at ` (2)` may differ. The
 library saves the original name when placement adds a counter. Without it,
 an unreadable desktop file's basename alone cannot distinguish a rename from
 an explicit replacement, so that case requires graphical review.
-The staged copy becomes current and the original
-leaves the retention list with its file intact. Ambiguous identities still
-require a graphical review.
+The staged copy becomes current and the original leaves the retention list
+with its file intact. The new record remembers the original file's device,
+inode, size and modification time so repeating the command can identify it
+even through an alias. Matching by this stamp can only confirm a no-op
+when both files match the recorded digest.
+Ambiguous identities still require a graphical review.
 Paths through Oxilift launchers are rejected before recovery, which can remove
 or retarget links used by the selected path.
 Relative apps folders resolve from the user's home so scripts and the desktop

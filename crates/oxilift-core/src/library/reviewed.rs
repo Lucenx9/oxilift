@@ -22,6 +22,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use super::install::{InstallTarget, PreviousVersion, VersionSource};
+use super::removal::FileStamp;
 use super::{AppRecord, InstallMode, InstallOptions, Integration, Library, LibraryError, Result};
 use crate::appimage::{self, AppImageInfo, InspectError};
 use crate::config::IntegrationDefaults;
@@ -157,6 +158,14 @@ impl LocalAppImage {
             file,
             identity,
         }))
+    }
+
+    fn is_retry(&self, app: &AppRecord, info: &AppImageInfo) -> bool {
+        app.sha256 == info.sha256
+            && !app.matches_package(info)
+            && app.restored_from.is_some_and(|stamp| {
+                rustix::fs::fstat(&self.file).is_ok_and(|stat| FileStamp::from_stat(stat) == stamp)
+            })
     }
 
     fn inspect(&self, filename: Option<&str>) -> Result<AppImageInfo> {
@@ -313,7 +322,7 @@ impl Library {
     ) -> Result<AppRecord> {
         let filename = self.retained_filename(image.identity);
         let mut info = image.inspect(filename.as_deref())?;
-        self.restore_local_identity(image.identity, &mut info)?;
+        let retry = self.restore_local_identity(&image, &mut info)?;
         let host = appimage::Arch::host();
         if info.arch != host {
             return Err(LibraryError::WrongArchitecture {
@@ -334,6 +343,10 @@ impl Library {
             if appimage::sha256_file(&app.path).is_ok_and(|hash| hash == info.sha256) {
                 return Ok(app.clone());
             }
+        }
+        // A retry inferred from a former source can only confirm a no-op.
+        if let Some(path) = retry {
+            return Err(changed(path));
         }
         let review = Review {
             installed: current.map(Seen::of),
@@ -381,19 +394,24 @@ impl Library {
 
     // Placement can add a counter and a user can select the file through an alias.
     // Only the recorded file with the recorded bytes can supply a fallback identity.
-    fn restore_local_identity(&self, identity: FileId, info: &mut AppImageInfo) -> Result<()> {
+    fn restore_local_identity(
+        &self,
+        image: &LocalAppImage,
+        info: &mut AppImageInfo,
+    ) -> Result<Option<&Path>> {
         if info.desktop_entry.is_some() || info.declared_id.is_some() {
-            return Ok(());
+            return Ok(None);
         }
         for app in self.apps() {
-            let current = app.sha256 == info.sha256 && identity.matches(&app.path);
-            if current || matches_retained(app, info, identity)? {
+            let current = app.sha256 == info.sha256 && image.identity.matches(&app.path);
+            let managed = current || matches_retained(app, info, image.identity)?;
+            if managed || image.is_retry(app, info) {
                 info.app_id = app.package_id().to_owned();
                 info.name.clone_from(&app.name);
-                break;
+                return Ok((!managed).then_some(&app.path));
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     /// Installs a [`stage`]d file with the reviewed choices. Refuses if the

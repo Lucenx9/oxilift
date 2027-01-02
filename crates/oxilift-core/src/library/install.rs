@@ -374,7 +374,13 @@ fn inherit_versions(
         // A kept version used as input leaves the retention list, including
         // when installation uses a private copy and the original stays put.
         record.versions.retain(|version| {
-            !source.matches(&version.path) && !same_file(&record.path, &version.path)
+            if source.matches(&version.path) {
+                if source.file_id().is_some() && version.sha256 == record.sha256 {
+                    record.restored_from = super::removal::FileStamp::target(&version.path);
+                }
+                return false;
+            }
+            !same_file(&record.path, &version.path)
         });
     }
     if let Some(kept) = kept {
