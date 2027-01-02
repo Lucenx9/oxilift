@@ -242,6 +242,11 @@ pub fn stage(paths: &Paths, path: &Path, review: Review) -> Result<Staged> {
 // A retained file can predate an explicit replacement with a different package.
 // Only undo the " (2)" etc. suffixes added by free_name during placement.
 fn has_placement_counters(placed: &str, original: &str) -> bool {
+    // Inspection keeps extensions other than .AppImage in a fallback name.
+    let (placed, original) = match (placed.rsplit_once('.'), original.rsplit_once('.')) {
+        (Some((a, ext)), Some((b, suffix))) if ext == suffix => (a, b),
+        _ => (placed, original),
+    };
     placed
         .strip_prefix(original)
         .and_then(|tail| tail.strip_prefix(" ("))
