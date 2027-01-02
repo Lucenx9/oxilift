@@ -254,7 +254,7 @@ fn has_placement_counters(placed: &str, original: &str) -> bool {
         .is_some_and(|numbers| {
             numbers
                 .split(") (")
-                .all(|n| n.parse::<u32>().is_ok_and(|n| n >= 2))
+                .all(|n| !n.starts_with(['+', '0']) && n.parse::<u32>().is_ok_and(|n| n >= 2))
         })
 }
 
@@ -364,6 +364,7 @@ impl Library {
         if let Some(app) = self.apps().iter().find(|app| {
             matches(&app.path, &app.sha256)
                 || (has_placement_counters(&info.name, &app.name)
+                    && app.package_id() == appimage::sanitize_id(&app.name)
                     && app.versions.iter().any(|v| matches(&v.path, &v.sha256)))
         }) {
             info.app_id = app.package_id().to_owned();

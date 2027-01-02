@@ -279,41 +279,47 @@ fn install_recognizes_current_and_kept_images_renamed_during_placement() {
 fn retained_file_does_not_inherit_the_replacement_package_name() {
     use oxilift_core::library::{stage, InstallMode, Review, Seen};
 
-    let home = tempfile::tempdir().unwrap();
-    let paths = Paths::under(home.path());
-    let source = home.path().join("Demo.AppImage");
-    fs::create_dir_all(&paths.apps_dir).unwrap();
-    fs::write(paths.apps_dir.join("Demo.AppImage"), b"occupied").unwrap();
-    Fixture::default()
-        .machine(native_machine())
-        .write_to(&source)
-        .unwrap();
-    success(oxilift(&home).arg("install").arg(&source).output().unwrap());
+    for (filename, id, replacement_name) in [
+        ("Demo.AppImage", "Demo", "Different"),
+        ("Demo (2).AppImage", "Demo--2", "Demo"),
+        ("Demo (02).AppImage", "Demo--02", "Demo"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let paths = Paths::under(home.path());
+        let source = home.path().join(filename);
+        fs::create_dir_all(&paths.apps_dir).unwrap();
+        fs::write(paths.apps_dir.join("Demo.AppImage"), b"occupied").unwrap();
+        Fixture::default()
+            .machine(native_machine())
+            .write_to(&source)
+            .unwrap();
+        success(oxilift(&home).arg("install").arg(&source).output().unwrap());
 
-    // A user can explicitly replace Demo with another app that shares its ID.
-    let mut library = Library::open_exclusive(paths.clone()).unwrap();
-    let first = library.get("Demo").unwrap();
-    let old = first.path.clone();
-    Fixture::app("Demo", "Different", "1.0")
-        .machine(native_machine())
-        .write_to(&source)
-        .unwrap();
-    let info = oxilift_core::appimage::inspect(&source).unwrap();
-    let review = Review {
-        installed: Some(Seen::for_import(first, &info, true)),
-        keep_both: false,
-        integration: first.settings.integration,
-        menu_name: None,
-        sha256: info.sha256,
-        mode: InstallMode::Copy,
-    };
-    let staged = stage(&paths, &source, review).unwrap();
-    let (replacement, _) = library.install_reviewed(staged, 2).unwrap();
-    drop(library);
+        // A user can explicitly replace Demo with another app that shares its ID.
+        let mut library = Library::open_exclusive(paths.clone()).unwrap();
+        let first = library.get(id).unwrap();
+        let old = first.path.clone();
+        Fixture::app(id, replacement_name, "1.0")
+            .machine(native_machine())
+            .write_to(&source)
+            .unwrap();
+        let info = oxilift_core::appimage::inspect(&source).unwrap();
+        let review = Review {
+            installed: Some(Seen::for_import(first, &info, true)),
+            keep_both: false,
+            integration: first.settings.integration,
+            menu_name: None,
+            sha256: info.sha256,
+            mode: InstallMode::Copy,
+        };
+        let staged = stage(&paths, &source, review).unwrap();
+        let (replacement, _) = library.install_reviewed(staged, 2).unwrap();
+        drop(library);
 
-    let result = oxilift(&home).arg("install").arg(old).output().unwrap();
-    assert!(!result.status.success());
-    assert_eq!(Library::read_apps(&paths).unwrap(), [replacement]);
+        let result = oxilift(&home).arg("install").arg(old).output().unwrap();
+        assert!(!result.status.success(), "{filename}");
+        assert_eq!(Library::read_apps(&paths).unwrap(), [replacement]);
+    }
 }
 
 #[test]
