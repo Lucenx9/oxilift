@@ -234,19 +234,25 @@ impl Library {
     }
 
     pub(super) fn recover_before_rollback(&mut self, id: &str) -> Result<()> {
-        let Err(error) = self.recover_update_for(id) else {
-            return Ok(());
-        };
-        // Never overwrite the backup of an install that still needs restoring.
-        let app = &self.apps[self.index(id)?];
-        for path in [app_receipt(&self.paths, id), legacy_receipt(&self.paths)] {
-            if read_recoverable_receipt(&path, id).is_some_and(|p| !same_install(app, &p.next)) {
+        if let Err(error) = self.recover_update_for(id) {
+            // Never overwrite the backup of an install that still needs restoring.
+            let app = &self.apps[self.index(id)?];
+            let pending = read_recoverable_receipt(&app_receipt(&self.paths, id), id);
+            let legacy = read_recoverable_receipt(&legacy_receipt(&self.paths), id);
+            if pending
+                .iter()
+                .chain(&legacy)
+                .any(|p| !same_install(app, &p.next))
+            {
                 return Err(error);
             }
+            tracing::warn!(%error, app_id = %id, "superseding stale update receipt for rollback");
+            if legacy.is_some() {
+                clear_legacy(&self.paths).map_err(LibraryError::io("clearing pending update"))?;
+            }
         }
-        tracing::warn!(%error, app_id = %id, "superseding stale update receipt for rollback");
-        PendingUpdate::clear_for(&self.paths, id);
-        Ok(())
+        // Even a missing receipt can leave a backup that a new rollback would inherit.
+        clear_app(&self.paths, id).map_err(LibraryError::io("clearing pending update"))
     }
 
     fn recover_legacy_update(&mut self, protected: Option<FileId>) -> Result<()> {

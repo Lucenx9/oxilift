@@ -408,6 +408,7 @@ fn rollback_reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
 
     let mut library = open_test_library(paths).unwrap();
     library.rollback(ID, &old.versions[0].sha256, 1).unwrap();
+    assert_eq!(library.get(ID).unwrap().sha256, old.versions[0].sha256);
     assert!(!pending.exists());
 
     write_broken_receipt();
