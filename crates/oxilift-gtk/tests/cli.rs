@@ -237,9 +237,16 @@ fn installing_a_retained_version_preserves_the_source() {
 
 #[test]
 fn install_recognizes_current_and_kept_images_renamed_during_placement() {
-    for (original, placed, id) in [
-        ("Demo.AppImage", "Demo (2).AppImage", "Demo"),
-        ("Demo.bin", "Demo (2).bin", "Demo.bin"),
+    let bare = Fixture::default().machine(native_machine());
+    for (original, placed, id, image) in [
+        ("Demo.AppImage", "Demo (2).AppImage", "Demo", bare.clone()),
+        ("Demo.bin", "Demo (2).bin", "Demo.bin", bare.clone()),
+        (
+            "Demo.AppImage",
+            "Demo (2).AppImage",
+            "Editor",
+            bare.symlink("Editor.desktop", "missing"),
+        ),
     ] {
         let home = tempfile::tempdir().unwrap();
         let paths = Paths::under(home.path());
@@ -250,7 +257,6 @@ fn install_recognizes_current_and_kept_images_renamed_during_placement() {
         };
         fs::create_dir_all(&paths.apps_dir).unwrap();
         fs::write(paths.apps_dir.join(original), b"occupied").unwrap();
-        let image = Fixture::default().machine(native_machine());
         image.write_to(&source).unwrap();
         install(&source);
 

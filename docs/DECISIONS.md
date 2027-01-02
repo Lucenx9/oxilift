@@ -517,9 +517,10 @@ inspects and stages from the open file. Retained versions use their original
 filename for inspection and staging so an archive prefix cannot change a
 filename-based package ID. For renamed files, the recorded file identity and
 digest must match before the CLI can reuse a filename-based identity. For a
-retained file, only placement counters starting at ` (2)` may differ, and the
-recorded name must still yield the package ID. Otherwise an older file could
-silently replace a different package chosen in the graphical review.
+retained file, only placement counters starting at ` (2)` may differ. If a
+package ID was recorded separately, it must match the original name or the
+desktop basename used during inspection. This protects explicit replacements
+without treating a legacy storage key as a package ID.
 The staged copy becomes current and the original
 leaves the retention list with its file intact. Ambiguous identities still
 require a graphical review.
