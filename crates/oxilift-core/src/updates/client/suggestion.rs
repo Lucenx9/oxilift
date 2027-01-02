@@ -464,7 +464,9 @@ fn evidence(app: &AppRecord, asset: &Asset, template: &str, repo: &str) -> Optio
     if !can_match_by_name {
         return None;
     }
-    (filename_key(installed)? == product && asset_key == product).then_some(Evidence::Name)
+    let stem = appimage::without_download_counters(app.path.file_stem()?.to_str()?);
+    (product_key(without_arch_suffix(stem)) == product && asset_key == product)
+        .then_some(Evidence::Name)
 }
 
 fn matches_installed_filename(installed: &str, expected: &str) -> bool {

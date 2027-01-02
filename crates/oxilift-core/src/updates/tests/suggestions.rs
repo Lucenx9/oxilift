@@ -125,17 +125,20 @@ async fn numbered_downloads_match_the_same_github_edition() {
     let server = Server::start().await;
     let repo = GithubRepository::from_url("https://github.com/someone/demo").unwrap();
     let client = server.client();
+    let standard = "Demo-2.0-x86_64.AppImage";
     let pro = "Demo-Pro-2.0-x86_64.AppImage";
     server.json(
         &format!("{RELEASES}/latest"),
         release(
             "v2.0",
-            &[
-                server.asset("Demo-2.0-x86_64.AppImage", None),
-                server.asset(pro, None),
-            ],
+            &[server.asset(standard, None), server.asset(pro, None)],
         ),
     );
+    app.name = "Demo".into();
+    app.path.set_file_name("Demo-x86_64 (1).AppImage");
+    let suggestion = client.suggest_github_repository(&app, &repo).await.unwrap();
+    assert_eq!(suggestion.filename, standard);
+
     app.path
         .set_file_name("Demo-Pro-1.0-x86_64 (1) (2).AppImage");
     let suggestion = client.suggest_github_repository(&app, &repo).await.unwrap();
