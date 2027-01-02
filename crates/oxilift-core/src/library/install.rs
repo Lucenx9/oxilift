@@ -370,11 +370,20 @@ fn inherit_versions(
 ) {
     if let Some(old) = old {
         record.last_used = old.last_used;
+        record.restored_from = old
+            .restored_from
+            .filter(|_| old.sha256 == record.sha256 && old.name == record.name);
         record.versions.clone_from(&old.versions);
         // A kept version used as input leaves the retention list, including
         // when installation uses a private copy and the original stays put.
         record.versions.retain(|version| {
-            !source.matches(&version.path) && !same_file(&record.path, &version.path)
+            if source.matches(&version.path) {
+                if source.file_id().is_some() && version.sha256 == record.sha256 {
+                    record.restored_from = super::removal::FileStamp::target(&version.path);
+                }
+                return false;
+            }
+            !same_file(&record.path, &version.path)
         });
     }
     if let Some(kept) = kept {

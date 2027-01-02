@@ -275,8 +275,15 @@ fn install_recognizes_current_and_kept_images_renamed_during_placement() {
         assert_eq!(restored.sha256, first.sha256);
         assert_eq!(restored.name, first.name);
         assert_eq!(
-            fs::read(first.path).unwrap(),
-            fs::read(restored.path).unwrap()
+            fs::read(&first.path).unwrap(),
+            fs::read(&restored.path).unwrap()
+        );
+
+        // The original file is now outside the retention list.
+        install(&first.path);
+        assert_eq!(
+            Library::read_apps(&paths).unwrap(),
+            std::slice::from_ref(&restored)
         );
     }
 }

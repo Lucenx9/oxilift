@@ -98,6 +98,9 @@ pub struct AppRecord {
     pub self_updating: bool,
     pub settings: AppSettings,
     pub versions: Vec<KeptVersion>,
+    /// A retained file copied into this install and no longer in `versions`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) restored_from: Option<super::removal::FileStamp>,
     pub installed_at: u64,
     pub last_used: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -149,6 +152,7 @@ impl AppRecord {
             self_updating: info.self_updating,
             settings,
             versions: Vec::new(),
+            restored_from: None,
             installed_at: crate::fsutil::now(),
             last_used: None,
             removing: false,
