@@ -250,7 +250,7 @@ fn matches_retained(app: &AppRecord, info: &AppImageInfo, identity: FileId) -> R
     // The placed filename can already match an explicit replacement.
     if let Some(name) = &kept.fallback_name {
         if name != &app.name {
-            return Err(LibraryError::Ambiguous(info.app_id.clone()));
+            return Err(LibraryError::Ambiguous(app.package_id().to_owned()));
         }
         return Ok(true);
     }

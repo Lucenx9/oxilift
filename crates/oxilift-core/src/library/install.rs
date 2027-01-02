@@ -272,7 +272,7 @@ impl Library {
                 Err(error) => return Err(LibraryError::io("keeping previous version")(error)),
             }
         };
-        let (placed, _) = name_and_version_from_filename(&file_name(&old.path));
+        let (placed, _) = name_and_version_from_filename(&self.placement_filename(&old.id, &path));
         let keep_name =
             old.blank_desktop_name().is_some() || has_placement_counters(&placed, &old.name);
         Ok(Some(KeptVersion {
