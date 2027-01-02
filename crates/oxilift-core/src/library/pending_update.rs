@@ -20,8 +20,8 @@ pub(super) struct PendingUpdate {
     pruned: Vec<KeptVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous_launcher: Option<PreviousLauncher>,
-    /// Set right before a non-updater install or rollback commits a replacement
-    /// record so a crash in the `after-save` gap clears this superseded receipt.
+    /// Set before a local install commits a replacement so a crash in the
+    /// `after-save` gap clears this superseded receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     superseded_by: Option<AppRecord>,
 }
@@ -231,6 +231,28 @@ impl Library {
         }
         let dir = app_directory(&self.paths, id);
         self.recover_dir(&dir, None)
+    }
+
+    pub(super) fn recover_before_rollback(&mut self, id: &str) -> Result<()> {
+        if let Err(error) = self.recover_update_for(id) {
+            // Never overwrite the backup of an install that still needs restoring.
+            let app = &self.apps[self.index(id)?];
+            let pending = read_recoverable_receipt(&app_receipt(&self.paths, id), id);
+            let legacy = read_recoverable_receipt(&legacy_receipt(&self.paths), id);
+            if pending
+                .iter()
+                .chain(&legacy)
+                .any(|p| !same_install(app, &p.next))
+            {
+                return Err(error);
+            }
+            tracing::warn!(%error, app_id = %id, "superseding stale update receipt for rollback");
+            if legacy.is_some() {
+                clear_legacy(&self.paths).map_err(LibraryError::io("clearing pending update"))?;
+            }
+        }
+        // Even a missing receipt can leave a backup that a new rollback would inherit.
+        clear_app(&self.paths, id).map_err(LibraryError::io("clearing pending update"))
     }
 
     fn recover_legacy_update(&mut self, protected: Option<FileId>) -> Result<()> {

@@ -192,11 +192,11 @@ If the process stops before `library.json` is saved, the library restores the
 saved app's metadata and integration on open, and the updater can resume from
 staging. Recovery uses the installed path and digest to choose the saved
 version. An integration error leaves that app's recovery record in place for
-another attempt while the library opens and other apps remain unaffected;
-removing, rolling back, or reinstalling the app clears its stale record. If the
-new record was saved, recovery removes the obsolete PATH link and prunes
-verified, inactive versions. A version that started running before cleanup stays
-tracked.
+another attempt while the library opens and other apps remain unaffected.
+Removing or reinstalling the app clears its stale record. Rollback first
+retries recovery (D37). If the new record was saved, recovery removes the
+obsolete PATH link and prunes verified, inactive versions. A version that
+started running before cleanup stays tracked.
 
 ## D24 — Track verified bytes and enforce the checksum policy at apply
 
@@ -358,6 +358,19 @@ with 0 is treated as 1.
 Reinstalling a release can leave several kept paths for the same SHA-256.
 Rollback tries another recorded copy when it cannot read or verify the
 preferred copy, so a missing or replaced file does not hide an intact copy.
+
+Rollback retries recovery before reusing the app's update receipt. A PATH
+conflict that prevents restoring an uncommitted install must leave its backup
+available for retry. An unreadable receipt or failed cleanup of an already
+committed update can be superseded so it cannot block a verified rollback.
+
+Rollback keeps both files at their recorded paths until the library save
+succeeds. Moving either file earlier can strand a saved record if Oxilift
+exits between switching the launcher and saving the library.
+Oxilift links or copies an archived version into the apps folder and prunes
+its verified source after commit. A version already in place stays there.
+Recovery uses the saved library to restore the previous integration or
+finish cleanup.
 
 ## D38 — The AppImage's GTK launch hook is trimmed
 linuxdeploy's GTK plugin writes `GDK_BACKEND=x11` (a workaround for older

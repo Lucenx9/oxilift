@@ -8,6 +8,7 @@ use super::*;
 const WORKER_HOME: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_HOME";
 const WORKER_SOURCE: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_SOURCE";
 const WORKER_LOCATE: &str = "OXILIFT_TEST_INTERRUPT_LOCATE";
+const WORKER_ROLLBACK: &str = "OXILIFT_TEST_INTERRUPT_ROLLBACK";
 const WORKER_REINSTALL: &str = "OXILIFT_TEST_INTERRUPT_REINSTALL";
 const CHECKPOINT: &str = "OXILIFT_TEST_INTERRUPT_UPDATE_CHECKPOINT";
 const UPDATE: &str = "Obsidian-2.0.AppImage";
@@ -17,6 +18,46 @@ pub(in crate::library) fn interrupt_update(checkpoint: &str) {
     if std::env::var(CHECKPOINT).as_deref() == Ok(checkpoint) {
         use rustix::process::{getpid, kill_process, Signal};
         kill_process(getpid(), Signal::KILL).unwrap();
+    }
+}
+
+#[test]
+fn interrupted_rollback_respects_the_saved_version() {
+    for checkpoint in ["before-save", "after-save"] {
+        let env = env();
+        let paths = &env.paths;
+        let (_, new) = make_update(&env);
+        let mut library = open_test_library(paths).unwrap();
+        let old = library
+            .install(&new, &InstallOptions::default())
+            .unwrap()
+            .clone();
+        let selected = &old.versions[0];
+        assert!(selected.path.starts_with(paths.versions_dir(ID)));
+        drop(library);
+
+        let status = worker(paths, checkpoint, &selected.path)
+            .env(WORKER_ROLLBACK, "1")
+            .status()
+            .unwrap();
+        assert_eq!(
+            status.signal(),
+            Some(rustix::process::Signal::KILL.as_raw())
+        );
+
+        let mut library = open_test_library(paths).unwrap();
+        if checkpoint == "before-save" {
+            assert_current_installation(&library, &old);
+            assert_regular_copy(&selected.path, &selected.sha256);
+            library.rollback(ID, &selected.sha256, 1).unwrap();
+        }
+        let restored = library.get(ID).unwrap();
+        assert_current_installation(&library, restored);
+        assert_eq!(restored.sha256, selected.sha256);
+        assert_eq!(restored.versions[0].sha256, old.sha256);
+        assert_regular_copy(&old.path, &old.sha256);
+        assert!(!selected.path.exists());
+        assert!(!old.versions[1].path.exists());
     }
 }
 
@@ -250,6 +291,8 @@ fn recovery_leaves_a_path_collision_retryable_without_blocking_startup() {
     assert_eq!(std::fs::read(&command).unwrap(), b"other program");
     // Saving other settings while the command is occupied keeps recovery possible.
     library.mark_launched(ID).unwrap();
+    // A failed rollback must not replace the recovery record that will restore the command.
+    assert!(library.rollback(ID, &old.versions[0].sha256, 1).is_err());
     drop(library);
     std::fs::remove_file(&command).unwrap();
 
@@ -352,10 +395,10 @@ fn unresolved_pending_update_does_not_block_other_apps_and_clears_on_removal() {
 }
 
 #[test]
-fn reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
+fn rollback_reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
     let env = env();
     let paths = &env.paths;
-    make_update(&env);
+    let (old, _) = make_update(&env);
     let pending = paths.state_dir().join("pending-updates").join(ID);
     let write_broken_receipt = || {
         std::fs::create_dir_all(&pending).unwrap();
@@ -364,6 +407,11 @@ fn reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
     write_broken_receipt();
 
     let mut library = open_test_library(paths).unwrap();
+    library.rollback(ID, &old.versions[0].sha256, 1).unwrap();
+    assert_eq!(library.get(ID).unwrap().sha256, old.versions[0].sha256);
+    assert!(!pending.exists());
+
+    write_broken_receipt();
     let replacement = fixture(&env, "Obsidian-3.0.AppImage", "3.0");
     library
         .install(&replacement, &InstallOptions::default())
@@ -426,7 +474,10 @@ fn updater_process() {
     let source = std::env::var_os(WORKER_SOURCE)
         .map_or_else(|| paths.staging_dir().join(UPDATE), PathBuf::from);
     let mut library = open_test_library(&paths).unwrap();
-    if std::env::var_os(WORKER_LOCATE).is_some() {
+    if std::env::var_os(WORKER_ROLLBACK).is_some() {
+        let digest = library.get(ID).unwrap().versions[0].sha256.clone();
+        library.rollback(ID, &digest, 1).unwrap();
+    } else if std::env::var_os(WORKER_LOCATE).is_some() {
         let installed = library.get(ID).unwrap().clone();
         library.locate_appimage(&installed, &source).unwrap();
     } else if std::env::var_os(WORKER_REINSTALL).is_some() {

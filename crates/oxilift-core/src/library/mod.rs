@@ -271,17 +271,18 @@ impl Library {
             mode: if info.path.is_symlink() {
                 InstallMode::InPlace
             } else {
-                InstallMode::Move
+                InstallMode::Copy
             },
             settings: None,
             keep_versions: keep_versions.max(1),
         };
+        self.recover_before_rollback(id)?;
         self.install_as(
             &info,
             &opts,
             install::InstallTarget {
                 id,
-                previous: install::PreviousVersion::Archive,
+                previous: install::PreviousVersion::Rollback,
                 source: install::VersionSource::Path(&info.path),
             },
         )
