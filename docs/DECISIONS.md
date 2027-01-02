@@ -359,9 +359,10 @@ Reinstalling a release can leave several kept paths for the same SHA-256.
 Rollback tries another recorded copy when it cannot read or verify the
 preferred copy, so a missing or replaced file does not hide an intact copy.
 
-Rollback finishes any pending recovery for the same app before reusing its
-update receipt. This preserves the previous recovery information when a PATH
-conflict still prevents restoring desktop integration.
+Rollback retries recovery before reusing the app's update receipt. A PATH
+conflict that prevents restoring an uncommitted install must leave its backup
+available for retry. An unreadable receipt or failed cleanup of an already
+committed update can be superseded so it cannot block a verified rollback.
 
 Rollback keeps both files at their recorded paths until the library save
 succeeds. Moving either file earlier can strand a saved record if Oxilift

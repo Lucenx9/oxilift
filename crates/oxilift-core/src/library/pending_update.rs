@@ -233,6 +233,22 @@ impl Library {
         self.recover_dir(&dir, None)
     }
 
+    pub(super) fn recover_before_rollback(&mut self, id: &str) -> Result<()> {
+        let Err(error) = self.recover_update_for(id) else {
+            return Ok(());
+        };
+        // Never overwrite the backup of an install that still needs restoring.
+        let app = &self.apps[self.index(id)?];
+        for path in [app_receipt(&self.paths, id), legacy_receipt(&self.paths)] {
+            if read_recoverable_receipt(&path, id).is_some_and(|p| !same_install(app, &p.next)) {
+                return Err(error);
+            }
+        }
+        tracing::warn!(%error, app_id = %id, "superseding stale update receipt for rollback");
+        PendingUpdate::clear_for(&self.paths, id);
+        Ok(())
+    }
+
     fn recover_legacy_update(&mut self, protected: Option<FileId>) -> Result<()> {
         let Some(pending) = read_receipt(&legacy_receipt(&self.paths))? else {
             return Ok(());

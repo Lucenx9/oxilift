@@ -395,10 +395,10 @@ fn unresolved_pending_update_does_not_block_other_apps_and_clears_on_removal() {
 }
 
 #[test]
-fn reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
+fn rollback_reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
     let env = env();
     let paths = &env.paths;
-    make_update(&env);
+    let (old, _) = make_update(&env);
     let pending = paths.state_dir().join("pending-updates").join(ID);
     let write_broken_receipt = || {
         std::fs::create_dir_all(&pending).unwrap();
@@ -407,6 +407,10 @@ fn reinstall_and_removal_clear_an_unreadable_per_app_update_receipt() {
     write_broken_receipt();
 
     let mut library = open_test_library(paths).unwrap();
+    library.rollback(ID, &old.versions[0].sha256, 1).unwrap();
+    assert!(!pending.exists());
+
+    write_broken_receipt();
     let replacement = fixture(&env, "Obsidian-3.0.AppImage", "3.0");
     library
         .install(&replacement, &InstallOptions::default())
