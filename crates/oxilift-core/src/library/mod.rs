@@ -238,6 +238,7 @@ impl Library {
 
     /// Makes a kept version current again; the current one is kept instead.
     pub fn rollback(&mut self, id: &str, sha256: &str, keep_versions: u32) -> Result<()> {
+        self.recover_update_for(id)?;
         let app = self
             .get(id)
             .ok_or_else(|| LibraryError::NotFound(id.into()))?;
@@ -271,7 +272,7 @@ impl Library {
             mode: if info.path.is_symlink() {
                 InstallMode::InPlace
             } else {
-                InstallMode::Move
+                InstallMode::Copy
             },
             settings: None,
             keep_versions: keep_versions.max(1),
@@ -281,7 +282,7 @@ impl Library {
             &opts,
             install::InstallTarget {
                 id,
-                previous: install::PreviousVersion::Archive,
+                previous: install::PreviousVersion::Rollback,
                 source: install::VersionSource::Path(&info.path),
             },
         )

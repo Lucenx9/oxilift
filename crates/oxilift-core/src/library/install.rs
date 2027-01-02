@@ -45,6 +45,7 @@ pub(super) enum PreviousVersion {
     Archive,
     VerifyAndKeep,
     KeepVerified,
+    Rollback,
 }
 
 impl Library {
@@ -107,15 +108,7 @@ impl Library {
         let old_record = self.get(id).cloned();
         let old = old_record.as_ref();
         let replaced = old.filter(|o| !same_file(&o.path, &info.path));
-        if let Some(old) = replaced.filter(|o| launcher::is_running(&o.path)) {
-            return Err(LibraryError::Running(old.name.clone()));
-        }
-        let kept = replaced
-            // A reinstall of the recorded digest doesn't add a distinct rollback version.
-            .filter(|old| previous == PreviousVersion::Archive || old.sha256 != info.sha256)
-            .map(|old| self.keep_version(old, previous))
-            .transpose()?
-            .flatten();
+        let kept = self.keep_replaced(replaced, previous, &info.sha256)?;
         let dest = self
             .install_destination(id, info, opts.mode)
             .inspect_err(|_| restore_previous(replaced, kept.as_ref()))?;
@@ -129,16 +122,23 @@ impl Library {
                 .unwrap_or_default(),
         );
         inherit_versions(&mut record, old, kept.as_ref(), target.source);
-        let pruned = versions_to_prune(&mut record, opts.keep_versions);
+        let mut pruned = versions_to_prune(&mut record, opts.keep_versions);
+        let source = match previous {
+            PreviousVersion::KeepVerified => Some(info.path.as_path()),
+            PreviousVersion::Rollback => Some(rollback_source(old, &info.path, &dest, &mut pruned)),
+            _ => None,
+        };
         let cleanup = InstallCleanup::new(&record, &pruned, target.source.file_id());
-        let update_from = old.filter(|_| previous == PreviousVersion::KeepVerified);
-        let pending = update_from
-            .map(|old| PendingUpdate::begin(&self.paths, old, &info.path, cleanup))
+        let pending = old
+            .zip(source)
+            .map(|(old, source)| PendingUpdate::begin(&self.paths, old, source, cleanup))
             .transpose()?;
-        let placement = if let Some(old) = update_from {
-            Placement::apply_update(info, &dest, &old.path)
-        } else {
-            Placement::apply(info, &dest, opts.mode)
+        let placement = match (previous, old) {
+            (PreviousVersion::KeepVerified, Some(app)) => {
+                Placement::apply_update(info, &dest, &app.path)
+            }
+            (PreviousVersion::Rollback, _) => Placement::apply_rollback(info, &dest),
+            _ => Placement::apply(info, &dest, opts.mode),
         }
         .inspect_err(|_| {
             restore_previous(replaced, kept.as_ref());
@@ -244,6 +244,28 @@ impl Library {
             }
         }
         result.map(|()| idx)
+    }
+
+    fn keep_replaced(
+        &self,
+        old: Option<&AppRecord>,
+        previous: PreviousVersion,
+        digest: &str,
+    ) -> Result<Option<KeptVersion>> {
+        let Some(old) = old else { return Ok(None) };
+        if launcher::is_running(&old.path) {
+            return Err(LibraryError::Running(old.name.clone()));
+        }
+        // A reinstall of the recorded digest doesn't add a distinct rollback version.
+        if old.sha256 == digest
+            && matches!(
+                previous,
+                PreviousVersion::VerifyAndKeep | PreviousVersion::KeepVerified
+            )
+        {
+            return Ok(None);
+        }
+        self.keep_version(old, previous)
     }
 
     fn keep_version(
@@ -478,6 +500,16 @@ impl Placement {
         let permissions = std::fs::Permissions::from_mode(0o700 | (access & 0o055));
         std::fs::set_permissions(&info.path, permissions)
             .map_err(LibraryError::io("setting the updated AppImage permissions"))?;
+        Self::place_preserving_source(info, dest)
+    }
+
+    fn apply_rollback(info: &AppImageInfo, dest: &Path) -> Result<Self> {
+        fsutil::set_executable(&info.path)
+            .map_err(LibraryError::io("making the AppImage executable"))?;
+        Self::place_preserving_source(info, dest)
+    }
+
+    fn place_preserving_source(info: &AppImageInfo, dest: &Path) -> Result<Self> {
         let mode = if same_entry(&info.path, dest) {
             InstallMode::InPlace
         } else {
@@ -485,7 +517,7 @@ impl Placement {
                 "installing to {}",
                 dest.display()
             )))?;
-            // The updater owns the staged source and cleans it up after commit.
+            // The update or rollback cleans up its source after commit.
             InstallMode::Copy
         };
         Ok(Self {
@@ -659,6 +691,23 @@ fn restore_previous(old: Option<&AppRecord>, kept: Option<&KeptVersion>) {
             "restoring previous AppImage",
         );
     }
+}
+
+// Keep the selected file intact until commit. If the apps folder is an alias,
+// record the destination spelling so recovery recognizes an in-place rollback.
+fn rollback_source<'a>(
+    old: Option<&AppRecord>,
+    source: &'a Path,
+    dest: &'a Path,
+    pruned: &mut Vec<KeptVersion>,
+) -> &'a Path {
+    if same_entry(source, dest) {
+        return dest;
+    }
+    if let Some(kept) = old.and_then(|app| app.versions.iter().find(|v| v.path == source)) {
+        pruned.push(kept.clone());
+    }
+    source
 }
 
 fn versions_to_prune(record: &mut AppRecord, keep: u32) -> Vec<KeptVersion> {

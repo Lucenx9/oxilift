@@ -20,8 +20,8 @@ pub(super) struct PendingUpdate {
     pruned: Vec<KeptVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous_launcher: Option<PreviousLauncher>,
-    /// Set right before a non-updater install or rollback commits a replacement
-    /// record so a crash in the `after-save` gap clears this superseded receipt.
+    /// Set before a local install commits a replacement so a crash in the
+    /// `after-save` gap clears this superseded receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     superseded_by: Option<AppRecord>,
 }
