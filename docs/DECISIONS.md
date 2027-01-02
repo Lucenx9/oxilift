@@ -526,8 +526,8 @@ The staged copy becomes current and the original leaves the retention list
 with its file intact. The new record remembers the original file's device,
 inode, size and modification time so repeating the command can identify it
 even through an alias. Matching by this stamp can only confirm a no-op
-when both files match the recorded digest.
-Ambiguous identities still require a graphical review.
+when both files match the recorded digest. If another package matches the
+filename or shares the stamp and digest, the CLI requires graphical review.
 Paths through Oxilift launchers are rejected before recovery, which can remove
 or retarget links used by the selected path.
 Relative apps folders resolve from the user's home so scripts and the desktop

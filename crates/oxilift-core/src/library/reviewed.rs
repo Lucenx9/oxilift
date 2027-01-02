@@ -160,14 +160,25 @@ impl LocalAppImage {
         }))
     }
 
-    fn is_retry(&self, library: &Library, app: &AppRecord, info: &AppImageInfo) -> bool {
-        app.sha256 == info.sha256
+    fn is_retry(&self, library: &Library, app: &AppRecord, info: &AppImageInfo) -> Result<bool> {
+        let retry = app.sha256 == info.sha256
             && !app.matches_package(info)
             && app.restored_from.is_some_and(|stamp| {
                 rustix::fs::fstat(&self.file).is_ok_and(|stat| FileStamp::from_stat(stat) == stamp)
             })
             // A later install may now own the original.
-            && !library.source_is_managed(None, |path| self.identity.matches(path))
+            && !library.source_is_managed(None, |path| self.identity.matches(path));
+        if !retry {
+            return Ok(false);
+        }
+        if let Some(other) = library.apps().iter().find(|other| {
+            let same_source =
+                (other.restored_from, &other.sha256) == (app.restored_from, &app.sha256);
+            other.id != app.id && (same_source || other.package_id() == info.app_id)
+        }) {
+            return Err(LibraryError::Ambiguous(other.package_id().to_owned()));
+        }
+        Ok(true)
     }
 
     fn inspect(&self, filename: Option<&str>) -> Result<AppImageInfo> {
@@ -407,7 +418,7 @@ impl Library {
         for app in self.apps() {
             let current = app.sha256 == info.sha256 && image.identity.matches(&app.path);
             let managed = current || matches_retained(app, info, image.identity)?;
-            if managed || image.is_retry(self, app, info) {
+            if managed || image.is_retry(self, app, info)? {
                 info.app_id = app.package_id().to_owned();
                 info.name.clone_from(&app.name);
                 return Ok((!managed).then_some(&app.path));
