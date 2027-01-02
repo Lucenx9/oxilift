@@ -236,6 +236,99 @@ fn installing_a_retained_version_preserves_the_source() {
 }
 
 #[test]
+fn install_recognizes_current_and_kept_images_renamed_during_placement() {
+    let bare = Fixture::default().machine(native_machine());
+    for (original, placed, id, image) in [
+        ("Demo.AppImage", "Demo (2).AppImage", "Demo", bare.clone()),
+        ("Demo.bin", "Demo (2).bin", "Demo.bin", bare.clone()),
+        (
+            "Demo.AppImage",
+            "Demo (2).AppImage",
+            "Editor",
+            bare.symlink("Editor.desktop", "missing"),
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let paths = Paths::under(home.path());
+        let source = home.path().join(original);
+        let install = |path: &std::path::Path| {
+            let output = oxilift(&home).arg("install").arg(path).output().unwrap();
+            assert_eq!(success(output), format!("{id}\n").as_bytes());
+        };
+        fs::create_dir_all(&paths.apps_dir).unwrap();
+        fs::write(paths.apps_dir.join(original), b"occupied").unwrap();
+        image.write_to(&source).unwrap();
+        install(&source);
+
+        let first = Library::read_apps(&paths).unwrap().remove(0);
+        assert_eq!(first.path, paths.apps_dir.join(placed));
+        install(&first.path);
+        assert_eq!(
+            Library::read_apps(&paths).unwrap(),
+            std::slice::from_ref(&first)
+        );
+
+        image.file("pad", b"second").write_to(&source).unwrap();
+        install(&source);
+        install(&first.path);
+        let restored = Library::read_apps(&paths).unwrap().remove(0);
+        assert_eq!(restored.sha256, first.sha256);
+        assert_eq!(restored.name, first.name);
+        assert_eq!(
+            fs::read(first.path).unwrap(),
+            fs::read(restored.path).unwrap()
+        );
+    }
+}
+
+#[test]
+fn retained_file_does_not_inherit_the_replacement_package_name() {
+    use oxilift_core::library::{stage, InstallMode, Review, Seen};
+
+    let bare = Fixture::default().machine(native_machine());
+    let broken = bare.clone().symlink("Editor.desktop", "missing");
+    for (filename, id, replacement_name, image) in [
+        ("Demo.AppImage", "Demo", "Different", bare.clone()),
+        ("Demo (2).AppImage", "Demo--2", "Demo", bare),
+        ("Demo (2).AppImage", "Editor", "Demo", broken.clone()),
+        ("Demo.AppImage", "Editor", "Demo (2)", broken),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let paths = Paths::under(home.path());
+        let source = home.path().join(filename);
+        fs::create_dir_all(&paths.apps_dir).unwrap();
+        fs::write(paths.apps_dir.join("Demo.AppImage"), b"occupied").unwrap();
+        image.write_to(&source).unwrap();
+        success(oxilift(&home).arg("install").arg(&source).output().unwrap());
+
+        // A user can explicitly replace Demo with another app that shares its ID.
+        let mut library = Library::open_exclusive(paths.clone()).unwrap();
+        let first = library.get(id).unwrap();
+        let old = first.path.clone();
+        Fixture::app(id, replacement_name, "1.0")
+            .machine(native_machine())
+            .write_to(&source)
+            .unwrap();
+        let info = oxilift_core::appimage::inspect(&source).unwrap();
+        let review = Review {
+            installed: Some(Seen::for_import(first, &info, true)),
+            keep_both: false,
+            integration: first.settings.integration,
+            menu_name: None,
+            sha256: info.sha256,
+            mode: InstallMode::Copy,
+        };
+        let staged = stage(&paths, &source, review).unwrap();
+        let (replacement, _) = library.install_reviewed(staged, 2).unwrap();
+        drop(library);
+
+        let result = oxilift(&home).arg("install").arg(old).output().unwrap();
+        assert!(!result.status.success(), "{filename} ({id})");
+        assert_eq!(Library::read_apps(&paths).unwrap(), [replacement]);
+    }
+}
+
+#[test]
 fn install_uses_the_original_filename_for_an_archived_version() {
     let home = tempfile::tempdir().unwrap();
     let paths = Paths::under(home.path());

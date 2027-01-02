@@ -239,6 +239,50 @@ pub fn stage(paths: &Paths, path: &Path, review: Review) -> Result<Staged> {
     })
 }
 
+fn matches_retained(app: &AppRecord, info: &AppImageInfo, identity: FileId) -> Result<bool> {
+    let Some(kept) = app
+        .versions
+        .iter()
+        .find(|v| v.sha256 == info.sha256 && identity.matches(&v.path))
+    else {
+        return Ok(false);
+    };
+    // The placed filename can already match an explicit replacement.
+    if let Some(name) = &kept.fallback_name {
+        if name != &app.name {
+            return Err(LibraryError::Ambiguous(app.package_id().to_owned()));
+        }
+        return Ok(true);
+    }
+    // Without a saved name a desktop basename cannot prove a placement rename.
+    Ok(has_placement_counters(&info.name, &app.name)
+        && info.app_id == appimage::sanitize_id(&info.name)
+        && app
+            .package
+            .as_ref()
+            .map_or(app.id != info.app_id, |package| {
+                package.id == appimage::sanitize_id(&app.name)
+            }))
+}
+
+// Only undo the " (2)" etc. suffixes added by free_name during placement.
+fn has_placement_counters(placed: &str, original: &str) -> bool {
+    // Inspection keeps extensions other than .AppImage in a fallback name.
+    let (placed, original) = match (placed.rsplit_once('.'), original.rsplit_once('.')) {
+        (Some((a, ext)), Some((b, suffix))) if ext == suffix => (a, b),
+        _ => (placed, original),
+    };
+    placed
+        .strip_prefix(original)
+        .and_then(|tail| tail.strip_prefix(" ("))
+        .and_then(|tail| tail.strip_suffix(')'))
+        .is_some_and(|numbers| {
+            numbers
+                .split(") (")
+                .all(|n| !n.starts_with(['+', '0']) && n.parse::<u32>().is_ok_and(|n| n >= 2))
+        })
+}
+
 impl Library {
     /// Locks the library and opens the selected AppImage before recovery,
     /// which can otherwise prune the selected file as an old version.
@@ -268,7 +312,8 @@ impl Library {
         keep_versions: u32,
     ) -> Result<AppRecord> {
         let filename = self.retained_filename(image.identity);
-        let info = image.inspect(filename.as_deref())?;
+        let mut info = image.inspect(filename.as_deref())?;
+        self.restore_local_identity(image.identity, &mut info)?;
         let host = appimage::Arch::host();
         if info.arch != host {
             return Err(LibraryError::WrongArchitecture {
@@ -306,12 +351,16 @@ impl Library {
             sha256: info.sha256,
             mode: InstallMode::Copy,
         };
-        let (info, dir) = image.copy_into(self.paths(), filename.as_deref())?;
-        if info.sha256 != review.sha256 {
+        let (copy, dir) = image.copy_into(self.paths(), filename.as_deref())?;
+        if copy.sha256 != review.sha256 {
             return Err(changed(&image.source.path));
         }
         let staged = Staged {
-            info,
+            info: AppImageInfo {
+                app_id: info.app_id,
+                name: info.name,
+                ..copy
+            },
             review,
             source: image.source,
             copied_from: Some(image.identity),
@@ -328,6 +377,23 @@ impl Library {
                 .find(|version| identity.matches(&version.path))
                 .map(|version| self.placement_filename(&app.id, &version.path))
         })
+    }
+
+    // Placement can add a counter and a user can select the file through an alias.
+    // Only the recorded file with the recorded bytes can supply a fallback identity.
+    fn restore_local_identity(&self, identity: FileId, info: &mut AppImageInfo) -> Result<()> {
+        if info.desktop_entry.is_some() || info.declared_id.is_some() {
+            return Ok(());
+        }
+        for app in self.apps() {
+            let current = app.sha256 == info.sha256 && identity.matches(&app.path);
+            if current || matches_retained(app, info, identity)? {
+                info.app_id = app.package_id().to_owned();
+                info.name.clone_from(&app.name);
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Installs a [`stage`]d file with the reviewed choices. Refuses if the
